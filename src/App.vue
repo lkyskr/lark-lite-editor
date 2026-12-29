@@ -177,7 +177,7 @@ const railOpenedDocs = computed<Array<{ id: string; title: string }>>(() => { //
 const { tasks, taskLists, taskScope, taskSubTab, taskStatusFilter, taskGroupMode, taskSearchQuery, taskNowMs, tasksWorkspaceRef, reminderCenterOpen, reminderInbox, desktopNotifPermission, activeToast, unreadReminderCount, refreshTasksData, handleSelectTaskScope, handleCreateTaskList, handleRenameTaskList, handleArchiveTaskList, handleDeleteTaskList, handleQuickCreateTask, handleInlineUpdateTask, handleCreateAndAssignList, handleDeleteTask, handleToggleTaskComplete, handleClaimedReminders, markReminderReadLocal, handleOpenReminderTask, handleCompleteTaskFromReminder, handleSnoozeTaskFromReminder, handleEnableDesktopNotification, handlePreviewReminderToast } = useTasks(activeView, handleSwitchAppModule); // 任务列表与提醒交互。
 const { hasOlder, loadOlder, historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion } = useHistory(workspace, activeDoc, moreMenuOpen); // 版本列表与还原。
 const { trashItems, trashBusy, trashTopEntries, handleOpenTrashPage, handleRestoreTrashItems, handlePurgeTrashItems } = useTrash(workspace, activeView, activeDoc, findBarOpen, failedPopoverOpen); // 回收站子树操作。
-const { backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup } = useBackup(workspace, isLoading, refreshTasksData, () => { activeContentLoadSeq += 1; }); // 备份创建与整库恢复。
+const { handleImageCleanup, backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup } = useBackup(workspace, isLoading, refreshTasksData, () => { activeContentLoadSeq += 1; }); // 备份创建与整库恢复。
 
 const breadcrumbFolders = computed<DocItem[]>(() => { // 回溯当前文档的祖先文件夹路径链
   if (!activeDoc.value) return []; // 无文档返回空
@@ -1364,6 +1364,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
         <!-- 打开时展示定时备份结果，长目录自动换行。 -->
         <p v-if="scheduleStatus" class="lark-modal-desc" role="status" style="overflow-wrap: anywhere">{{ scheduleStatus }}</p>
         <div class="draft-candidate-actions" style="justify-content: flex-start; margin-bottom: 12px">
+          <ActionButton :disabled="backupBusy" @click="handleImageCleanup">预览未引用图片</ActionButton>
           <ActionButton type="button" class="is-primary" :disabled="backupBusy" @click="handleCreateBackup">
             {{ backupBusy ? '处理中...' : '立即创建完整备份' }}
           </ActionButton>

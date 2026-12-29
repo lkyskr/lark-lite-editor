@@ -321,3 +321,12 @@ export async function restoreDocVersionApi(
   }); // 请求结束
   return (await readJson(res, '还原历史记录失败')) as { doc: DocItem; preRestoreVersion: DocVersionItem; versions: VersionSummary[]; hasMore: boolean }; // 返回最新数据
 } // 版本还原接口结束
+
+/** names 缺省时返回候选文件与字节数，确认后返回移除数量和安全备份标识。 */
+export async function manageImagesApi(names?: string[]): Promise<{ files?: { name: string; bytes: number }[]; count?: number; backupId?: string }> {
+  const response = await request('/api/uploads/cleanup', {
+    method: 'POST', // 使用 JSON 提交预览名单和草稿检查结果。
+    body: JSON.stringify({ names, draftsClear: true }),
+  });
+  return readJson(response, '图片空间管理失败'); // 统一处理 HTTP 错误。
+}

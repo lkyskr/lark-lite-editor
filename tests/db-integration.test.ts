@@ -1,3 +1,4 @@
+import { scanUnusedImages, cleanupImages } from '../server/services/imageCleanup'; // 验证清理前二次核对。
 import { historyDetail, historyPage } from '../server/repositories/history'; // 校验分页面与按需正文。
 import assert from 'node:assert/strict'; // 引入严格断言模块
 import fs from 'node:fs'; // 引入文件系统模块
@@ -601,5 +602,36 @@ test('F02: 摘要翻页无正文，跨页对比且只裁剪自动版本', async 
     if (previous === undefined) delete process.env.LARK_AUTO_VERSION_KEEP; // 恢复测试环境。
     else process.env.LARK_AUTO_VERSION_KEEP = previous;
     temporary.cleanup(); // 释放临时库。
+  }
+});
+
+/** 构造历史、回收站及预览后新引用，验证只有孤立文件可清理。 */
+test('F03: 清理前复核图片引用并保存原图备份', async () => {
+  const temporary = createTempDbPath('lark-images-'); // 与用户图库隔离。
+  const oldRoot = process.env.LARK_BACKUP_DIR; // 测试结束还原备份根目录。
+  try {
+    process.env.LARK_BACKUP_DIR = path.join(temporary.dir, 'copies'); // 不写入用户备份目录。
+    await initDatabase(temporary.dbPath);
+    const directory = path.join(temporary.dir, 'uploads'); // 当前临时图库。
+    const names = ['1','2','3','4'].map((digit) => '1700000000000_' + digit.repeat(12) + '.png'); // 模拟四张旧图片。
+    for (const name of names) {
+      const file = path.join(directory, name);
+      fs.writeFileSync(file, 'image'); // 只测试引用，无需解码。
+      fs.utimesSync(file, 1, 1); // 早于 24 小时保护期。
+    }
+    const doc = createDocument({ content: '/uploads/' + names[0] }); // 创建快照引用第一张。
+    updateDocument(doc.id, { content: '/uploads/' + names[1] }); // 当前正文引用第二张。
+    deleteDocument(doc.id); // 回收站与历史都必须保护。
+    const preview = scanUnusedImages(); // 只应看到后两张图片。
+    assert.equal(preview.length, 2);
+    createDocument({ content: '/uploads/' + names[2] }); // 确认前新增引用。
+    const result = cleanupImages(preview.map((file) => file.name)); // 重新核对并备份。
+    assert.equal(result.count, 1);
+    assert.equal(fs.existsSync(path.join(directory, names[3])), false); // 仅移除最后一张。
+    assert.ok(fs.existsSync(path.join(temporary.dir, 'copies', result.backupId!, 'uploads', names[3]))); // 可恢复原件。
+  } finally {
+    if (oldRoot === undefined) delete process.env.LARK_BACKUP_DIR; // 清理覆盖设置。
+    else process.env.LARK_BACKUP_DIR = oldRoot;
+    temporary.cleanup(); // 清除隔离库和测试副本。
   }
 });

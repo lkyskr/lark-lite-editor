@@ -1,3 +1,4 @@
+import { cleanupImages, scanUnusedImages } from '../services/imageCleanup'; // 复核文件引用与备份。
 /** 图片上传的 HTTP 请求与响应映射。 */
 import { Router, type Request, type Response } from 'express'; // 使用独立路由，保留现有完整路径。
 import { log } from '../logger'; // 统一记录脱敏异常。
@@ -23,3 +24,18 @@ uploadRouter.post('/api/upload', (req: Request, res: Response) => { // 注册图
     res.status(500).json({ error: '图片保存到本地硬盘失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 上传路由结束
+
+/** 预览和执行共用入口，缺少草稿确认时禁止处理。 */
+uploadRouter.post('/api/uploads/cleanup', (req, res) => {
+  const names: unknown = req.body?.names; // 省略时仅预览，执行时传入已确认名单。
+  if (req.body?.draftsClear !== true || (names !== undefined && (!Array.isArray(names) || !names.every((name) => typeof name === 'string')))) {
+    res.status(400).json({ error: '请先检查草稿和候选文件' }); // 拒绝不完整的请求。
+    return;
+  }
+  try {
+    res.json(Array.isArray(names) ? cleanupImages(names) : { files: scanUnusedImages() }); // 服务端二次验证。
+  } catch (error) {
+    log('error', '图片空间管理失败', error); // 仅记录安全分类。
+    res.status(500).json({ error: '无法完成图片清理，请检查路径、备份与磁盘状态' });
+  }
+});

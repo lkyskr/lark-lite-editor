@@ -1,3 +1,5 @@
+import { DRAFTS_STORAGE_KEY } from '../../utils/draftStorage'; // 严格读取原始存储，损坏数据不能当成无草稿。
+import { manageImagesApi } from '../../utils/api'; // 图片预览与确认清理。
 import { showMessage } from '../../utils/message'; // 引入统一胶囊，展示备份和回收站结果。
 import { showConfirm } from '../../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
@@ -99,5 +101,38 @@ export function useBackup(workspace: ReturnType<typeof useDocuments>, isLoading:
     } // finally 结束
   } // 备份恢复结束
 
-  return { backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup }; // 仅暴露装配和模板所需接口。
+  /** 无参检查当前浏览器和保存队列，存储不可用或有草稿时拒绝清理。 */
+  function checkDrafts(): void {
+    const raw = localStorage.getItem(DRAFTS_STORAGE_KEY); // 读取失败时由上层阻断操作。
+    if (saveManager.hasAnyUnsavedChanges() || (raw !== null && raw.trim() !== '{}')) {
+      throw new Error('请先处理所有本地草稿并保存文档'); // 未知状态按有引用处理。
+    }
+  }
+
+  /** 预览可释放的字节和文件名，用户确认后再复核并清理，返回操作完成的 Promise。 */
+  async function handleImageCleanup(): Promise<void> {
+    if (backupBusy.value) return; // 禁止与恢复并行。
+    backupBusy.value = true;
+    try {
+      checkDrafts();
+      const { files } = await manageImagesApi(); // 首次只读扫描。
+      if (!files?.length) {
+        showMessage('没有可清理的图片', 'success');
+        return;
+      }
+      const bytes = files.reduce((total, file) => total + file.bytes, 0); // 按磁盘字节数统计。
+      const preview = files.map((file) => file.name).join('\n'); // 完整列出候选文件。
+      if (!await showConfirm('当前库可清理 ' + files.length + ' 张图片，共 ' + bytes + ' 字节。清理前会创建完整备份。无法检查其他浏览器的草稿，请确认已保存其他窗口和浏览器中的全部编辑。\n' + preview)) return;
+      checkDrafts(); // 用户确认期间可能新增草稿。
+      const result = await manageImagesApi(files.map((file) => file.name)); // 只允许删除确认过的文件。
+      showMessage('已移除 ' + result.count + ' 张图片，安全备份 ' + (result.backupId ?? '无需创建'), 'success');
+      await refreshBackups(); // 更新可恢复副本列表。
+    } catch (error) {
+      showMessage(error instanceof Error ? error.message : '无法核对草稿，已停止清理', 'error');
+    } finally {
+      backupBusy.value = false; // 取消、失败和成功均解除操作锁。
+    }
+  }
+
+  return { handleImageCleanup, backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup }; // 仅暴露装配和模板所需接口。
 }
