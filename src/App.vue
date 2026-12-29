@@ -5,27 +5,7 @@ import { showMessage } from './utils/message'; // 引入统一胶囊，展示备
 import { showPrompt, showConfirm, showAlert } from './utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
-import {
-  PanelLeft, // 侧边栏折叠图标
-  ListTree, // 大纲开关图标
-  Download, // 导出 Markdown 图标
-  Upload, // 导入 Markdown 图标
-  Sun, // 浅色模式图标
-  Moon, // 暗黑模式图标
-  CheckCircle2, // 已保存状态图标
-  Clock, // 未保存等待状态图标
-  Loader2, // 保存中加载图标
-  AlertTriangle, // 保存失败告警图标
-  FileWarning, // 仅存本地草稿状态图标
-  Database, // SQLite 数据库图标
-  HardDrive, // 备份与恢复图标
-  Trash2, // 回收站图标
-  Search, // 文档内查找替换图标
-  History, // 历史记录图标
-  BookmarkPlus, // 另存为版本图标
-  MoreHorizontal, // 飞书同款顶部更多菜单图标
-  ChevronRight, // 面包屑层级分隔箭头
-} from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
+import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
 import AppRail from './components/AppRail.vue'; // 引入最左侧一级应用导航栏
 import TaskSidebar from './components/TaskSidebar.vue'; // 引入任务模块二级侧边栏
@@ -34,86 +14,28 @@ import ReminderCenterModal from './components/ReminderCenterModal.vue'; // 引�
 import OutlinePanel from './components/OutlinePanel.vue'; // 引入右侧大纲面板
 import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画布
 import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
-import TrashPage, { type TrashTopEntry } from './components/TrashPage.vue'; // 引入全屏回收站页面组件
+import TrashPage from './components/TrashPage.vue'; // 引入全屏回收站页面组件
 import HistoryViewer from './components/HistoryViewer.vue'; // 引入飞书风格全屏历史记录视图（M03）
 import GlobalSearchModal from './components/GlobalSearchModal.vue'; // 引入类飞书全局搜索文档弹窗
 import DocRefModal from './components/DocRefModal.vue'; // 引入文档与标题引用选择弹窗（M09）
-import type { DocItem, DocVersionItem, OutlineHeading } from './types/document'; // 引入类型定义
+import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { resolveDocRefTarget, type ParsedDocRef } from './utils/docRef'; // 引入内部引用目标解析工具（M09）
-import type {
-  ClaimedTaskReminderItem, // 已领取任务提醒类型
-  ReminderInboxItem, // 提醒中心站内记录类型
-  TaskGroupMode, // 任务列表分组模式类型
-  TaskItem, // 任务项类型
-  TaskListItem, // 任务清单类型
-  TaskSavePayload, // 任务写入载荷类型
-  TaskScopeKey, // 任务侧栏范围类型
-  TaskStatusFilter, // 任务状态筛选类型
-  TaskSubTab, // 任务内部页签类型
-} from './types/task'; // 引入任务模块类型定义
-import {
-  createTaskApi, // 新建任务接口
-  createTaskListApi, // 新建任务清单接口
-  deleteTaskApi, // 删除任务接口
-  deleteTaskListApi, // 删除任务清单接口
-  fetchTasksBundleApi, // 拉取任务与清单全量接口
-  markTaskReminderReadApi, // 标记提醒已读接口
-  snoozeTaskApi, // 10 分钟后再提醒接口
-  updateTaskApi, // 更新任务接口
-  updateTaskListApi, // 更新任务清单接口
-} from './utils/taskApi'; // 引入任务 API 客户端
-import {
-  TASK_LIST_COLOR_PALETTE, // 清单预设颜色池
-  formatTaskScheduleCell, // 任务截止时间格式化函数
-  matchesTaskScope, // 任务范围匹配函数
-} from './utils/taskHelpers'; // 引入任务辅助函数
-import {
-  TaskReminderScheduler, // 工作区级提醒调度器
-  getDesktopNotificationPermission, // 读取桌面通知权限
-  requestDesktopNotificationPermission, // 申请桌面通知权限
-} from './utils/taskReminder'; // 引入任务提醒调度工具
+import { TaskReminderScheduler } from './utils/taskReminder'; // 引入任务提醒调度工具
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/storage'; // 引入界面偏好工具
-import {
-  createBackupApi, // 一键完整备份（B02）
-  createDocumentApi, // SQLite 新建文件夹/文档
-  createManualVersionApi, // 手动另存为命名版本（M03）
-  deleteDocumentApi, // SQLite 级联软删除移入回收站（M01）
-  fetchDocumentByIdApi, // 按需拉取单篇文档完整正文（M05）
-  fetchDocumentsApi, // SQLite 加载目录元数据或全量节点
-  fetchDocVersionsApi, // 拉取文档历史记录列表（M03）
-  fetchTrashApi, // 加载回收站列表（M01）
-  fetchTrashImpactApi, // 查询彻底删除影响数（M02）
-  inspectBackupApi, // 恢复前校验备份（B03）
-  listBackupsApi, // 获取本地备份列表
-  migrateLocalDocsApi, // 旧版 localStorage 自动迁移
-  purgeTrashApi, // 彻底永久删除（M02）
-  reorderDocumentApi, // 同级手动排序与精确落点移动（M06）
-  restoreBackupApi, // 执行备份恢复（B03）
-  restoreDocVersionApi, // 还原指定历史版本（M03）
-  restoreTrashApi, // 从回收站恢复（M01）
-  updateDocumentApi, // SQLite 更新节点
-  type BackupInspectItem, // 备份校验结果类型
-} from './utils/api'; // 引入 SQLite API 客户端
+import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './utils/api'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './utils/markdown'; // 引入 Markdown 转换工具
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
 import { type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
-import {
-  detectDraftRecoveryCandidates, // 启动时检测可恢复草稿
-  extractPlainTextPreview, // 提取正文纯文本预览摘要
-  loadAllDrafts, // 读取本地全部草稿
-  removeLocalDraft, // 清除单篇草稿
-  type DraftRecoveryCandidate, // 草稿恢复候选类型
-} from './utils/draftStorage'; // 引入异常退出草稿存储工具（S04）
+import { detectDraftRecoveryCandidates, extractPlainTextPreview, loadAllDrafts, removeLocalDraft, type DraftRecoveryCandidate } from './utils/draftStorage'; // 引入异常退出草稿存储工具（S04）
 import { runLegacyMigration, type LegacyMigrationResult } from './utils/legacyMigration'; // 引入安全旧数据迁移工具（S05）
-import {
-  loadRecentDocEntries, // 读取最近访问记录（M08）
-  recordRecentDocVisit, // 记录实际打开时间（M08）
-  removeRecentDocVisits, // 移除已删除文档记录（M08）
-  resolveRecentDocs, // 解析有效最近浏览文档（M08）
-  type RecentDocEntry, // 最近访问记录类型
-} from './utils/recentDocs'; // 引入最近访问记录工具（M08）
+import { loadRecentDocEntries, recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs, type RecentDocEntry } from './utils/recentDocs'; // 引入最近访问记录工具（M08）
+import { useTasks } from './features/tasks/useTasks'; // 引入独立业务模块。
+import { useHistory } from './features/history/useHistory'; // 引入独立业务模块。
+import { useTrash } from './features/trash/useTrash'; // 引入独立业务模块。
+import { useBackup } from './features/backup/useBackup'; // 引入独立业务模块。
 
-const { documents, activeDocId, saveSnapshots, draftCandidates, conflictModalDocId, serverUpdatedAtMap, loadedContentIds, syncServerVersions, saveManager } = useDocuments(); // 每个工作区共享一个文档队列。
+const workspace = useDocuments(); // 整个组件生命周期只创建一次文档状态。
+const { documents, activeDocId, saveSnapshots, draftCandidates, conflictModalDocId, serverUpdatedAtMap, loadedContentIds, syncServerVersions, saveManager } = workspace; // 每个工作区共享一个文档队列。
 const isLoading = ref(true); // 首屏连接 SQLite 加载状态
 const loadError = ref<string | null>(null); // 连接错误提示
 
@@ -127,42 +49,13 @@ const failedPopoverOpen = ref(false); // 控制其他失败文档定位浮层开
 const draftModalOpen = ref(false); // 控制草稿预览与恢复弹窗开关（S04）
 const migrationIssue = ref<Extract<LegacyMigrationResult, { status: 'parse-error' | 'request-error' }> | null>(null); // 旧数据迁移异常提示（S05）
 const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05）
-const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B03）
-const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
-const scheduleStatus = ref(''); // 打开或刷新备份窗口时获取的定时任务结果。
 
-/** 无参刷新备份列表和定时状态，返回完成的 Promise，异常交由各操作入口提示。 */
-async function refreshBackups(): Promise<void> {
-  const data = await listBackupsApi(); // 获取同一次请求中的清单与任务状态。
-  backupList.value = data.backups; // 更新可恢复的副本列表。
-  scheduleStatus.value = data.scheduleStatus; // 显示实际周期、目录及最近的执行结果。
-}
-const backupBusy = ref(false); // 备份或恢复执行中状态
 const activeView = ref<'editor' | 'trash' | 'tasks'>('editor'); // 主工作区当前视图模式（editor 文档 / trash 回收站 / tasks 任务）
 const railCompact = ref(typeof window !== 'undefined' ? window.innerWidth < 1100 : false); // 一级应用栏宽窄状态（初始宽小于 1100px 默认窄栏）
-const tasks = ref<TaskItem[]>([]); // 全量任务列表状态
-const taskLists = ref<TaskListItem[]>([]); // 全量任务清单列表状态
-const taskScope = ref<TaskScopeKey>('mine'); // 任务侧栏当前范围（切回文档时保留）
-const taskSubTab = ref<TaskSubTab>('list'); // 任务内部当前页签（列表/仪表盘，切回文档时保留）
-const taskStatusFilter = ref<TaskStatusFilter>('all'); // 任务列表状态筛选（切回文档时保留）
-const taskGroupMode = ref<TaskGroupMode>('due'); // 任务列表分组模式（切回文档时保留）
-const taskSearchQuery = ref(''); // 任务列表搜索关键词（切回文档时保留）
-const taskNowMs = ref(Date.now()); // 任务时间基准（定时刷新以在跨截止点时自动更新列表与仪表盘）
-const tasksWorkspaceRef = ref<InstanceType<typeof TasksWorkspace> | null>(null); // 任务主工作区实例引用（供 Ctrl+K 聚焦搜索与提醒定位）
-const reminderCenterOpen = ref(false); // 控制提醒中心弹窗开关
-const reminderInbox = ref<ReminderInboxItem[]>([]); // 提醒中心已触发记录列表
-const desktopNotifPermission = ref<NotificationPermission | 'unsupported'>(getDesktopNotificationPermission()); // 浏览器桌面通知权限状态
-const activeToast = ref<{
-  kind: 'single' | 'batch'; // 单条具体提醒或批量错过提醒聚合
-  title: string; // 弹窗标题
-  body: string; // 弹窗说明正文
-  taskId?: string; // 单条对应的任务 ID
-  planVersion?: number; // 单条对应的计划版本
-} | null>(null); // 右下角应用内任务提醒弹窗状态
+
 let taskClockTimer: number | null = null; // 跨截止时刻自动刷新计时器句柄
 let taskReminderScheduler: TaskReminderScheduler | null = null; // 工作区级任务提醒调度器实例
-const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表（M01）
-const trashBusy = ref(false); // 回收站操作执行中状态
+
 const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
 const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
@@ -207,15 +100,11 @@ function recordOpenedDoc(docId: string): void { // 定义记录并置顶已打�
   saveOpenedDocIds(next); // 持久化最新顺序
 } // 记录函数结束
 const moreMenuOpen = ref(false); // 控制顶栏右侧“...”更多菜单开关（M03）
-const historyOpen = ref(false); // 控制全屏历史记录视图开关（M03）
-const historyVersions = ref<DocVersionItem[]>([]); // 当前文档的历史版本列表（M03）
-const historyLoading = ref(false); // 历史记录加载态
-const historyRestoring = ref(false); // 历史版本还原执行态
+
 let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新文档的递增请求序号（M05）
 
 const editorRef = shallowRef<Editor | null>(null); // 编辑器实例浅引用（避免深度 Proxy 包装并保持类型一致）
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏 Markdown 文件选择器引用
-
 
 const activeDoc = computed<DocItem | undefined>(() => { // 计算当前打开的普通文档对象
   const onlyDocs = documents.value.filter((item) => !item.isFolder); // 排除文件夹
@@ -285,41 +174,10 @@ const railOpenedDocs = computed<Array<{ id: string; title: string }>>(() => { //
   return result; // 返回有效历史项
 }); // railOpenedDocs 结束
 
-const unreadReminderCount = computed<number>(() => { // 统计未读提醒数量供提醒中心红点展示
-  return reminderInbox.value.filter((item) => !item.read).length; // 过滤未读记录数
-}); // unreadReminderCount 结束
-
-const defaultTaskListId = computed<string>(() => { // 计算当前范围对应的默认新建清单 ID
-  if (taskScope.value.startsWith('list:')) return taskScope.value.slice(5); // 在某清单内时默认归入该清单
-  return taskLists.value.find((l) => l.isDefault)?.id ?? taskLists.value[0]?.id ?? ''; // 否则归入默认清单
-}); // defaultTaskListId 结束
-
-const trashTopEntries = computed<Array<{ item: DocItem; childCount: number; originalParentExists: boolean }>>(() => { // 仅展示回收站顶层入口节点避免子树重复平铺（M01）
-  const trashIdSet = new Set(trashItems.value.map((t) => t.id)); // 回收站节点 ID 集合
-  const activeFolderSet = new Set(activeFolders.value.map((f) => f.id)); // 正常文件夹 ID 集合
-  const topNodes = trashItems.value.filter((t) => !t.parentId || !trashIdSet.has(t.parentId)); // 过滤出顶层被删入口
-
-  const countDescendants = (rootId: string): number => { // 统计该回收站入口下包含多少已删子项
-    const visited = new Set<string>([rootId]); // 集合
-    let expanded = true; // 扩展标志
-    while (expanded) { // 广度收集
-      expanded = false; // 重置
-      for (const node of trashItems.value) { // 遍历
-        if (node.parentId && visited.has(node.parentId) && !visited.has(node.id)) { // 命中后代
-          visited.add(node.id); // 加入
-          expanded = true; // 继续
-        } // 匹配结束
-      } // 循环结束
-    } // 扩展结束
-    return visited.size - 1; // 排除自身
-  }; // 统计结束
-
-  return topNodes.map((item) => ({ // 组装展示条目
-    item, // 入口节点
-    childCount: countDescendants(item.id), // 包含子项数
-    originalParentExists: item.parentId === null || activeFolderSet.has(item.parentId), // 原父目录是否仍在正常目录树中
-  })); // 映射结束
-}); // trashTopEntries 结束
+const { tasks, taskLists, taskScope, taskSubTab, taskStatusFilter, taskGroupMode, taskSearchQuery, taskNowMs, tasksWorkspaceRef, reminderCenterOpen, reminderInbox, desktopNotifPermission, activeToast, unreadReminderCount, refreshTasksData, handleSelectTaskScope, handleCreateTaskList, handleRenameTaskList, handleArchiveTaskList, handleDeleteTaskList, handleQuickCreateTask, handleInlineUpdateTask, handleCreateAndAssignList, handleDeleteTask, handleToggleTaskComplete, handleClaimedReminders, markReminderReadLocal, handleOpenReminderTask, handleCompleteTaskFromReminder, handleSnoozeTaskFromReminder, handleEnableDesktopNotification, handlePreviewReminderToast } = useTasks(activeView, handleSwitchAppModule); // 任务列表与提醒交互。
+const { historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion } = useHistory(workspace, activeDoc, moreMenuOpen); // 版本列表与还原。
+const { trashItems, trashBusy, trashTopEntries, handleOpenTrashPage, handleRestoreTrashItems, handlePurgeTrashItems } = useTrash(workspace, activeView, activeDoc, findBarOpen, failedPopoverOpen); // 回收站子树操作。
+const { backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup } = useBackup(workspace, isLoading, refreshTasksData, () => { activeContentLoadSeq += 1; }); // 备份创建与整库恢复。
 
 const breadcrumbFolders = computed<DocItem[]>(() => { // 回溯当前文档的祖先文件夹路径链
   if (!activeDoc.value) return []; // 无文档返回空
@@ -1023,250 +881,6 @@ function handleReloadPage(): void { // 定义重连刷新函数
 } // 重连函数结束
 
 /**
- * 打开备份与恢复弹窗并加载本地备份清单（B02/B03）
- */
-async function handleOpenBackupModal(): Promise<void> { // 定义打开备份弹窗函数
-  backupModalOpen.value = true; // 打开弹窗
-  backupBusy.value = true; // 开启加载态
-  try { // 加载本地备份列表
-    await refreshBackups(); // 打开窗口时同步定时状态。
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '读取备份列表失败', 'error'); // 展示错误
-  } finally { // 结束加载态
-    backupBusy.value = false; // 关闭加载态
-  } // finally 结束
-} // 打开备份弹窗结束
-
-/**
- * 一键创建包含 WAL 一致性快照、图片与清单的完整备份（B02）
- */
-async function handleCreateBackup(): Promise<void> { // 定义一键备份函数
-  if (backupBusy.value) return; // 防重复点击
-  backupBusy.value = true; // 开启忙碌态
-  try { // 先冲刷当前待保存内容再备份
-    await saveManager.flushAll(); // 冲刷未落盘修改
-    const manifest = await createBackupApi(); // 触发后端一致性热备份
-    await refreshBackups(); // 手动备份完成后刷新清单。
-    showMessage(`备份成功：${manifest.backupId}（文档 ${manifest.documentCount} 篇，文件夹 ${manifest.folderCount} 个，图片 ${manifest.uploadFileCount} 张）`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '创建备份失败', 'error'); // 展示错误
-  } finally { // 结束忙碌态
-    backupBusy.value = false; // 关闭忙碌态
-  } // finally 结束
-} // 一键备份结束
-
-/**
- * 恢复指定备份：先调用只读校验展示文档数与缺失图片，二次确认后再安全恢复（B03）
- */
-async function handleRestoreBackup(backupId: string): Promise<void> { // 定义备份恢复函数
-  if (backupBusy.value) return; // 防重入
-  backupBusy.value = true; // 开启忙碌态
-  try { // 第一步：恢复前只读校验
-    const check = await inspectBackupApi(backupId); // 请求后端校验
-    if (!check.valid || !check.manifest) { // 损坏备份明确拒绝
-      showMessage(`无法恢复该备份：${check.error || '备份文件已损坏'}`, 'error'); // 展示失败原因
-      return; // 终止恢复
-    } // 校验结束
-
-    const missingText = check.manifest.missingUploads.length > 0 // 构造缺失图片告警文案
-      ? `\n注意：检测到 ${check.manifest.missingUploads.length} 张引用图片缺失（${check.manifest.missingUploads.slice(0, 3).join('、')}）。` // 缺失告警
-      : '\n所有引用图片均完整。'; // 图片完整提示
-    const confirmMsg = `确定要从备份「${backupId}」恢复吗？\n校验通过：文档 ${check.manifest.documentCount} 篇、文件夹 ${check.manifest.folderCount} 个。${missingText}\n\n恢复前系统会自动为当前数据创建一份安全备份。`; // 二次确认文案
-    if (!(await showConfirm(confirmMsg))) return; // 取消恢复
-
-    await saveManager.flushAll(); // 等待在途写入，避免覆盖恢复结果。
-    if (saveManager.hasAnyUnsavedChanges()) {
-      showMessage('请先处理保存失败或版本冲突', 'error'); // 保留待提交内容。
-      return;
-    }
-    isLoading.value = true; // 暂时卸载编辑器以阻止新输入。
-    activeContentLoadSeq += 1; // 旧正文请求失效。
-    const res = await restoreBackupApi(backupId); // 执行安全恢复
-    saveManager.revive(res.docs.map((item) => item.id)); // 恢复同名节点的保存能力。
-    loadedContentIds.clear(); // 重建完整正文缓存与服务端版本。
-    serverUpdatedAtMap.clear();
-    for (const item of res.docs) if (!item.isFolder) loadedContentIds.add(item.id); // 整库恢复返回完整正文。
-    syncServerVersions(res.docs);
-    documents.value = res.docs; // 替换文档列表
-    const editable = res.docs.filter((d) => !d.isFolder); // 筛选可编辑文档
-    if (editable.length > 0) activeDocId.value = editable[0].id; // 切换到首篇文档
-    await refreshTasksData(); // 备份恢复后同步刷新任务与清单列表
-    await refreshBackups(); // 恢复后刷新清单，包括刚生成的安全备份。
-    showMessage(`恢复成功！当前库已自动留存安全备份：${res.safetyBackup.backupId}`, 'success'); // 反馈成功
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '恢复备份失败', 'error'); // 展示错误
-  } finally { // 结束忙碌态
-    backupBusy.value = false; // 关闭忙碌态
-    isLoading.value = false; // 恢复结束后重新显示工作区。
-  } // finally 结束
-} // 备份恢复结束
-
-/**
- * 切换到回收站页面并拉取最新已删除节点列表（M01）
- */
-async function handleOpenTrashPage(): Promise<void> { // 定义切换回收站页面函数
-  if (activeView.value === 'editor' && activeDoc.value) { // 离开编辑页前先冲刷当前文档未落盘变更
-    void saveManager.flush(activeDoc.value.id); // 触发冲刷保存
-  } // 冲刷结束
-  activeView.value = 'trash'; // 切换到回收站页面视图
-  findBarOpen.value = false; // 关闭编辑器查找替换条
-  failedPopoverOpen.value = false; // 关闭问题文档浮层
-  trashBusy.value = true; // 开启加载态
-  try { // 拉取回收站数据
-    trashItems.value = await fetchTrashApi(); // 请求回收站列表
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '读取回收站失败', 'error'); // 错误提示
-  } finally { // 结束加载态
-    trashBusy.value = false; // 关闭加载态
-  } // finally 结束
-} // 切换回收站页面结束
-
-/**
- * 从回收站恢复单个或多个条目及整棵子树（支持原父目录缺失时指定新目标目录 M01）
- */
-async function handleRestoreTrashItems(payload: { entries: TrashTopEntry[]; targetParentId?: string | null }): Promise<void> { // 定义批量/单条恢复函数
-  if (trashBusy.value || payload.entries.length === 0) return; // 防重入与空校验
-  trashBusy.value = true; // 开启忙碌态
-  try { // 逐项执行恢复
-    let totalRestored = 0; // 累计恢复节点总数
-    for (const entry of payload.entries) { // 遍历待恢复条目
-      const targetParentId = entry.originalParentExists // 决定恢复目标父目录
-        ? undefined // 原父目录存在时直接恢复至原位置
-        : (payload.targetParentId ?? null); // 原父目录缺失时采用用户所选目录（null 表示根目录）
-      const res = await restoreTrashApi(entry.item.id, targetParentId); // 请求后端原子恢复
-      syncServerVersions(res.docs); // 同步恢复后的文档版本号
-      documents.value = res.docs; // 刷新正常文档树
-      trashItems.value = res.trash; // 刷新回收站列表
-      saveManager.revive(res.restoredIds); // 解除已恢复节点的删除标记。
-      totalRestored += res.restoredIds.length; // 累加恢复项数
-    } // 遍历结束
-    if (payload.entries.length === 1) { // 单条恢复提示文案
-      const firstTitle = payload.entries[0].item.title || '未命名文档'; // 标题兜底
-      showMessage(`已恢复「${firstTitle}」（共恢复 ${totalRestored} 项）`, 'success'); // 单条成功提示
-    } else { // 批量恢复提示文案
-      showMessage(`已批量恢复 ${payload.entries.length} 个条目（共恢复 ${totalRestored} 项）`, 'success'); // 批量成功提示
-    } // 提示分支结束
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '恢复失败', 'error'); // 错误提示
-  } finally { // 结束忙碌态
-    trashBusy.value = false; // 关闭忙碌态
-  } // finally 结束
-} // 恢复函数结束
-
-/**
- * 打开当前文档的全屏历史记录视图（先冲刷未落盘修改再拉取最新时间轴 M03）
- */
-async function handleOpenHistoryViewer(): Promise<void> { // 定义打开历史记录函数
-  const doc = activeDoc.value; // 当前文档
-  if (!doc) return; // 无文档退出
-  moreMenuOpen.value = false; // 关闭更多菜单
-  historyOpen.value = true; // 打开全屏历史记录视图
-  historyLoading.value = true; // 开启加载态
-  try { // 先冲刷当前未保存修改，保证历史记录包含最新内容
-    await saveManager.flush(doc.id); // 冲刷待保存修改
-    historyVersions.value = await fetchDocVersionsApi(doc.id); // 拉取完整历史记录时间轴
-  } catch (err) { // 异常处理
-    console.error('加载历史记录失败:', err); // 打印日志
-    historyVersions.value = []; // 兜底空数组
-  } finally { // 结束加载态
-    historyLoading.value = false; // 关闭加载态
-  } // finally 结束
-} // 打开历史记录结束
-
-/**
- * 手动将当前文档另存为命名版本（M03）
- */
-async function handleSaveManualVersion(): Promise<void> { // 定义另存为版本函数
-  const doc = activeDoc.value; // 当前文档
-  if (!doc) return; // 无文档退出
-  moreMenuOpen.value = false; // 关闭更多菜单
-  const defaultName = `版本 ${new Date().toLocaleString('zh-CN', { hour12: false })}`; // 默认建议版本名
-  const name = await showPrompt('请输入版本名称（例如：初稿定稿、评审前备份）：', defaultName); // 弹出命名输入框
-  if (name === null) return; // 取消退出
-  try { // 先冲刷当前修改再打命名版本标签
-    await saveManager.flush(doc.id); // 冲刷待保存修改
-    const res = await createManualVersionApi(doc.id, name.trim() || defaultName); // 创建手动命名版本
-    historyVersions.value = res.versions; // 刷新历史记录时间轴
-    await showAlert(`已另存为版本「${res.version.versionName}」`); // 成功提示
-  } catch (err) { // 异常处理
-    await showAlert(err instanceof Error ? err.message : '另存为版本失败'); // 失败提示
-  } // 捕获结束
-} // 另存为版本结束
-
-/**
- * 还原指定历史版本：恢复前后端自动保留当前版本快照，避免二次误操作（M03）
- */
-async function handleRestoreHistoryVersion(version: DocVersionItem): Promise<void> { // 定义版本还原函数
-  const doc = activeDoc.value; // 当前文档
-  if (!doc || historyRestoring.value) return; // 防重入
-  const label = version.versionName ? `命名版本「${version.versionName}」` : '该历史记录'; // 展示文案
-  const confirmed = await showConfirm(`确定要将文档还原至${label}吗？\n\n系统会在还原前自动保存当前最新版本到历史记录中，随时可以再次找回。`); // 二次确认
-  if (!confirmed) return; // 取消退出
-
-  historyRestoring.value = true; // 开启还原态
-  try { // 调用后端原子还原接口
-    await saveManager.flush(doc.id); // 先确保当前最新状态落盘
-    const res = await restoreDocVersionApi(doc.id, version.id); // 执行原子还原
-    serverUpdatedAtMap.set(res.doc.id, res.doc.updatedAt); // 同步最新服务端版本号
-    loadedContentIds.add(res.doc.id); // 标记正文已加载
-    documents.value = documents.value.map((item) => (item.id === res.doc.id ? res.doc : item)); // 更新内存文档触发编辑器刷新
-    historyVersions.value = res.versions; // 刷新时间轴（含刚自动保存的恢复前快照）
-    historyOpen.value = false; // 返回文档编辑界面查看还原结果
-  } catch (err) { // 异常处理
-    await showAlert(err instanceof Error ? err.message : '还原历史记录失败'); // 报错提示
-  } finally { // 结束还原态
-    historyRestoring.value = false; // 关闭还原态
-  } // finally 结束
-} // 版本还原函数结束
-
-/**
- * 彻底永久删除回收站中的单个或多个条目：先汇总查询受影响文档与文件夹数，二次确认后再移除（M02）
- */
-async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定义批量/单条彻底删除函数
-  if (trashBusy.value || items.length === 0) return; // 防重入与空校验
-  trashBusy.value = true; // 开启忙碌态
-  try { // 第一步：汇总查询全部待删项的影响范围
-    const impacts = await Promise.all(items.map((item) => fetchTrashImpactApi(item.id))); // 并行查询受影响统计
-    const totalDocs = impacts.reduce((sum, imp) => sum + imp.documentCount, 0); // 汇总文档数
-    const totalFolders = impacts.reduce((sum, imp) => sum + imp.folderCount, 0); // 汇总文件夹数
-    const totalCount = impacts.reduce((sum, imp) => sum + imp.total, 0); // 汇总总节点数
-
-    const targetLabel = items.length === 1 // 构造确认弹窗目标名称
-      ? `「${items[0].title || '未命名文档'}」` // 单个条目名称
-      : `选中的 ${items.length} 个条目`; // 多个条目描述
-    const confirmMsg = `确定要彻底删除${targetLabel}吗？\n\n本次操作将永久移除：${totalDocs} 篇文档、${totalFolders} 个文件夹（共 ${totalCount} 项），删除后无法恢复！`; // 二次确认文案
-    if (!(await showConfirm(confirmMsg))) return; // 取消操作不改变任何数据
-
-    showMessage('删除中...', 'loading'); // 二次确认后显示进度，沿用已有的彻底删除结果提示。
-    let totalPurged = 0; // 累计彻底删除节点总数
-    for (const item of items) { // 第二步：逐项执行永久物理删除
-      const res = await purgeTrashApi(item.id); // 调用彻底删除接口
-      trashItems.value = res.trash; // 刷新回收站列表
-      totalPurged += res.purgedIds.length; // 累加删除项数
-    } // 遍历结束
-    showMessage(`已彻底删除 ${totalPurged} 项`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '彻底删除失败', 'error'); // 错误提示
-  } finally { // 结束忙碌态
-    trashBusy.value = false; // 关闭忙碌态
-  } // finally 结束
-} // 彻底删除函数结束
-
-/**
- * 拉取最新任务与任务清单数据并同步刷新时间基准
- */
-async function refreshTasksData(): Promise<void> { // 定义任务数据刷新函数
-  try { // 请求任务数据
-    const bundle = await fetchTasksBundleApi(); // 拉取全量任务与清单
-    tasks.value = bundle.tasks; // 更新任务列表
-    taskLists.value = bundle.lists; // 更新清单列表
-    taskNowMs.value = Date.now(); // 同步时间基准
-  } catch (err) { // 异常处理
-    console.error('加载任务数据失败:', err); // 打印日志
-  } // 捕获结束
-} // 刷新任务结束
-
-/**
  * 离开文档编辑页前执行安全保存校验，保存失败或存在冲突时留在原页
  */
 async function ensureCanLeaveEditor(): Promise<boolean> { // 定义离开文档前保存检查函数
@@ -1336,312 +950,6 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
   taskSubTab.value = 'dashboard'; // 切换到仪表盘页签
 } // 统计入口结束
 
-/**
- * 切换任务侧栏范围（同时重置局部筛选并返回列表）
- */
-function handleSelectTaskScope(scope: TaskScopeKey): void { // 定义切换任务范围函数
-  taskScope.value = scope; // 更新当前范围
-  taskStatusFilter.value = 'all'; // 清除状态筛选
-  taskSearchQuery.value = ''; // 清除关键词筛选
-  taskSubTab.value = 'list'; // 返回列表页签
-} // 切换范围结束
-
-/**
- * 新建任务清单
- */
-async function handleCreateTaskList(): Promise<void> { // 定义新建清单函数
-  const name = await showPrompt('请输入新任务清单名称：', ''); // 弹出输入框
-  if (name === null) return; // 取消退出
-  const trimmed = name.trim(); // 清洗名称
-  if (!trimmed) { // 空名称提示
-    showMessage('清单名称不能为空', 'error'); // 提示错误
-    return; // 终止
-  } // 空校验结束
-  const color = TASK_LIST_COLOR_PALETTE[taskLists.value.length % TASK_LIST_COLOR_PALETTE.length]; // 轮换分配默认颜色
-  try { // 提交新建
-    const created = await createTaskListApi({ name: trimmed, color }); // 写入 SQLite
-    taskLists.value = [...taskLists.value, created]; // 追加到清单列表
-    taskScope.value = `list:${created.id}`; // 选中新清单
-    showMessage(`已新建清单「${created.name}」`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '新建清单失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 新建清单结束
-
-/**
- * 重命名任务清单
- */
-async function handleRenameTaskList(list: TaskListItem): Promise<void> { // 定义重命名清单函数
-  const nextName = await showPrompt('请输入新的清单名称：', list.name); // 弹出输入框
-  if (nextName === null) return; // 取消退出
-  const trimmed = nextName.trim(); // 清洗名称
-  if (!trimmed || trimmed === list.name) return; // 未变更退出
-  try { // 提交更新
-    const updated = await updateTaskListApi(list.id, { name: trimmed }); // 持久化更新
-    taskLists.value = taskLists.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表
-    showMessage('清单名称已更新', 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '重命名清单失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 重命名清单结束
-
-/**
- * 归档或取消归档指定任务清单
- */
-async function handleArchiveTaskList(payload: { list: TaskListItem; archived: boolean }): Promise<void> { // 定义归档清单函数
-  try { // 提交更新
-    const updated = await updateTaskListApi(payload.list.id, { archived: payload.archived }); // 持久化归档状态
-    taskLists.value = taskLists.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表
-    showMessage(payload.archived ? `已归档清单「${updated.name}」` : `已取消归档「${updated.name}」`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '更新归档状态失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 归档清单结束
-
-/**
- * 删除非默认任务清单（其下任务自动迁移至默认清单）
- */
-async function handleDeleteTaskList(list: TaskListItem): Promise<void> { // 定义删除清单函数
-  if (list.isDefault) return; // 默认清单不可删除
-  const confirmed = await showConfirm(`确定要删除清单「${list.name}」吗？\n该清单下的所有任务将自动移至默认清单。`); // 二次确认
-  if (!confirmed) return; // 取消退出
-  try { // 提交删除与迁移
-    const res = await deleteTaskListApi(list.id); // 事务删除并迁移
-    taskLists.value = res.lists; // 刷新清单列表
-    tasks.value = res.tasks; // 刷新任务归属
-    if (taskScope.value === `list:${list.id}`) taskScope.value = 'mine'; // 若当前正查看该清单则切回我负责的
-    showMessage(`已删除清单「${list.name}」，${res.movedCount} 项任务已移至默认清单`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '删除清单失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 删除清单结束
-
-/**
- * 列表底部回车快捷创建任务
- */
-async function handleQuickCreateTask(title: string): Promise<void> { // 定义快捷建任务函数
-  try { // 写入 SQLite
-    const created = await createTaskApi({ // 新建默认无时间无提醒任务
-      title, // 标题
-      listId: defaultTaskListId.value, // 继承当前清单或默认清单
-      isAllDay: false, // 默认无日期
-      reminderPreset: 'none', // 默认不提醒
-    }); // 请求结束
-    tasks.value = [created, ...tasks.value]; // 插入任务列表
-    if (!matchesTaskScope(created, taskScope.value, taskNowMs.value)) { // 避免新任务被当前筛选范围隐藏
-      taskScope.value = 'mine'; // 切回我负责的展示结果
-    } // 范围兜底结束
-    showMessage('已新建任务', 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '新建任务失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 快捷建任务结束
-
-/**
- * 行内直接更新任务的标题、起止时间、提醒计划或所属清单（无弹窗）
- */
-async function handleInlineUpdateTask(payload: { taskId: string; data: TaskSavePayload }): Promise<void> { // 定义行内更新任务函数
-  try { // 提交局部更新
-    const updated = await updateTaskApi(payload.taskId, payload.data); // 写入 SQLite
-    tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表
-    taskNowMs.value = Date.now(); // 同步时间基准
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '更新任务失败', 'error'); // 展示校验或网络错误
-  } // 捕获结束
-} // 行内更新结束
-
-/**
- * 在所属清单单元格浮层中新建清单并立即将该任务归入新清单
- */
-async function handleCreateAndAssignList(payload: { taskId: string; name: string }): Promise<void> { // 定义新建并分配清单函数
-  const color = TASK_LIST_COLOR_PALETTE[taskLists.value.length % TASK_LIST_COLOR_PALETTE.length]; // 轮换分配颜色
-  try { // 先建清单再更新任务归属
-    const createdList = await createTaskListApi({ name: payload.name, color }); // 写入新清单
-    taskLists.value = [...taskLists.value, createdList]; // 追加到清单列表
-    const updatedTask = await updateTaskApi(payload.taskId, { listId: createdList.id }); // 更新任务归属
-    tasks.value = tasks.value.map((item) => (item.id === updatedTask.id ? updatedTask : item)); // 刷新任务列表
-    showMessage(`已新建清单「${createdList.name}」并移动任务`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '新建并分配清单失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 新建并分配结束
-
-/**
- * 删除任务并取消关联提醒计划
- */
-async function handleDeleteTask(taskId: string): Promise<void> { // 定义删除任务函数
-  const target = tasks.value.find((t) => t.id === taskId); // 查找任务
-  const confirmed = await showConfirm(`确定要删除任务「${target?.title || '未命名任务'}」吗？删除后关联的提醒计划也会同步取消。`); // 二次确认
-  if (!confirmed) return; // 取消退出
-  try { // 执行删除
-    await deleteTaskApi(taskId); // 调用删除接口
-    tasks.value = tasks.value.filter((t) => t.id !== taskId); // 移除本地任务
-    reminderInbox.value = reminderInbox.value.filter((r) => r.taskId !== taskId); // 清理相关提醒记录
-    if (activeToast.value?.taskId === taskId) activeToast.value = null; // 关闭对应弹窗
-    showMessage('任务已删除', 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '删除任务失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 删除任务结束
-
-/**
- * 勾选完成或重新打开任务
- */
-async function handleToggleTaskComplete(payload: { task: TaskItem; completed: boolean }): Promise<void> { // 定义完成状态切换函数
-  try { // 提交状态变更
-    const updated = await updateTaskApi(payload.task.id, { completed: payload.completed }); // 持久化到 SQLite
-    tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地状态
-    if (payload.completed && activeToast.value?.taskId === payload.task.id) { // 完成任务时收起对应提醒弹窗
-      activeToast.value = null; // 隐藏弹窗
-    } // 收起结束
-    taskNowMs.value = Date.now(); // 同步时间基准
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '更新任务状态失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 切换完成结束
-
-/**
- * 处理工作区调度器原子领取到的到期提醒（多条错过提醒聚合为一条，单条直接弹出右下角卡片）
- */
-function handleClaimedReminders(items: ClaimedTaskReminderItem[]): void { // 定义领取提醒处理函数
-  const now = Date.now(); // 当前到达时刻
-  for (const item of items) { // 写入提醒中心记录（按 taskId:planVersion 去重）
-    const key = `${item.taskId}:${item.planVersion}`; // 构造唯一键
-    if (!reminderInbox.value.some((entry) => entry.key === key)) { // 去重插入顶部
-      reminderInbox.value = [ // 前置最新提醒
-        {
-          key, // 唯一键
-          taskId: item.taskId, // 任务 ID
-          planVersion: item.planVersion, // 计划版本
-          taskTitle: item.taskTitle, // 标题
-          isAllDay: item.isAllDay, // 全天标记
-          dueAt: item.dueAt, // 具体截止时刻
-          dueDate: item.dueDate, // 全天截止日
-          triggeredAt: now, // 触发时刻
-          read: false, // 初始未读
-        },
-        ...reminderInbox.value, // 保留历史记录
-      ]; // 数组更新结束
-    } // 去重结束
-  } // 遍历结束
-
-  if (items.length === 1) { // 单条提醒展示完整操作卡片
-    const first = items[0]; // 取出单条
-    const dueLabel = formatTaskScheduleCell({ isAllDay: first.isAllDay, ms: first.dueAt, dateStr: first.dueDate }, now); // 格式化截止时间
-    activeToast.value = { // 显示右下角弹窗
-      kind: 'single', // 单条模式
-      title: '任务提醒', // 弹窗标题
-      body: `${first.taskTitle} · ${dueLabel} 截止`, // 正文
-      taskId: first.taskId, // 关联任务 ID
-      planVersion: first.planVersion, // 关联版本
-    }; // 状态更新结束
-  } else if (items.length > 1) { // 启动或唤醒补查到多条错过提醒时聚合为一条
-    const previewNames = items.slice(0, 3).map((i) => i.taskTitle).join('、'); // 预览前三条
-    activeToast.value = { // 显示聚合弹窗
-      kind: 'batch', // 聚合模式
-      title: `你有 ${items.length} 条错过的任务提醒`, // 聚合标题
-      body: `${previewNames}${items.length > 3 ? ' 等' : ''}，可在提醒中心逐项处理`, // 聚合摘要
-    }; // 状态更新结束
-  } // 单条/多条判断结束
-  void refreshTasksData(); // 同步刷新任务与提醒计划状态
-} // 领取提醒处理结束
-
-/**
- * 将指定任务提醒标记为已读并同步到服务端
- */
-function markReminderReadLocal(taskId: string, planVersion?: number): void { // 定义已读标记函数
-  reminderInbox.value = reminderInbox.value.map((entry) => // 更新本地已读态
-    entry.taskId === taskId && (planVersion === undefined || entry.planVersion === planVersion)
-      ? { ...entry, read: true } // 标为已读
-      : entry, // 保持不变
-  ); // 映射结束
-  if (planVersion !== undefined) { // 通知服务端记录 read_at
-    void markTaskReminderReadApi(taskId, planVersion).catch(() => showMessage('同步提醒已读状态失败', 'error')); // 异步上报已读
-  } // 上报结束
-} // 已读标记结束
-
-/**
- * 点击提醒定位并高亮对应任务行（切入任务模块列表并标记已读，不弹详情模态框）
- */
-async function handleOpenReminderTask(taskId: string, planVersion?: number): Promise<void> { // 定义打开提醒任务函数
-  markReminderReadLocal(taskId, planVersion); // 标记已读
-  activeToast.value = null; // 收起弹窗
-  reminderCenterOpen.value = false; // 关闭提醒中心
-  await handleSwitchAppModule('tasks'); // 安全切入任务模块
-  if (activeView.value !== 'tasks') return; // 保存失败时停留文档页
-  taskScope.value = 'mine'; // 确保该任务在当前范围内可见
-  taskStatusFilter.value = 'all'; // 清除状态过滤
-  taskSearchQuery.value = ''; // 清除关键词过滤
-  taskSubTab.value = 'list'; // 切到列表页签
-  await tasksWorkspaceRef.value?.focusTaskRow(taskId); // 滚动定位并高亮对应任务行
-} // 打开提醒任务结束
-
-/**
- * 在提醒卡片或提醒中心直接完成对应任务
- */
-async function handleCompleteTaskFromReminder(taskId: string, planVersion?: number): Promise<void> { // 定义提醒直接完成函数
-  markReminderReadLocal(taskId, planVersion); // 标记已读
-  try { // 提交完成
-    const updated = await updateTaskApi(taskId, { completed: true }); // 标记完成并取消提醒
-    tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 更新任务列表
-    if (activeToast.value?.taskId === taskId) activeToast.value = null; // 关闭弹窗
-    showMessage(`已完成任务「${updated.title}」`, 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '完成任务失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 提醒完成结束
-
-/**
- * 在提醒卡片或提醒中心点击“10 分钟后再提醒”（只移动下一次通知，不改截止时间）
- */
-async function handleSnoozeTaskFromReminder(taskId: string, planVersion?: number): Promise<void> { // 定义 10 分钟后再提醒函数
-  markReminderReadLocal(taskId, planVersion); // 标记旧版本已读
-  try { // 调用后端稍后提醒接口
-    const updated = await snoozeTaskApi(taskId, 10); // 顺延 10 分钟
-    tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 刷新本地任务
-    if (activeToast.value?.taskId === taskId) activeToast.value = null; // 收起当前弹窗
-    showMessage('已设为 10 分钟后再提醒（截止时间不变）', 'success'); // 成功提示
-  } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '设置稍后提醒失败', 'error'); // 错误提示
-  } // 捕获结束
-} // 稍后提醒结束
-
-/**
- * 用户在提醒中心主动点击开启浏览器桌面通知权限
- */
-async function handleEnableDesktopNotification(): Promise<void> { // 定义开启桌面通知函数
-  const perm = await requestDesktopNotificationPermission(); // 申请权限
-  desktopNotifPermission.value = perm; // 更新界面状态
-  if (perm === 'granted') { // 授权成功
-    showMessage('已开启浏览器桌面通知', 'success'); // 成功提示
-  } else if (perm === 'denied') { // 被拒绝时降级站内提醒
-    showMessage('桌面通知未获授权，将继续通过站内弹窗提醒', 'info'); // 友好说明
-  } // 状态分支结束
-} // 开启桌面通知结束
-
-/**
- * 在提醒中心点击预览右下角提醒弹窗
- */
-function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
-  reminderCenterOpen.value = false; // 关闭提醒中心
-  const candidate = tasks.value.find((t) => t.completedAt === null); // 优先取一条未完成任务演示
-  if (candidate) { // 存在真实任务时绑定其操作
-    const dueLabel = formatTaskScheduleCell({ isAllDay: candidate.isAllDay, ms: candidate.dueAt, dateStr: candidate.dueDate }, taskNowMs.value); // 格式化截止
-    activeToast.value = { // 显示预览弹窗
-      kind: 'single', // 单条模式
-      title: '任务提醒（预览）', // 标明预览
-      body: `${candidate.title} · ${dueLabel === '—' ? '未设置截止时间' : `${dueLabel} 截止`}`, // 正文
-      taskId: candidate.id, // 任务 ID
-      planVersion: candidate.reminder?.planVersion, // 版本
-    }; // 状态更新结束
-  } else { // 无任务时展示纯示例文案
-    activeToast.value = { // 显示示例弹窗
-      kind: 'batch', // 纯提示
-      title: '任务提醒（预览）', // 标题
-      body: '暂无待办任务，创建任务并设置提醒后将在此处弹出通知', // 正文
-    }; // 状态更新结束
-  } // 分支结束
-} // 预览弹窗结束
 </script>
 
 <template>
