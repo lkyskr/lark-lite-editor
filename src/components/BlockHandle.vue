@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showPrompt } from '../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
@@ -214,10 +215,11 @@ function handlePickLocalImage(event: Event): void { // 定义选图处理函数
 } // 选图函数结束
 
 /**
- * 弹窗输入地址并插入超链接
+ * 弹窗输入地址并插入超链接，无参数。
+ * @returns 输入完成或取消后结束的 Promise；确认后修改编辑器内容，取消时收起菜单，弹窗 DOM 异常向上传递。
  */
-function handleInsertLinkBlock(): void { // 定义插入链接函数
-  const url = window.prompt('请输入链接地址（例如 https://feishu.cn）：', 'https://'); // 弹窗输入
+async function handleInsertLinkBlock(): Promise<void> { // 定义插入链接函数
+  const url = await showPrompt('请输入链接地址（例如 https://feishu.cn）：', 'https://'); // 弹窗输入
   if (!url || !url.trim()) { // 取消或为空退出
     openMenu.value = 'none'; // 关闭菜单
     return; // 返回

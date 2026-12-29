@@ -29,7 +29,6 @@ const props = defineProps<{ // 声明回收站页面组件属性
   entries: TrashTopEntry[]; // 回收站顶层条目列表
   activeFolders: DocItem[]; // 当前正常存在的文件夹列表（原父目录缺失时供选择恢复位置）
   busy: boolean; // 是否正在执行加载、恢复或彻底删除操作
-  feedback: string | null; // 操作结果提示文案
   sidebarOpen: boolean; // 左侧目录栏当前是否展开
   theme: 'light' | 'dark'; // 当前主题模式
 }>(); // Props 定义结束
@@ -39,7 +38,6 @@ const emit = defineEmits<{ // 声明向父组件 App 派发的事件
   (e: 'toggle-theme'): void; // 切换浅色/暗黑主题
   (e: 'restore-items', payload: { entries: TrashTopEntry[]; targetParentId?: string | null }): void; // 恢复单个或多个条目
   (e: 'purge-items', items: DocItem[]): void; // 彻底删除单个或多个条目
-  (e: 'clear-feedback'): void; // 关闭操作提示横幅
 }>(); // Emits 定义结束
 
 const selectedIds = ref<Set<string>>(new Set()); // 当前勾选的回收站条目 ID 集合
@@ -242,10 +240,6 @@ onBeforeUnmount(() => { // 卸载时移除全局监听
       </div>
     </header>
 
-    <div v-if="feedback" class="trash-feedback-bar">
-      <span>{{ feedback }}</span>
-      <button type="button" class="trash-feedback-close" @click="emit('clear-feedback')">关闭</button>
-    </div>
 
     <div class="trash-page-body">
       <div v-if="busy && entries.length === 0" class="trash-empty-state">

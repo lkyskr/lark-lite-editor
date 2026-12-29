@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isImeKey } from './utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { showMessage } from './utils/message'; // 引入统一胶囊，展示备份和回收站结果。
+import { showPrompt, showConfirm, showAlert } from './utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
@@ -93,11 +94,9 @@ const conflictModalDocId = ref<string | null>(null); // 当前正在展示冲突
 const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B03）
 const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
 const backupBusy = ref(false); // 备份或恢复执行中状态
-const backupFeedback = ref<string | null>(null); // 备份/恢复操作结果反馈
 const activeView = ref<'editor' | 'trash'>('editor'); // 主工作区当前视图模式（editor 文档编辑页 / trash 回收站页）
 const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表（M01）
 const trashBusy = ref(false); // 回收站操作执行中状态
-const trashFeedback = ref<string | null>(null); // 回收站操作提示
 const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
 const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
@@ -455,11 +454,13 @@ function handleLocateIssueDoc(docId: string): void { // 定义失败文档定位
 } // 定位函数结束
 
 /**
- * 确认恢复指定文档的本地未提交草稿到编辑器（S04：恢复后标记为 local-draft，由用户确认或点击同步）
+ * 确认恢复指定文档的本地未提交草稿到编辑器（S04：恢复后标记为 local-draft，由用户确认或点击同步）。
+ * @param candidate 待恢复草稿及其服务端版本状态。
+ * @returns 用户取消或草稿应用后完成的 Promise；修改内存文档与草稿候选列表，弹窗 DOM 异常向上传递。
  */
-function handleRestoreDraft(candidate: DraftRecoveryCandidate): void { // 定义草稿恢复函数
+async function handleRestoreDraft(candidate: DraftRecoveryCandidate): Promise<void> { // 定义草稿恢复函数
   if (candidate.hasNewerServerVersion) { // 服务端有更新版本时再次显式确认，禁止静默覆盖
-    const ok = window.confirm('该文档在服务端已有更新版本，确定要用本地草稿覆盖当前内容吗？'); // 二次确认弹窗
+    const ok = await showConfirm('该文档在服务端已有更新版本，确定要用本地草稿覆盖当前内容吗？'); // 二次确认弹窗
     if (!ok) return; // 取消恢复
   } // 二次确认结束
   documents.value = documents.value.map((item) => // 将草稿字段应用到内存文档
@@ -567,17 +568,17 @@ async function handleCreateDoc(parentId: string | null = null): Promise<void> { 
   const prevId = activeDoc.value?.id; // 记录当前文档 ID
   if (prevId) void saveManager.flush(prevId); // 触发旧文档后台冲刷（失败时旧文档保留脏数据不阻断新建）
   try { // 调用后端新建接口
-    const created = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId }); // 写入 SQLite
     showMessage('创建中...', 'loading'); // 等待文档写入期间显示进度。
+    const created = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId }); // 写入 SQLite
     loadedContentIds.add(created.id); // 新建文档已含完整正文
     serverUpdatedAtMap.set(created.id, created.updatedAt); // 记录新建文档基线版本号
     documents.value = [created, ...documents.value]; // 插入列表
     activeView.value = 'editor'; // 切回文档编辑视图
     activeDocId.value = created.id; // 立即打开
-  } catch (err) { // 异常处理
     showMessage('新建页面成功', 'success'); // 打开新页面后替换进度提示。
-    console.error('新建文档失败:', err); // 打印日志
+  } catch (err) { // 异常处理
     showMessage('新建页面失败', 'error'); // 创建异常时结束等待并告知用户。
+    console.error('新建文档失败:', err); // 打印日志
   } // 捕获结束
 } // 新建文档结束
 
@@ -585,17 +586,17 @@ async function handleCreateDoc(parentId: string | null = null): Promise<void> { 
  * 在指定父目录（或根目录）下新建文件夹
  */
 async function handleCreateFolder(parentId: string | null = null): Promise<void> { // 定义新建文件夹函数
-  const folderName = window.prompt('请输入新建文件夹名称：', '新建文件夹'); // 弹出名称输入框
+  const folderName = await showPrompt('请输入新建文件夹名称：', '新建文件夹'); // 弹出名称输入框
   if (folderName === null) return; // 取消退出
   const trimmed = folderName.trim() || '新建文件夹'; // 兜底默认名
   try { // 持久化到 SQLite
-    const created = await createDocumentApi({ title: trimmed, isFolder: true, parentId }); // 创建目录节点
     showMessage('创建中...', 'loading'); // 确认名称后才提示创建进度。
+    const created = await createDocumentApi({ title: trimmed, isFolder: true, parentId }); // 创建目录节点
     documents.value = [created, ...documents.value]; // 更新目录树
-  } catch (err) { // 异常处理
     showMessage('新建文件夹成功', 'success'); // 目录树更新后反馈创建结果。
-    console.error('新建文件夹失败:', err); // 打印日志
+  } catch (err) { // 异常处理
     showMessage('新建文件夹失败', 'error'); // 替换创建进度并提示失败。
+    console.error('新建文件夹失败:', err); // 打印日志
   } // 捕获结束
 } // 新建文件夹结束
 
@@ -641,7 +642,7 @@ async function handleMoveNode({ id, targetParentId }: { id: string; targetParent
     const updated = await updateDocumentApi(id, { parentId: targetParentId }); // 提交移动
     documents.value = documents.value.map((item) => (item.id === id ? updated : item)); // 更新列表
   } catch (err) { // 非法循环移动提示
-    window.alert(err instanceof Error ? err.message : '移动失败'); // 弹出提醒
+    await showAlert(err instanceof Error ? err.message : '移动失败'); // 弹出提醒
   } // 捕获结束
 } // 移动结束
 
@@ -653,17 +654,17 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
   const confirmMsg = target?.isFolder // 区分文件夹与文档移入回收站提示文案（M01）
     ? `确定要将文件夹「${target.title}」及其内部所有子文件夹和文档移入回收站吗？可随时在回收站恢复。` // 文件夹提示
     : `确定要将文档「${target?.title || '无标题文档'}」移入回收站吗？可随时在回收站恢复。`; // 文档提示
-  if (!window.confirm(confirmMsg)) return; // 取消退出
+  if (!(await showConfirm(confirmMsg))) return; // 取消退出
 
   const subtreeIds = collectSubtreeIds(id); // 预先收集将要被级联删除的全部节点 ID
   saveManager.markDeleted(subtreeIds); // S06：删除前先取消这些节点的待发定时器并屏蔽在途保存响应
 
-  try { // 执行级联删除
   let deleted = false; // 记录本次服务端删除是否完成，区分删除失败和后续列表更新失败。
-    const deletedIds = await deleteDocumentApi(id); // 获取服务端实际删除的全部 ID
+  try { // 执行级联删除
     showMessage('删除中...', 'loading'); // 用户确认后才显示删除进度。
-    saveManager.markDeleted(deletedIds); // 二次确认清理服务端返回的全部被删节点状态
+    const deletedIds = await deleteDocumentApi(id); // 获取服务端实际删除的全部 ID
     deleted = true; // 服务端已完成删除，后续操作失败也不会撤销删除。
+    saveManager.markDeleted(deletedIds); // 二次确认清理服务端返回的全部被删节点状态
     recentDocEntries.value = removeRecentDocVisits(deletedIds); // M08：已删除文档自动从最近访问中移除
     const deletedSet = new Set(deletedIds); // 转为集合
     const remaining = documents.value.filter((item) => !deletedSet.has(item.id)); // 过滤剩余节点
@@ -680,10 +681,10 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
     if (activeView.value === 'trash') { // 若当前正处于回收站页面，实时刷新列表展示新移入条目
       trashItems.value = await fetchTrashApi(); // 拉取最新回收站数据
     } // 实时刷新结束
-  } catch (err) { // 异常处理
     showMessage('已删除', 'success'); // 文档或文件夹及其子项删除完成。
-    console.error('删除失败:', err); // 打印日志
+  } catch (err) { // 异常处理
     showMessage(deleted ? '已删除，但页面更新失败，请刷新' : '删除失败', 'error'); // 根据实际删除结果提示异常。
+    console.error('删除失败:', err); // 打印日志
   } // 捕获结束
 } // 删除结束
 
@@ -811,12 +812,11 @@ function handleReloadPage(): void { // 定义重连刷新函数
  */
 async function handleOpenBackupModal(): Promise<void> { // 定义打开备份弹窗函数
   backupModalOpen.value = true; // 打开弹窗
-  backupFeedback.value = null; // 清除旧提示
   backupBusy.value = true; // 开启加载态
   try { // 加载本地备份列表
     backupList.value = await listBackupsApi(); // 拉取并校验列表
   } catch (err) { // 异常处理
-    backupFeedback.value = err instanceof Error ? err.message : '读取备份列表失败'; // 展示错误
+    showMessage(err instanceof Error ? err.message : '读取备份列表失败', 'error'); // 展示错误
   } finally { // 结束加载态
     backupBusy.value = false; // 关闭加载态
   } // finally 结束
@@ -828,14 +828,13 @@ async function handleOpenBackupModal(): Promise<void> { // 定义打开备份弹
 async function handleCreateBackup(): Promise<void> { // 定义一键备份函数
   if (backupBusy.value) return; // 防重复点击
   backupBusy.value = true; // 开启忙碌态
-  backupFeedback.value = null; // 清除旧提示
   try { // 先冲刷当前待保存内容再备份
     await saveManager.flushAll(); // 冲刷未落盘修改
     const manifest = await createBackupApi(); // 触发后端一致性热备份
     backupList.value = await listBackupsApi(); // 刷新备份列表
-    backupFeedback.value = `备份成功：${manifest.backupId}（文档 ${manifest.documentCount} 篇，文件夹 ${manifest.folderCount} 个，图片 ${manifest.uploadFileCount} 张）`; // 成功提示
+    showMessage(`备份成功：${manifest.backupId}（文档 ${manifest.documentCount} 篇，文件夹 ${manifest.folderCount} 个，图片 ${manifest.uploadFileCount} 张）`, 'success'); // 成功提示
   } catch (err) { // 异常处理
-    backupFeedback.value = err instanceof Error ? err.message : '创建备份失败'; // 展示错误
+    showMessage(err instanceof Error ? err.message : '创建备份失败', 'error'); // 展示错误
   } finally { // 结束忙碌态
     backupBusy.value = false; // 关闭忙碌态
   } // finally 结束
@@ -847,11 +846,10 @@ async function handleCreateBackup(): Promise<void> { // 定义一键备份函数
 async function handleRestoreBackup(backupId: string): Promise<void> { // 定义备份恢复函数
   if (backupBusy.value) return; // 防重入
   backupBusy.value = true; // 开启忙碌态
-  backupFeedback.value = null; // 清除旧提示
   try { // 第一步：恢复前只读校验
     const check = await inspectBackupApi(backupId); // 请求后端校验
     if (!check.valid || !check.manifest) { // 损坏备份明确拒绝
-      backupFeedback.value = `无法恢复该备份：${check.error || '备份文件已损坏'}`; // 展示失败原因
+      showMessage(`无法恢复该备份：${check.error || '备份文件已损坏'}`, 'error'); // 展示失败原因
       return; // 终止恢复
     } // 校验结束
 
@@ -859,7 +857,7 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
       ? `\n注意：检测到 ${check.manifest.missingUploads.length} 张引用图片缺失（${check.manifest.missingUploads.slice(0, 3).join('、')}）。` // 缺失告警
       : '\n所有引用图片均完整。'; // 图片完整提示
     const confirmMsg = `确定要从备份「${backupId}」恢复吗？\n校验通过：文档 ${check.manifest.documentCount} 篇、文件夹 ${check.manifest.folderCount} 个。${missingText}\n\n恢复前系统会自动为当前数据创建一份安全备份。`; // 二次确认文案
-    if (!window.confirm(confirmMsg)) return; // 取消恢复
+    if (!(await showConfirm(confirmMsg))) return; // 取消恢复
 
     const res = await restoreBackupApi(backupId); // 执行安全恢复
     syncServerVersions(res.docs); // 同步恢复后的文档版本号
@@ -867,9 +865,9 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
     const editable = res.docs.filter((d) => !d.isFolder); // 筛选可编辑文档
     if (editable.length > 0) activeDocId.value = editable[0].id; // 切换到首篇文档
     backupList.value = await listBackupsApi(); // 刷新列表（包含刚生成的安全备份）
-    backupFeedback.value = `恢复成功！当前库已自动留存安全备份：${res.safetyBackup.backupId}`; // 反馈成功
+    showMessage(`恢复成功！当前库已自动留存安全备份：${res.safetyBackup.backupId}`, 'success'); // 反馈成功
   } catch (err) { // 异常处理
-    backupFeedback.value = err instanceof Error ? err.message : '恢复备份失败'; // 展示错误
+    showMessage(err instanceof Error ? err.message : '恢复备份失败', 'error'); // 展示错误
   } finally { // 结束忙碌态
     backupBusy.value = false; // 关闭忙碌态
   } // finally 结束
@@ -885,12 +883,11 @@ async function handleOpenTrashPage(): Promise<void> { // 定义切换回收站�
   activeView.value = 'trash'; // 切换到回收站页面视图
   findBarOpen.value = false; // 关闭编辑器查找替换条
   failedPopoverOpen.value = false; // 关闭问题文档浮层
-  trashFeedback.value = null; // 清除旧提示
   trashBusy.value = true; // 开启加载态
   try { // 拉取回收站数据
     trashItems.value = await fetchTrashApi(); // 请求回收站列表
   } catch (err) { // 异常处理
-    trashFeedback.value = err instanceof Error ? err.message : '读取回收站失败'; // 错误提示
+    showMessage(err instanceof Error ? err.message : '读取回收站失败', 'error'); // 错误提示
   } finally { // 结束加载态
     trashBusy.value = false; // 关闭加载态
   } // finally 结束
@@ -902,7 +899,6 @@ async function handleOpenTrashPage(): Promise<void> { // 定义切换回收站�
 async function handleRestoreTrashItems(payload: { entries: TrashTopEntry[]; targetParentId?: string | null }): Promise<void> { // 定义批量/单条恢复函数
   if (trashBusy.value || payload.entries.length === 0) return; // 防重入与空校验
   trashBusy.value = true; // 开启忙碌态
-  trashFeedback.value = null; // 清除旧提示
   try { // 逐项执行恢复
     let totalRestored = 0; // 累计恢复节点总数
     for (const entry of payload.entries) { // 遍历待恢复条目
@@ -917,12 +913,12 @@ async function handleRestoreTrashItems(payload: { entries: TrashTopEntry[]; targ
     } // 遍历结束
     if (payload.entries.length === 1) { // 单条恢复提示文案
       const firstTitle = payload.entries[0].item.title || '未命名文档'; // 标题兜底
-      trashFeedback.value = `已恢复「${firstTitle}」（共恢复 ${totalRestored} 项）`; // 单条成功提示
+      showMessage(`已恢复「${firstTitle}」（共恢复 ${totalRestored} 项）`, 'success'); // 单条成功提示
     } else { // 批量恢复提示文案
-      trashFeedback.value = `已批量恢复 ${payload.entries.length} 个条目（共恢复 ${totalRestored} 项）`; // 批量成功提示
+      showMessage(`已批量恢复 ${payload.entries.length} 个条目（共恢复 ${totalRestored} 项）`, 'success'); // 批量成功提示
     } // 提示分支结束
   } catch (err) { // 异常处理
-    trashFeedback.value = err instanceof Error ? err.message : '恢复失败'; // 错误提示
+    showMessage(err instanceof Error ? err.message : '恢复失败', 'error'); // 错误提示
   } finally { // 结束忙碌态
     trashBusy.value = false; // 关闭忙碌态
   } // finally 结束
@@ -956,15 +952,15 @@ async function handleSaveManualVersion(): Promise<void> { // 定义另存为版�
   if (!doc) return; // 无文档退出
   moreMenuOpen.value = false; // 关闭更多菜单
   const defaultName = `版本 ${new Date().toLocaleString('zh-CN', { hour12: false })}`; // 默认建议版本名
-  const name = window.prompt('请输入版本名称（例如：初稿定稿、评审前备份）：', defaultName); // 弹出命名输入框
+  const name = await showPrompt('请输入版本名称（例如：初稿定稿、评审前备份）：', defaultName); // 弹出命名输入框
   if (name === null) return; // 取消退出
   try { // 先冲刷当前修改再打命名版本标签
     await saveManager.flush(doc.id); // 冲刷待保存修改
     const res = await createManualVersionApi(doc.id, name.trim() || defaultName); // 创建手动命名版本
     historyVersions.value = res.versions; // 刷新历史记录时间轴
-    window.alert(`已另存为版本「${res.version.versionName}」`); // 成功提示
+    await showAlert(`已另存为版本「${res.version.versionName}」`); // 成功提示
   } catch (err) { // 异常处理
-    window.alert(err instanceof Error ? err.message : '另存为版本失败'); // 失败提示
+    await showAlert(err instanceof Error ? err.message : '另存为版本失败'); // 失败提示
   } // 捕获结束
 } // 另存为版本结束
 
@@ -975,7 +971,7 @@ async function handleRestoreHistoryVersion(version: DocVersionItem): Promise<voi
   const doc = activeDoc.value; // 当前文档
   if (!doc || historyRestoring.value) return; // 防重入
   const label = version.versionName ? `命名版本「${version.versionName}」` : '该历史记录'; // 展示文案
-  const confirmed = window.confirm(`确定要将文档还原至${label}吗？\n\n系统会在还原前自动保存当前最新版本到历史记录中，随时可以再次找回。`); // 二次确认
+  const confirmed = await showConfirm(`确定要将文档还原至${label}吗？\n\n系统会在还原前自动保存当前最新版本到历史记录中，随时可以再次找回。`); // 二次确认
   if (!confirmed) return; // 取消退出
 
   historyRestoring.value = true; // 开启还原态
@@ -988,7 +984,7 @@ async function handleRestoreHistoryVersion(version: DocVersionItem): Promise<voi
     historyVersions.value = res.versions; // 刷新时间轴（含刚自动保存的恢复前快照）
     historyOpen.value = false; // 返回文档编辑界面查看还原结果
   } catch (err) { // 异常处理
-    window.alert(err instanceof Error ? err.message : '还原历史记录失败'); // 报错提示
+    await showAlert(err instanceof Error ? err.message : '还原历史记录失败'); // 报错提示
   } finally { // 结束还原态
     historyRestoring.value = false; // 关闭还原态
   } // finally 结束
@@ -1000,7 +996,6 @@ async function handleRestoreHistoryVersion(version: DocVersionItem): Promise<voi
 async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定义批量/单条彻底删除函数
   if (trashBusy.value || items.length === 0) return; // 防重入与空校验
   trashBusy.value = true; // 开启忙碌态
-  trashFeedback.value = null; // 清除旧提示
   try { // 第一步：汇总查询全部待删项的影响范围
     const impacts = await Promise.all(items.map((item) => fetchTrashImpactApi(item.id))); // 并行查询受影响统计
     const totalDocs = impacts.reduce((sum, imp) => sum + imp.documentCount, 0); // 汇总文档数
@@ -1008,12 +1003,12 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
     const totalCount = impacts.reduce((sum, imp) => sum + imp.total, 0); // 汇总总节点数
 
     const targetLabel = items.length === 1 // 构造确认弹窗目标名称
-    showMessage('删除中...', 'loading'); // 二次确认后显示进度，沿用已有的彻底删除结果提示。
       ? `「${items[0].title || '未命名文档'}」` // 单个条目名称
       : `选中的 ${items.length} 个条目`; // 多个条目描述
     const confirmMsg = `确定要彻底删除${targetLabel}吗？\n\n本次操作将永久移除：${totalDocs} 篇文档、${totalFolders} 个文件夹（共 ${totalCount} 项），删除后无法恢复！`; // 二次确认文案
-    if (!window.confirm(confirmMsg)) return; // 取消操作不改变任何数据
+    if (!(await showConfirm(confirmMsg))) return; // 取消操作不改变任何数据
 
+    showMessage('删除中...', 'loading'); // 二次确认后显示进度，沿用已有的彻底删除结果提示。
     let totalPurged = 0; // 累计彻底删除节点总数
     for (const item of items) { // 第二步：逐项执行永久物理删除
       const res = await purgeTrashApi(item.id); // 调用彻底删除接口
@@ -1068,14 +1063,14 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
         :entries="trashTopEntries"
         :active-folders="activeFolders"
         :busy="trashBusy"
-        :feedback="trashFeedback"
+
         :sidebar-open="sidebarOpen"
         :theme="theme"
         @toggle-sidebar="sidebarOpen = !sidebarOpen"
         @toggle-theme="theme = theme === 'light' ? 'dark' : 'light'"
         @restore-items="handleRestoreTrashItems"
         @purge-items="handlePurgeTrashItems"
-        @clear-feedback="trashFeedback = null"
+
       />
 
       <template v-else>
@@ -1374,9 +1369,6 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
           <button type="button" class="topbar-action-btn is-primary" :disabled="backupBusy" @click="handleCreateBackup">
             {{ backupBusy ? '处理中...' : '立即创建完整备份' }}
           </button>
-        </div>
-        <div v-if="backupFeedback" class="draft-candidate-preview" style="margin-bottom: 12px">
-          {{ backupFeedback }}
         </div>
         <div class="draft-candidate-list">
           <div v-if="backupList.length === 0" class="draft-candidate-preview">

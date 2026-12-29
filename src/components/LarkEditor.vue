@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showAlert } from '../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { useEditor, EditorContent, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 钩子与编辑容器
 import type { Editor as CoreEditor } from '@tiptap/core'; // 引入内核编辑器类型供辅助函数复用
@@ -260,7 +261,7 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
           const clipText = await navigator.clipboard.readText(); // 读取纯文本
           if (clipText) instance.chain().focus().insertContent(clipText).run(); // 插入正文
         } catch { // 降级提示
-          window.alert('浏览器限制了脚本读取剪贴板，请直接使用 Ctrl+V 粘贴。'); // 提示用户
+          await showAlert('浏览器限制了脚本读取剪贴板，请直接使用 Ctrl+V 粘贴。'); // 提示用户
         } // 捕获结束
       }, // 粘贴结束
     },

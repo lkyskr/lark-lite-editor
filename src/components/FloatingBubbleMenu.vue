@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showPrompt } from '../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { ref } from 'vue'; // 引入 Vue 响应式 API
 import { BubbleMenu, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 划词悬浮菜单与编辑器类型
 import type { Editor as CoreEditor } from '@tiptap/core'; // 引入 TipTap 内核编辑器类型供回调签名匹配
@@ -50,11 +51,12 @@ function shouldShowMenu({ editor, state }: { editor: CoreEditor; state: CoreEdit
 } // 显示条件结束
 
 /**
- * 弹窗提示用户输入或移除当前选中文本的超链接
+ * 弹窗提示用户输入或移除当前选中文本的超链接，无参数。
+ * @returns 输入完成或取消后结束的 Promise；确认后修改选区链接，留空移除链接，弹窗 DOM 异常向上传递。
  */
-function handleToggleLink(): void { // 定义超链接设置函数
+async function handleToggleLink(): Promise<void> { // 定义超链接设置函数
   const previousUrl = (props.editor.getAttributes('link').href as string) || ''; // 读取已有链接
-  const url = window.prompt('请输入链接地址（留空则移除链接）：', previousUrl); // 弹出输入框
+  const url = await showPrompt('请输入链接地址（留空则移除链接）：', previousUrl); // 弹出输入框
   if (url === null) return; // 取消退出
   if (url.trim() === '') { // 输入为空则移除链接
     props.editor.chain().focus().extendMarkRange('link').unsetLink().run(); // 取消超链接
