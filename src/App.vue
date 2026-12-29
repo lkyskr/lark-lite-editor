@@ -28,6 +28,7 @@ import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画�
 import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
 import TrashPage, { type TrashTopEntry } from './components/TrashPage.vue'; // 引入全屏回收站页面组件
 import HistoryViewer from './components/HistoryViewer.vue'; // 引入飞书风格全屏历史记录视图（M03）
+import GlobalSearchModal from './components/GlobalSearchModal.vue'; // 引入类飞书全局搜索文档弹窗
 import type { DocItem, DocVersionItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/storage'; // 引入界面偏好工具
 import {
@@ -61,6 +62,13 @@ import {
   type DraftRecoveryCandidate, // 草稿恢复候选类型
 } from './utils/draftStorage'; // 引入异常退出草稿存储工具（S04）
 import { runLegacyMigration, type LegacyMigrationResult } from './utils/legacyMigration'; // 引入安全旧数据迁移工具（S05）
+import {
+  loadRecentDocEntries, // 读取最近访问记录（M08）
+  recordRecentDocVisit, // 记录实际打开时间（M08）
+  removeRecentDocVisits, // 移除已删除文档记录（M08）
+  resolveRecentDocs, // 解析有效最近浏览文档（M08）
+  type RecentDocEntry, // 最近访问记录类型
+} from './utils/recentDocs'; // 引入最近访问记录工具（M08）
 
 const documents = ref<DocItem[]>([]); // 全量文件夹与文档节点数组
 const activeDocId = ref(''); // 当前激活文档 ID
@@ -89,6 +97,8 @@ const trashBusy = ref(false); // 回收站操作执行中状态
 const trashFeedback = ref<string | null>(null); // 回收站操作提示
 const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
+const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
+const recentDocEntries = ref<RecentDocEntry[]>(loadRecentDocEntries()); // 最近访问记录数组（M08）
 const moreMenuOpen = ref(false); // 控制顶栏右侧“...”更多菜单开关（M03）
 const historyOpen = ref(false); // 控制全屏历史记录视图开关（M03）
 const historyVersions = ref<DocVersionItem[]>([]); // 当前文档的历史版本列表（M03）
@@ -191,6 +201,10 @@ const otherIssueDocs = computed<Array<{ doc: DocItem; snapshot: DocSaveSnapshot 
 
 const activeFolders = computed<DocItem[]>(() => documents.value.filter((item) => item.isFolder)); // 当前正常存在的全部文件夹（供回收站重选目标目录 M01）
 
+const recentBrowseDocs = computed<Array<{ doc: DocItem; visitedAt: number }>>(() => { // 计算有效的最近浏览文档列表（自动排除已删除文档 M08）
+  return resolveRecentDocs(recentDocEntries.value, documents.value); // 按实际打开时间倒序返回
+}); // recentBrowseDocs 结束
+
 const trashTopEntries = computed<Array<{ item: DocItem; childCount: number; originalParentExists: boolean }>>(() => { // 仅展示回收站顶层入口节点避免子树重复平铺（M01）
   const trashIdSet = new Set(trashItems.value.map((t) => t.id)); // 回收站节点 ID 集合
   const activeFolderSet = new Set(activeFolders.value.map((f) => f.id)); // 正常文件夹 ID 集合
@@ -233,9 +247,13 @@ const breadcrumbFolders = computed<DocItem[]>(() => { // 回溯当前文档的�
   return chain; // 返回路径链
 }); // breadcrumbFolders 结束
 
-watch( // 记住当前激活文档 ID 供刷新恢复
+watch( // 记住当前激活文档 ID 并记录实际打开时间供“最近浏览”使用（M08）
   () => activeDoc.value?.id, // 监听当前文档 ID
-  (id) => { if (id) saveActiveDocId(id); }, // 写入偏好
+  (id) => { // 变化回调
+    if (!id) return; // 空值忽略
+    saveActiveDocId(id); // 写入刷新恢复偏好
+    recentDocEntries.value = recordRecentDocVisit(id); // 记录本次打开时间并置顶去重（M08）
+  }, // 回调结束
 ); // watch 结束
 
 watch( // 同步浅色/暗黑主题属性到根 HTML
@@ -306,13 +324,18 @@ async function ensureDocContentLoaded(docId: string, options?: { forActiveSwitch
 } // 按需加载函数结束
 
 /**
- * 全局快捷键监听：Ctrl+F 打开查找、Ctrl+H 打开替换、Ctrl+S 立即保存（E01）
+ * 全局快捷键监听：Ctrl+Shift+F / Ctrl+K 打开全局搜索文档、Ctrl+F 打开文档内查找、Ctrl+H 替换、Ctrl+S 立即保存
  */
 function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷键处理函数
-  if (activeView.value === 'trash') return; // 回收站页面下不触发编辑器快捷键
   const isMod = event.ctrlKey || event.metaKey; // 兼容 Windows Ctrl 与 macOS Cmd
   if (!isMod) return; // 非组合键忽略
   const key = event.key.toLowerCase(); // 标准化按键名
+  if ((key === 'f' && event.shiftKey) || key === 'k') { // Ctrl+Shift+F 或 Ctrl+K 唤出全局搜索文档弹窗（任意页面均可用）
+    event.preventDefault(); // 拦截浏览器默认行为
+    globalSearchOpen.value = true; // 打开全局搜索弹窗
+    return; // 结束
+  } // 全局搜索快捷键结束
+  if (activeView.value === 'trash') return; // 回收站页面下不触发编辑器快捷键
   if (key === 'f') { // Ctrl+F 唤出文档内查找替换条
     event.preventDefault(); // 拦截浏览器原生查找
     findBarFocusReplace.value = false; // 聚焦查找输入框
@@ -628,6 +651,7 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
   try { // 执行级联删除
     const deletedIds = await deleteDocumentApi(id); // 获取服务端实际删除的全部 ID
     saveManager.markDeleted(deletedIds); // 二次确认清理服务端返回的全部被删节点状态
+    recentDocEntries.value = removeRecentDocVisits(deletedIds); // M08：已删除文档自动从最近访问中移除
     const deletedSet = new Set(deletedIds); // 转为集合
     const remaining = documents.value.filter((item) => !deletedSet.has(item.id)); // 过滤剩余节点
     const remainingDocs = remaining.filter((item) => !item.isFolder); // 筛选剩余文档
@@ -1007,7 +1031,7 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
       :is-open="sidebarOpen"
       :is-trash-active="activeView === 'trash'"
       @select-doc="handleSelectDoc"
-      @select-search-hit="handleSelectSearchHit"
+      @open-global-search="globalSearchOpen = true"
       @create-doc="handleCreateDoc"
       @create-folder="handleCreateFolder"
       @rename-node="handleRenameNode"
@@ -1110,11 +1134,11 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
           <button
             type="button"
             class="topbar-action-btn"
-            title="在当前文档内查找与替换 (Ctrl+F / Ctrl+H)"
-            @click="findBarFocusReplace = false; findBarOpen = !findBarOpen"
+            title="全局搜索文档 (Ctrl+Shift+F / Ctrl+K)"
+            @click="globalSearchOpen = true"
           >
             <Search :size="14" />
-            <span>查找</span>
+            <span>搜索</span>
           </button>
 
           <button type="button" class="topbar-action-btn" title="导入本地 Markdown 文件到 SQLite" @click="fileInputRef?.click()">
@@ -1376,6 +1400,14 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
       @close="historyOpen = false"
       @restore="handleRestoreHistoryVersion"
       @save-manual-version="handleSaveManualVersion"
+    />
+
+    <GlobalSearchModal
+      :is-open="globalSearchOpen"
+      :documents="documents"
+      :recent-docs="recentBrowseDocs"
+      @close="globalSearchOpen = false"
+      @select-doc="handleSelectSearchHit"
     />
   </div>
 </template>

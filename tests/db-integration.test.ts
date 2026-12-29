@@ -26,6 +26,7 @@ import {
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
 import { buildVersionDiff } from '../src/utils/versionDiff'; // 导入版本差异对比工具（M03）
+import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/utils/recentDocs'; // 导入最近访问工具（M08）
 import {
   createConsistentBackup, // WAL 一致性完整备份（B02）
   inspectBackup, // 恢复前校验（B03）
@@ -385,3 +386,30 @@ test('Q04/M03: 历史记录支持自动快照、手动命名版本、差异对�
     ctx.cleanup(); // 清理
   } // finally 结束
 }); // 用例 9 结束
+
+test('Q04/M08: 最近访问按实际打开时间倒序排列、重复打开不重复记录且已删文档自动移除', () => { // 用例 10：M08
+  const mem = new Map<string, string>(); // 内存键值存储模拟器
+  const storage = { // 存储适配器
+    getItem: (k: string) => mem.get(k) ?? null, // 读取
+    setItem: (k: string, v: string) => { mem.set(k, v); }, // 写入
+    removeItem: (k: string) => { mem.delete(k); }, // 删除
+  }; // 适配器结束
+
+  recordRecentDocVisit('doc_a', 1000, storage); // 首次打开 A
+  recordRecentDocVisit('doc_b', 2000, storage); // 打开 B
+  const afterReopenA = recordRecentDocVisit('doc_a', 3000, storage); // 再次打开 A
+  assert.equal(afterReopenA.length, 2); // 重复打开不产生重复记录
+  assert.equal(afterReopenA[0].docId, 'doc_a'); // 按实际打开时间 A 排最前
+  assert.equal(afterReopenA[1].docId, 'doc_b'); // B 排第二
+
+  const activeDocs = [ // 构造当前有效文档列表（假设 doc_b 已被删除）
+    { id: 'doc_a', title: 'A', icon: '📄', content: '', pinned: false, isFolder: false, parentId: null, createdAt: 1, updatedAt: 1 },
+  ]; // 列表结束
+  const resolved = resolveRecentDocs(afterReopenA, activeDocs); // 解析有效列表
+  assert.equal(resolved.length, 1); // 已删除文档 doc_b 自动过滤
+  assert.equal(resolved[0].doc.id, 'doc_a'); // 仅保留有效文档 A
+
+  const afterRemove = removeRecentDocVisits(['doc_a'], storage); // 显式删除 A
+  assert.equal(afterRemove.some((item) => item.docId === 'doc_a'), false); // 已删文档 A 被自动移除
+  assert.equal(afterRemove.length, 1); // 仅剩未删除的 doc_b
+}); // 用例 10 结束
