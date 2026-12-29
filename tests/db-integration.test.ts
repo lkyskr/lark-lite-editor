@@ -550,3 +550,24 @@ test('Q04/M09: 内部文档与标题引用在重命名、移动后仍可解析�
     ctx.cleanup(); // 释放并删除
   } // finally 结束
 }); // 用例 13 结束
+
+/** 隔离库中模拟删除主表失败，确认快照随事务回滚，返回验证完成的 Promise。 */
+test('F01: 软删除保留历史，永久删除与快照清理原子提交', async () => {
+  const temporary = createTempDbPath('lark-purge-'); // 只在临时库安装故障触发器。
+  try {
+    await initDatabase(temporary.dbPath);
+    const doc = createDocument(); // 新文档自动包含创建基线。
+    const db = getDb(); // 检查物理行，避免接口过滤掩盖残留。
+    const versions = db.prepare('SELECT id FROM document_versions WHERE doc_id = ?'); // 按原 ID 查询历史。
+    deleteDocument(doc.id); // 软删除可恢复。
+    assert.ok(versions.get(doc.id));
+    db.exec("CREATE TEMP TRIGGER reject_purge BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT,'blocked'); END"); // 模拟第二步失败。
+    assert.throws(() => purgeFromTrash(doc.id), /blocked/); // 确认异常向调用方传播。
+    assert.ok(versions.get(doc.id)); // 历史行已回滚。
+    db.exec('DROP TRIGGER reject_purge'); // 解除故障再重试。
+    purgeFromTrash(doc.id);
+    assert.equal(versions.get(doc.id), undefined); // 历史不再残留。
+  } finally {
+    temporary.cleanup(); // 释放隔离库。
+  }
+});

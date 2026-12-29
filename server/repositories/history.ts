@@ -157,7 +157,8 @@ export function recordAutoVersionOnUpdate(db: DatabaseSync, prevDoc: DbDocument,
  */
 export function listDocumentVersions(docId: string): DbDocumentVersion[] { // 导出查询历史版本列表函数
   const db = getDb(); // 获取连接
-  const doc = getDocumentById(docId); // 读取当前文档
+  const doc = getDocumentById(docId); // 仅允许正常文档查看历史。
+  if (!doc || doc.isFolder) return []; // 禁止通过旧 ID 读取孤立快照。
   const rows = db.prepare( // 查询全部历史记录
     'SELECT id, doc_id, title, icon, content, version_name, summary, kind, created_at FROM document_versions WHERE doc_id = ? ORDER BY created_at DESC',
   ).all(docId) as Array<Record<string, unknown>>; // 执行查询

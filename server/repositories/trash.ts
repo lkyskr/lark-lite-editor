@@ -130,8 +130,10 @@ export function purgeFromTrash(id: string): string[] { // 导出彻底删除函�
   return runInTransaction((db) => { // 放入单个原子事务
     const impact = getTrashSubtreeImpact(id); // 收集受影响整棵子树
     if (impact.ids.length === 0) return []; // 无目标直接返回
+    const removeVersions = db.prepare('DELETE FROM document_versions WHERE doc_id = ?'); // 仅清理已核对的回收站子树。
     const stmt = db.prepare('DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL'); // 仅物理删除回收站内节点
     for (const targetId of impact.ids) { // 逐一物理移除
+      removeVersions.run(targetId); // 同一事务内先删除全部历史，后续失败时一起恢复。
       stmt.run(targetId); // 执行物理删除
     } // 循环结束
     return impact.ids; // 返回被永久删除的 ID 列表
