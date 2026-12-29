@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { showPrompt } from '../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
+import { closeHistory } from '@tiptap/pm/history'; // 将每次块操作与此前输入分成独立撤销步骤。
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
   Plus, // 飞书风格加号插入图标
@@ -151,6 +152,7 @@ watch(openMenu, (mode) => { // 随面板开关动态管理全局点击与 Esc �
     document.addEventListener('mousedown', handleClickOutside); // 注册点击
     document.addEventListener('keydown', handleKeyDown); // 注册按键
   } else { // 关闭时解绑
+    blockRange.value = null; // 菜单关闭时释放文档快照和多块高亮。
     document.removeEventListener('mousedown', handleClickOutside); // 解绑点击
     document.removeEventListener('keydown', handleKeyDown); // 解绑按键
   } // 开关判断结束
@@ -231,47 +233,65 @@ async function handleInsertLinkBlock(): Promise<void> { // 定义插入链接函
 } // 插入链接结束
 
 /**
- * 将当前顶层块向上或向下移动一位
+ * 根据 extend 是否按住 Shift，取光标锚点与悬停块之间的完整范围。返回节点边界和高亮坐标，定位失败返回空值，不改正文。
  */
-function handleMoveBlock(direction: 'up' | 'down'): void { // 定义上下移块函数
-  if (!activeBlock.value) return; // 判空退出
-  const doc = props.editor.state.doc; // 文档树
-  const targetIndex = activeBlock.value.index; // 当前下标
-  const swapIndex = direction === 'up' ? targetIndex - 1 : targetIndex + 1; // 相邻目标下标
-  if (swapIndex < 0 || swapIndex >= doc.childCount) { // 越界保护
-    openMenu.value = 'none'; // 关闭菜单
-    return; // 退出
-  } // 保护结束
+function getBlockRange(extend: boolean) {
+  const target = activeBlock.value; // 鼠标指向的顶层块。
+  if (!target) return null; // 无有效句柄时不执行操作。
+  const { doc, selection } = props.editor.state; // doc 为当前不可变文档快照，selection 提供光标锚点。
+  const anchor = extend ? Math.min(selection.$anchor.index(0), doc.childCount - 1) : target.index; // 将嵌套列表内光标映射到整个列表。
+  const first = computeBlockInfoByIndex(Math.min(anchor, target.index)); // 正向和反向选择统一取最早块。
+  const last = computeBlockInfoByIndex(Math.max(anchor, target.index)); // 最后一个块包含在选区内。
+  if (!first || !last) return null; // 文档切换期间可能尚未生成对应 DOM。
+  const bottom = props.editor.view.dom.children[last.index].getBoundingClientRect().height; // 末块可见高度，单位像素。
+  return { // 保留快照以避免异步更新后使用过时的节点偏移。
+    doc, // 仅用于本次操作的原始文档。
+    first, // 首块的下标、起点与坐标。
+    last, // 末块的下标和节点大小。
+    end: last.pos + last.nodeSize, // 文档区间的排他终点。
+    count: last.index - first.index + 1, // 菜单显示的顶层块数。
+    height: last.top - first.top + bottom, // 覆盖中间空隙的高亮高度，单位像素。
+  };
+}
 
-  const currentNode = doc.child(targetIndex); // 当前节点
-  const swapNode = doc.child(swapIndex); // 相邻节点
-  const tr = props.editor.state.tr; // 创建事务
+const blockRange = shallowRef<ReturnType<typeof getBlockRange>>(null); // 菜单打开期间固定操作范围，避免 Vue 代理不可变文档。
 
-  if (direction === 'up') { // 上移
-    const prevPos = activeBlock.value.pos - swapNode.nodeSize; // 前一块起始位
-    tr.delete(activeBlock.value.pos, activeBlock.value.pos + currentNode.nodeSize); // 删原位
-    tr.insert(prevPos, currentNode); // 插前位
-  } else { // 下移
-    const afterSwapPos = activeBlock.value.pos + currentNode.nodeSize + swapNode.nodeSize; // 下一块结束位
-    tr.insert(afterSwapPos, currentNode); // 插后位
-    tr.delete(activeBlock.value.pos, activeBlock.value.pos + currentNode.nodeSize); // 删原位
-  } // 方向判断结束
+/** 处理六点按钮点击事件 event，按 Shift 状态锁定单块或多块并切换菜单，无返回值。 */
+function toggleBlockMenu(event: MouseEvent): void {
+  blockRange.value = getBlockRange(event.shiftKey); // 先读取光标位置，再打开菜单。
+  openMenu.value = blockRange.value && openMenu.value !== 'manage' ? 'manage' : 'none'; // 再次点击关闭。
+}
 
-  props.editor.view.dispatch(tr.scrollIntoView()); // 提交事务
-  openMenu.value = 'none'; // 关闭菜单
-} // 移块函数结束
+/** 将选择范围移至原文档顶层边界 dest，范围内落点不生效。无返回值，成功时提交一个可撤销事务。 */
+function moveBlocks(dest: number): void {
+  const range = blockRange.value; // 获取手柄操作开始时的范围。
+  if (!range || range.doc !== props.editor.state.doc) return; // 文档已变化时丢弃旧位置。
+  const { doc, first, end } = range; // doc 为原文档，first 标记首块，end 为末块之后的偏移。
+  if (dest >= first.pos && dest <= end) return; // 放回原处或选区内部不产生历史记录。
+  const tr = closeHistory(props.editor.state.tr); // 以独立事务记录整体移动。
+  const content = doc.slice(first.pos, end).content; // 直接截取完整节点，保留标记、属性与子列表。
+  tr.delete(first.pos, end); // 移除原区间。
+  tr.insert(tr.mapping.map(dest), content); // 将原始落点映射到删除后的文档。
+  props.editor.view.dispatch(tr); // 一次提交，撤销时整体还原。
+}
 
-/**
- * 复制当前顶层块到正下方
- */
-function handleDuplicateBlock(): void { // 定义复制块函数
-  if (!activeBlock.value) return; // 判空退出
-  const doc = props.editor.state.doc; // 文档树
-  const currentNode = doc.child(activeBlock.value.index); // 当前节点
-  const insertPos = activeBlock.value.pos + currentNode.nodeSize; // 插入位置
-  props.editor.view.dispatch(props.editor.state.tr.insert(insertPos, currentNode.copy(currentNode.content))); // 插入深拷贝
-  openMenu.value = 'none'; // 关闭菜单
-} // 复制块结束
+/** 执行 action 指定的上移、下移、复制或删除，关闭菜单并按需提交单次事务，无返回值。 */
+function applyBlockAction(action: 'up' | 'down' | 'copy' | 'delete'): void {
+  const range = blockRange.value; // 本次菜单对应的连续区间。
+  openMenu.value = 'none'; // 包括越界操作在内都收起菜单。
+  if (!range || range.doc !== props.editor.state.doc) return; // 防止向新文档写入旧选区。
+  const { doc, first, last, end } = range; // doc 为文档快照，first 和 last 标识首尾节点，end 为排他终点。
+  if (action === 'up') { // 与前一个相邻顶层块交换。
+    if (first.index > 0) moveBlocks(first.pos - doc.child(first.index - 1).nodeSize); // 首块上方无落点。
+  } else if (action === 'down') { // 与后一个相邻顶层块交换。
+    if (last.index + 1 < doc.childCount) moveBlocks(end + doc.child(last.index + 1).nodeSize); // 末块下方无落点。
+  } else { // 复制与删除使用同一对完整块边界。
+    const tr = closeHistory(props.editor.state.tr); // 新建独立的撤销步骤。
+    if (action === 'copy') tr.insert(end, doc.slice(first.pos, end).content); // 在末块后按原顺序复制完整节点。
+    else tr.delete(first.pos, end); // 删除全部时由文档模式补齐必需的空段落。
+    props.editor.view.dispatch(tr); // 一次提交完整变更。
+  }
+}
 
 /**
  * 将当前块转换为飞书高亮块
@@ -294,19 +314,6 @@ function handleTurnIntoCallout(): void { // 定义转高亮块函数
   openMenu.value = 'none'; // 关闭菜单
 } // 转高亮块结束
 
-/**
- * 删除当前顶层块
- */
-function handleDeleteBlock(): void { // 定义删除块函数
-  if (!activeBlock.value) return; // 判空退出
-  const doc = props.editor.state.doc; // 文档树
-  if (doc.childCount <= 1) { // 仅剩一块时清空内容
-    props.editor.chain().focus().clearContent().run(); // 清空
-  } else { // 精准删除当前块
-    props.editor.view.dispatch(props.editor.state.tr.delete(activeBlock.value.pos, activeBlock.value.pos + activeBlock.value.nodeSize)); // 提交删除
-  } // 判断结束
-  openMenu.value = 'none'; // 关闭菜单
-} // 删除块结束
 </script>
 
 <template>
@@ -318,6 +325,10 @@ function handleDeleteBlock(): void { // 定义删除块函数
     @change="handlePickLocalImage"
   />
 
+  <!-- 高亮覆盖层只用于显示选区，不修改正文 DOM，也不拦截编辑操作。 -->
+  <div v-if="openMenu === 'manage' && blockRange && blockRange.count > 1"
+    class="block-range-highlight" aria-hidden="true"
+    :style="{ top: blockRange.first.top + 'px', height: blockRange.height + 'px' }" />
   <div
     v-if="activeBlock"
     ref="wrapperRef"
@@ -339,9 +350,9 @@ function handleDeleteBlock(): void { // 定义删除块函数
     <button
       type="button"
       :class="['block-grip-btn', { 'is-active': openMenu === 'manage' }]"
-      title="移动、复制或删除此块"
+      title="点击管理此块，Shift + 点击从光标所在块连续选择"
       @mousedown.prevent
-      @click="openMenu = openMenu === 'manage' ? 'none' : 'manage'"
+      @click="toggleBlockMenu"
     >
       <GripVertical :size="14" />
     </button>
@@ -423,28 +434,42 @@ function handleDeleteBlock(): void { // 定义删除块函数
       </div>
     </div>
 
-    <div v-if="openMenu === 'manage'" class="block-action-menu" @mousedown.prevent>
-      <button type="button" class="block-action-item" @click="handleMoveBlock('up')">
+    <div v-if="openMenu === 'manage' && blockRange" class="block-action-menu" @mousedown.prevent>
+      <!-- 多块时显示范围大小，避免误删或误移动。 -->
+      <div v-if="blockRange.count > 1" class="insert-section-title">已选 {{ blockRange.count }} 个块</div>
+      <!-- 四个命令均作用于上方提示的完整选区。 -->
+      <button type="button" class="block-action-item" @click="applyBlockAction('up')">
         <ArrowUp :size="14" />
         <span>上移一块</span>
       </button>
-      <button type="button" class="block-action-item" @click="handleMoveBlock('down')">
+      <button type="button" class="block-action-item" @click="applyBlockAction('down')">
         <ArrowDown :size="14" />
         <span>下移一块</span>
       </button>
-      <button type="button" class="block-action-item" @click="handleDuplicateBlock">
+      <button type="button" class="block-action-item" @click="applyBlockAction('copy')">
         <Copy :size="14" />
-        <span>复制此块</span>
+        <span>{{ blockRange.count > 1 ? '复制所选块' : '复制此块' }}</span>
       </button>
-      <button type="button" class="block-action-item" @click="handleTurnIntoCallout">
+      <!-- 原有转换仅支持单块。 -->
+      <button v-if="blockRange.count === 1" type="button" class="block-action-item" @click="handleTurnIntoCallout">
         <Lightbulb :size="14" />
         <span>转为高亮块</span>
       </button>
       <div class="block-action-divider" />
-      <button type="button" class="block-action-item is-danger" @click="handleDeleteBlock">
+      <button type="button" class="block-action-item is-danger" @click="applyBlockAction('delete')">
         <Trash2 :size="14" />
-        <span>删除此块</span>
+        <span>{{ blockRange.count > 1 ? '删除所选块' : '删除此块' }}</span>
       </button>
     </div>
   </div>
 </template>
+
+<style scoped>
+.block-range-highlight { /* 标记起止顶层块，正文的 56px 左侧留白用于手柄。 */
+  position: absolute; /* 相对正文容器定位。 */
+  inset-inline: 56px 0; /* 与正文左右边缘对齐。 */
+  background: rgb(51 112 255 / 14%); /* 浅蓝色透明背景保留文字对比度。 */
+  pointer-events: none; /* 允许直接点击正文退出选择。 */
+  border-radius: 4px; /* 区分连续选区和普通文字选择。 */
+}
+</style>
