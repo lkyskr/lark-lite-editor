@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { ChevronDown, ChevronUp, Replace, ReplaceAll, Search, X } from 'lucide-vue-next'; // 引入图标
@@ -103,6 +104,7 @@ function handleReplaceAll(): void { // 定义全部替换处理函数
  * 查找框键盘交互：Enter 下一处，Shift+Enter 上一处，Esc 关闭
  */
 function handleFindKeydown(event: KeyboardEvent): void { // 定义键盘事件处理函数
+  if (isImeKey(event)) return; // 选词期间保留输入法默认行为，不执行快捷命令。
   if (event.key === 'Escape') { // Esc 关闭面板
     emit('close'); // 通知关闭
   } else if (event.key === 'Enter') { // 回车上下跳转
@@ -152,14 +154,15 @@ function handleFindKeydown(event: KeyboardEvent): void { // 定义键盘事件�
     <div class="find-replace-row">
       <div class="find-input-wrap">
         <Replace :size="13" class="search-icon" />
+        <!-- 选词时保留回车及 Esc，普通回车才阻止默认行为并执行替换。 -->
         <input
           ref="replaceInputRef"
           v-model="replaceText"
           type="text"
           class="find-replace-input"
           placeholder="替换为..."
-          @keydown.esc="emit('close')"
-          @keydown.enter.prevent="handleReplaceOne"
+          @keydown.esc="!isImeKey($event) && emit('close')"
+          @keydown.enter="!isImeKey($event) && ($event.preventDefault(), handleReplaceOne())"
         />
       </div>
 

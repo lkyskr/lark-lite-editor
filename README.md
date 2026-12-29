@@ -32,6 +32,22 @@ npm run dev
 
 更换后端端口时，在后端终端设置 `API_PORT`，并将 `vite.config.ts` 的 `/api` 和 `/uploads` 两处 target 端口同步改为相同值。重启两个服务后检查文档和图片。
 
+## 常用快捷键
+
+组合键在 macOS 上可用 Cmd 代替 Ctrl。中文输入法选词期间，先用输入法确认或取消候选词，再执行编辑命令。
+
+| 位置 | 按键 | 操作 |
+| --- | --- | --- |
+| 全局 | Ctrl+K 或 Ctrl+Shift+F | 搜索文档，上下键选择，Enter 打开，Esc 关闭 |
+| 文档 | Ctrl+S | 立即提交当前文档的待保存修改 |
+| 文档 | Ctrl+F 或 Ctrl+H | 打开查找或替换 |
+| 查找框 | Enter 或 Shift+Enter | 下一处或上一处 |
+| 替换框 | Enter | 替换当前匹配项 |
+| 查找或替换框 | Esc | 关闭面板 |
+| 标题 | Enter | 聚焦正文开头 |
+| 目录重命名 | Enter 或 Esc | 提交或取消 |
+| 正文 | / | 打开块菜单，上下键选择，Enter 插入，Esc 关闭 |
+
 ## 本地数据位置
 
 - 数据库文件：`data/lark_lite.db`（WAL 模式下运行期伴生 `lark_lite.db-wal`、`lark_lite.db-shm`）

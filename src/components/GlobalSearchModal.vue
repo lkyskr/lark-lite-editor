@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Clock, Eye, FileText, Folder, ListFilter, PencilLine, Search, X } from 'lucide-vue-next'; // 引入 Lucide 图标
 import type { DocItem } from '../types/document'; // 引入文档类型
@@ -153,6 +154,7 @@ function openTargetDoc(docId: string): void { // 定义打开文档函数
  * 弹窗键盘导航：↑↓ 选择，Enter 打开，Esc 关闭
  */
 function handleModalKeydown(event: KeyboardEvent): void { // 定义键盘事件处理函数
+  if (isImeKey(event)) return; // 选词期间保留输入法默认行为，不执行快捷命令。
   if (event.key === 'Escape') { // Esc 关闭
     event.preventDefault(); // 阻止冒泡
     emit('close'); // 关闭弹窗

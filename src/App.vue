@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isImeKey } from './utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
@@ -328,6 +329,7 @@ async function ensureDocContentLoaded(docId: string, options?: { forActiveSwitch
  * 全局快捷键监听：Ctrl+Shift+F / Ctrl+K 打开全局搜索文档、Ctrl+F 打开文档内查找、Ctrl+H 替换、Ctrl+S 立即保存
  */
 function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷键处理函数
+  if (isImeKey(event)) return; // 选词期间保留输入法默认行为，不执行快捷命令。
   const isMod = event.ctrlKey || event.metaKey; // 兼容 Windows Ctrl 与 macOS Cmd
   if (!isMod) return; // 非组合键忽略
   const key = event.key.toLowerCase(); // 标准化按键名

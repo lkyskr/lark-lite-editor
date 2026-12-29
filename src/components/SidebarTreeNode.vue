@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import {
   FilePlus2, // 新建文档图标
@@ -132,6 +133,7 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
       </template>
 
       <div class="tree-row-content">
+        <!-- 选词期间回车与 Esc 交由输入法处理，普通按键仍提交或取消重命名。 -->
         <input
           v-if="isEditing"
           ref="renameInputRef"
@@ -141,8 +143,8 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
           @click.stop
           @input="emit('update-editing-title', ($event.target as HTMLInputElement).value)"
           @blur="emit('commit-rename')"
-          @keydown.enter="emit('commit-rename')"
-          @keydown.esc="emit('cancel-rename')"
+          @keydown.enter="!isImeKey($event) && emit('commit-rename')"
+          @keydown.esc="!isImeKey($event) && emit('cancel-rename')"
         />
         <span v-else :class="['tree-row-title', { 'is-folder': node.isFolder }]">
           {{ node.title || (node.isFolder ? '新建文件夹' : '无标题文档') }}

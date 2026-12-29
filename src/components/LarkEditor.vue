@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { useEditor, EditorContent, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 钩子与编辑容器
 import type { Editor as CoreEditor } from '@tiptap/core'; // 引入内核编辑器类型供辅助函数复用
@@ -126,6 +127,10 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
   ], // 扩展数组结束
   content: props.doc.content, // 加载初始文档 HTML
   editorProps: { // 配置底层 ProseMirror 属性
+    handleDOMEvents: { // 在斜杠菜单和正文快捷键之前识别组合输入，避免菜单放行后正文继续执行回车。
+      // _view 为当前编辑器视图，event 为原生键盘事件。返回真时跳过后续编辑命令，保留输入法默认行为。
+      keydown: (_view, event) => isImeKey(event), // 仅接管组合输入按键，不调用 preventDefault。
+    },
     attributes: { class: 'lark-prosemirror-content' }, // 绑定排版样式类
     handlePaste: (view, event) => { // 支持 Ctrl+V 直接粘贴剪贴板图片并自动落盘到 data/uploads/
       const items = event.clipboardData?.items; // 读取剪贴板数据项
@@ -194,9 +199,11 @@ function handleSelectDocEmoji(emoji: string): void { // 定义图标选择函数
 } // 函数结束
 
 /**
- * 大标题栏按回车平滑聚焦到正文开头
+ * 处理标题的 event 回车事件，选词时不干预，否则取消默认行为并聚焦正文开头，无返回值。
  */
-function handleTitleEnter(): void { // 定义标题回车函数
+function handleTitleEnter(event: KeyboardEvent): void { // 接收原始键盘事件以识别组合输入。
+  if (isImeKey(event)) return; // 候选词确认时保持标题焦点。
+  event.preventDefault(); // 仅普通回车阻止默认行为。
   editor.value?.commands.focus('start'); // 聚焦正文开头
 } // 函数结束
 
@@ -321,13 +328,14 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
           </div>
         </div>
 
+        <!-- 回车交给标题处理函数判断，避免提前阻止选词。 -->
         <input
           type="text"
           class="lark-doc-title-input"
           placeholder="请输入文档标题..."
           :value="doc.title"
           @input="emit('change-title', ($event.target as HTMLInputElement).value)"
-          @keydown.enter.prevent="handleTitleEnter"
+          @keydown.enter="handleTitleEnter"
         />
 
         <div class="lark-doc-subtitle">
