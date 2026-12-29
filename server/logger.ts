@@ -1,7 +1,9 @@
 /** 本地单进程日志。仅记录固定操作名和受控原因，避免输出请求、异常原文及堆栈。 */
+import { DATA_DIR } from './db/connection'; // 与当前资料库共用隔离根目录。
 import fs from 'node:fs'; // 同步追加，保证退出前的事件不会滞留在应用队列。
 import path from 'node:path'; // 在资料库专属目录中生成固定文件名。
 
+export const log = createLogger(path.join(DATA_DIR, 'logs')); // 路由与后台调度共享写入器，首次输出时建目录。
 const maxBytes = 1024 * 1024; // 每份日志上限 1 MiB，按 UTF-8 字节数判断。
 const archiveCount = 3; // 最多额外保留三份，编号越小越新。
 const safeCodes = new Set([ // 只放行已知系统错误码，禁止把任意业务字段写入日志。

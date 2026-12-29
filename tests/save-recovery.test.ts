@@ -152,6 +152,52 @@ class TestBackendController { // 定义后端进程控制器类
   } // 清理方法结束
 } // 后端进程控制器类结束
 
+/** 通过真实 HTTP 串联拆分后的路由，返回验证响应字段和资源挂载的异步任务。 */
+test('A03: 跨路由创建、检索、回收、恢复和上传保持原接口契约', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-routes-')); // 所有数据库、图片与日志均写入隔离目录。
+  const backend = new TestBackendController(directory, await allocateFreePort()); // 使用独立端口启动实际入口。
+  try {
+    await backend.start(); // 健康检查成功后再发送业务请求。
+    const created = await backend.requestJson<{ doc: DocItem }>('/api/docs', {
+      method: 'POST', // 使用原客户端的新建接口。
+      body: JSON.stringify({ title: '跨路由验证' }), // 唯一标题用于核对搜索命中。
+    });
+    assert.equal(created.status, 201); // 新建必须返回创建状态。
+    const id = created.body.doc.id; // 后续路由共享服务端分配的文档 ID。
+    const history = await backend.requestJson<{ versions: unknown[] }>(`/api/docs/${id}/versions`); // 详情路径不能遮挡版本子路由。
+    assert.equal(history.body.versions.length, 1); // 新建时已有创建快照。
+    const search = await backend.requestJson<{ hits: DocItem[] }>('/api/search?q=跨路由验证'); // 验证中文查询参数。
+    assert.equal(search.body.hits[0]?.id, id); // 命中同一文档。
+    await backend.requestJson(`/api/docs/${id}`, { method: 'DELETE' }); // 通过文档路由软删除。
+    const missing = await backend.requestJson(`/api/docs/${id}`); // 正常目录不能再读取该文档。
+    assert.equal(missing.status, 404); // 保留缺失文档状态码。
+    const restored = await backend.requestJson<{ restoredIds: string[] }>(`/api/trash/${id}/restore`, { method: 'POST' }); // 不指定父目录时恢复原位置。
+    assert.deepEqual(restored.body.restoredIds, [id]); // 回收站路由需返回实际恢复列表。
+    const tasks = await backend.requestJson<{ lists: unknown[] }>('/api/tasks'); // 检查任务与清单的组合响应。
+    assert.ok(tasks.body.lists.length > 0); // 默认清单在初始化时创建。
+    const reminders = await backend.requestJson<{ items: unknown[] }>('/api/tasks/reminders/claim', {
+      method: 'POST', // 通过独立提醒路由领取到期计划。
+      body: JSON.stringify({ clientId: 'route-test' }), // 隔离领取客户端。
+    });
+    assert.deepEqual(reminders.body.items, []); // 新库没有到期任务。
+    const invalid = await backend.requestJson('/api/upload', { method: 'POST', body: '{}' }); // 缺少图片字段。
+    assert.equal(invalid.status, 400); // 格式错误不能进入写入服务。
+    const image = 'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='; // 1×1 像素 GIF，检查落盘字节。
+    const uploaded = await backend.requestJson<{ url: string }>('/api/upload', {
+      method: 'POST', // 通过原上传接口写入临时目录。
+      body: JSON.stringify({ dataUrl: 'data:image/gif;base64,' + image }), // 与浏览器文件读取结果一致。
+    });
+    assert.equal(uploaded.status, 201); // 确认上传成功。
+    const response = await fetch(backend.baseUrl + uploaded.body.url); // 使用返回的静态资源地址读取。
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), Buffer.from(image, 'base64')); // 校验完整字节。
+    const backups = await backend.requestJson<{ scheduleStatus: string }>('/api/backups'); // 确认调度状态仍可由列表读取。
+    assert.equal(backups.body.scheduleStatus, '定时备份未启用'); // 测试进程默认禁用定时任务。
+  } finally {
+    await backend.stop(); // 等待子进程关闭数据库。
+    backend.cleanup(); // 删除本次隔离目录。
+  }
+});
+
 /** 在临时库制造真实备份失败，返回重启并核对日志的异步任务。 */
 test('F16: 重启后保留手动备份失败原因', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-log-')); // 每次使用独立临时目录。

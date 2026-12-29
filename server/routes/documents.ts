@@ -1,0 +1,157 @@
+/** 文档读写、排序与迁移的 HTTP 请求与响应映射。 */
+import { Router, type Request, type Response } from 'express'; // 使用独立路由，保留现有完整路径。
+import { log } from '../logger'; // 统一记录脱敏异常。
+import {
+  createDocument, // 新建文档
+  deleteDocument, // 软删除移入回收站（M01）
+  DocumentConflictError, // 多窗口版本冲突异常
+  getDocumentById, // 按需读取单篇文档完整内容（M05）
+  listDocumentMetas, // 仅查询目录元数据列表（M05）
+  listDocuments, // 查询未删除文档列表
+  reorderDocument, // 同级手动排序与跨目录精确插入（M06）
+  updateDocument, // 更新文档
+  type DbDocument, // 文档类型
+} from '../db'; // 文档读写、排序与迁移所需的业务接口。
+import { validateImport } from '../validation/importDocuments'; // 检查请求字段与批次内重复 ID。
+import { migrateDocuments } from '../services/importDocuments'; // 校验目录关系并提交。
+export const documentsRouter = Router(); // 由服务入口统一挂载。
+
+/**
+ * 获取全部文档列表接口（支持 ?metaOnly=1 仅返回目录元数据以实现按需加载正文 M05）
+ */
+documentsRouter.get('/api/docs', (req: Request, res: Response) => { // 注册获取文档列表路由
+  try { // 捕获数据库异常
+    const metaOnly = req.query.metaOnly === '1' || req.query.metaOnly === 'true'; // 判断是否仅拉取目录元数据
+    const docs = metaOnly ? listDocumentMetas() : listDocuments(); // 按需查询元数据或全量
+    res.json({ docs }); // 返回文档数组
+  } catch (err) { // 异常处理
+    log('error', '查询文档失败', err); // 仅记录操作与安全错误分类。
+    res.status(500).json({ error: '读取文档列表失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 列表路由结束
+
+/**
+ * 按 ID 获取单篇文档完整正文接口（M05 按需加载正文）
+ */
+documentsRouter.get('/api/docs/:id', (req: Request, res: Response) => { // 注册单文档详情路由
+  try { // 捕获异常
+    const docId = String(req.params.id); // 读取文档 ID
+    const doc = getDocumentById(docId); // 查询完整记录
+    if (!doc) { // 不存在或已进回收站返回 404
+      res.status(404).json({ error: '文档不存在' }); // 返回 404
+      return; // 终止处理
+    } // 判空结束
+    res.json({ doc }); // 返回完整文档
+  } catch (err) { // 异常处理
+    log('error', '读取单篇文档失败', err); // 仅记录操作与安全错误分类。
+    res.status(500).json({ error: '读取文档内容失败' }); // 返回 500
+  } // 捕获结束
+}); // 单文档详情路由结束
+
+/**
+ * 新建空白或导入文档接口
+ */
+documentsRouter.post('/api/docs', (req: Request, res: Response) => { // 注册新建文档路由
+  try { // 捕获异常
+    const body = req.body as Partial<DbDocument>; // 解析请求体参数
+    const doc = createDocument(body); // 写入 SQLite 并获得新文档
+    res.status(201).json({ doc }); // 返回 201 状态与新文档
+  } catch (err) { // 异常处理
+    log('error', '新建文档失败', err); // 仅记录操作与安全错误分类。
+    res.status(500).json({ error: '新建文档失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 新建路由结束
+
+/**
+ * 更新指定文档（标题、图标、正文、父目录或置顶状态，支持多窗口乐观锁冲突检测 S08）接口
+ */
+documentsRouter.put('/api/docs/:id', (req: Request, res: Response) => { // 注册更新文档路由
+  try { // 捕获异常
+    const docId = String(req.params.id); // 读取路径中的文档 ID
+    const body = req.body as Partial<DbDocument> & { expectedUpdatedAt?: number; force?: boolean }; // 读取更新字段与乐观锁参数
+    const { expectedUpdatedAt, force, ...patch } = body; // 分离控制字段与文档补丁
+    const updated = updateDocument(docId, patch, { expectedUpdatedAt, force }); // 更新 SQLite 记录
+    if (!updated) { // 文档不存在时返回 404
+      res.status(404).json({ error: '文档不存在' }); // 返回未找到响应
+      return; // 终止处理
+    } // 判空结束
+    res.json({ doc: updated }); // 返回更新后的文档
+  } catch (err) { // 异常处理（包含 409 版本冲突与 400 非法循环移动）
+    if (err instanceof DocumentConflictError) { // 多窗口版本冲突返回 409 与服务端最新文档
+      res.status(409).json({ // 返回 409 Conflict
+        error: err.message, // 冲突说明
+        code: 'CONFLICT', // 冲突错误码
+        serverDoc: err.serverDoc, // 服务端最新文档快照
+      }); // 响应结束
+      return; // 终止处理
+    } // 冲突分支结束
+    log('error', '更新文档失败', err); // 仅记录操作与安全错误分类。
+    const message = err instanceof Error ? err.message : '保存文档失败'; // 提取友好错误文案
+    res.status(400).json({ error: message }); // 返回错误状态与原因
+  } // 异常捕获结束
+}); // 更新路由结束
+
+/**
+ * 同级手动排序或跨目录精确落点移动接口（M06）
+ */
+documentsRouter.post('/api/docs/:id/reorder', (req: Request, res: Response) => { // 注册目录重排路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 被移动节点 ID
+    const body = (req.body ?? {}) as {
+      targetParentId?: string | null; // 目标父目录 ID
+      anchorId?: string | null; // 锚点节点 ID
+      position?: 'before' | 'after' | 'inside'; // 插入落点
+    }; // 解析请求体
+    const docs = reorderDocument({ // 执行原子重排
+      id, // 节点 ID
+      targetParentId: body.targetParentId ?? null, // 目标父目录
+      anchorId: body.anchorId ?? null, // 锚点 ID
+      position: body.position ?? 'inside', // 落点方向
+    }); // 重排结束
+    res.json({ ok: true, docs }); // 返回最新目录元数据
+  } catch (err) { // 异常处理
+    log('error', '重排目录节点失败', err); // 仅记录操作与安全错误分类。
+    res.status(400).json({ error: err instanceof Error ? err.message : '重排失败' }); // 返回 400
+  } // 捕获结束
+}); // 目录重排路由结束
+
+/**
+ * 移入回收站接口：软删除指定文档或文件夹（文件夹级联软删除整棵子树 M01）
+ */
+documentsRouter.delete('/api/docs/:id', (req: Request, res: Response) => { // 注册软删除路由
+  try { // 捕获异常
+    const docId = String(req.params.id); // 提取目标节点 ID
+    const deletedIds = deleteDocument(docId); // 移入回收站
+    res.json({ ok: true, deletedIds }); // 返回全部移入回收站的 ID 列表
+  } catch (err) { // 异常处理
+    log('error', '移入回收站失败', err); // 仅记录操作与安全错误分类。
+    res.status(500).json({ error: '移入回收站失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 删除路由结束
+
+/**
+ * 批量迁移旧版 localStorage 文档接口
+ */
+documentsRouter.post('/api/docs/import-batch', (req: Request, res: Response) => { // 注册批量迁移路由
+  try { // 捕获异常
+    const items = (req.body as { docs?: DbDocument[] })?.docs; // 读取待迁移文档数组
+    if (!Array.isArray(items)) { // 校验数组格式
+      res.status(400).json({ error: '参数 docs 必须是数组' }); // 返回参数错误
+      return; // 结束处理
+    } // 校验结束
+    const error = validateImport(items); // 先校验整批数据，避免错误项被跳过后误标迁移成功。
+    if (error) { // 任一项不合法即拒绝整批。
+      res.status(400).json({ error }); // error 为可展示的字段或目录异常说明。
+      return; // 保持现有资料库不变。
+    }
+    const result = migrateDocuments(items); // 由服务检查合并后的目录关系并批量写入。
+    if ('error' in result) { // 目录冲突和字段错误沿用同一客户端提示。
+      res.status(400).json({ error: result.error });
+      return; // 拒绝该批次，禁止继续返回成功结果。
+    }
+    res.json(result); // 返回实际新增数量及最新文档。
+  } catch (err) { // 异常处理
+    log('error', '批量迁移文档失败', err); // 仅记录操作与安全错误分类。
+    res.status(500).json({ error: '批量迁移失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 批量迁移路由结束
