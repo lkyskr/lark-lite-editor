@@ -20,6 +20,7 @@ import {
   listDocumentVersions, // 查询历史版本列表（M03）
   listTrashDocuments, // 查询回收站（M01）
   purgeFromTrash, // 彻底永久删除（M02）
+  reorderDocument, // 同级手动排序与跨目录精确插入（M06）
   restoreDocumentVersion, // 还原历史版本（M03）
   restoreFromTrash, // 从回收站恢复（M01）
   searchDocuments, // 全文搜索（M04）
@@ -436,3 +437,40 @@ test('B04: 新快照失败保留上次有效版本，轮换不影响手动备份
     ctx.cleanup(); // 关闭连接并移除本用例目录。
   }
 });
+
+test('Q04/M06: 同级手动排序（前后插入）、跨目录落点、循环拦截与重启持久化验证', async () => { // 用例 12：M06 回归
+  const ctx = createTempDbPath('lark-m06-'); // 创建独立临时库
+  try { // 执行测试
+    await initDatabase(ctx.dbPath); // 初始化空库
+    const folderA = createDocument({ title: '目录 A', isFolder: true, parentId: null }); // 根文件夹 A
+    const subFolder = createDocument({ title: '子目录', isFolder: true, parentId: folderA.id }); // A 下子目录
+    const doc1 = createDocument({ title: '文档 1', isFolder: false, parentId: folderA.id }); // 同级文档 1
+    const doc2 = createDocument({ title: '文档 2', isFolder: false, parentId: folderA.id }); // 同级文档 2
+    const doc3 = createDocument({ title: '文档 3', isFolder: false, parentId: folderA.id }); // 同级文档 3
+
+    // 将文档 3 拖到文档 1 之前，再将文档 2 拖到文档 3 之后
+    reorderDocument({ id: doc3.id, targetParentId: folderA.id, anchorId: doc1.id, position: 'before' }); // 3 插到 1 前
+    reorderDocument({ id: doc2.id, targetParentId: folderA.id, anchorId: doc3.id, position: 'after' }); // 2 插到 3 后
+
+    const orderedBeforeRestart = listDocumentMetas() // 读取 A 下当前有序子节点
+      .filter((d) => d.parentId === folderA.id) // 筛选 A 下同级
+      .map((d) => d.id); // 提取 ID 序列
+    assert.deepEqual(orderedBeforeRestart, [subFolder.id, doc3.id, doc2.id, doc1.id]); // 核对手动顺序
+
+    // 循环移动必须被拒绝
+    assert.throws( // 不能将目录 A 移入自己的子目录
+      () => reorderDocument({ id: folderA.id, targetParentId: subFolder.id, anchorId: null, position: 'inside' }),
+      /不能将文件夹移动到自身或其子文件夹下/,
+    ); // 循环校验结束
+
+    // 关闭并重开数据库验证重启后顺序完全保留
+    closeDatabase(); // 模拟重启前关闭
+    await initDatabase(ctx.dbPath); // 重新打开 SQLite
+    const orderedAfterRestart = listDocumentMetas() // 重开后读取 A 下子节点
+      .filter((d) => d.parentId === folderA.id) // 筛选 A 下同级
+      .map((d) => d.id); // 提取 ID 序列
+    assert.deepEqual(orderedAfterRestart, [subFolder.id, doc3.id, doc2.id, doc1.id]); // 重启后手动顺序严格保持
+  } finally { // 清理临时目录
+    ctx.cleanup(); // 释放并删除
+  } // finally 结束
+}); // 用例 12 结束

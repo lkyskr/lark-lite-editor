@@ -23,7 +23,8 @@ const props = defineProps<{ // 定义递归树节点 Props
   activeDocId: string; // 当前打开的文档 ID
   collapsedIds: Set<string>; // 已折叠文件夹 ID 集合
   draggingId: string | null; // 当前正在拖拽的节点 ID
-  dragOverTargetId: string | null; // 当前拖拽悬停的目标目录 ID
+  dragOverTargetId: string | null; // 当前拖拽悬停的目标节点 ID
+  dragOverPosition: 'before' | 'inside' | 'after' | null; // 当前拖拽落点位置（M06：前插/移入/后插）
   editingId: string | null; // 当前处于内联重命名状态的节点 ID
   editingTitle: string; // 内联重命名输入框文本
 }>(); // Props 结束
@@ -41,8 +42,8 @@ const emit = defineEmits<{ // 定义向上冒泡的树交互事件
   (e: 'delete-node', id: string): void; // 删除节点或级联删除文件夹
   (e: 'drag-start', id: string): void; // 开始拖拽
   (e: 'drag-end'): void; // 结束拖拽
-  (e: 'drag-over-folder', id: string): void; // 拖拽悬停文件夹
-  (e: 'drop-into-folder', id: string): void; // 拖拽释放到文件夹
+  (e: 'drag-over-node', payload: { id: string; position: 'before' | 'inside' | 'after' }): void; // 拖拽悬停节点及落点（M06）
+  (e: 'drop-on-node', payload: { node: DocItem; position: 'before' | 'inside' | 'after' }): void; // 拖拽释放到目标落点（M06）
   (e: 'node-contextmenu', payload: { event: MouseEvent; node: DocItem }): void; // 右键菜单
 }>(); // Emits 结束
 
@@ -50,7 +51,9 @@ const renameInputRef = ref<HTMLInputElement | null>(null); // 持有内联重命
 
 const isExpanded = computed(() => !props.collapsedIds.has(props.node.id)); // 是否展开
 const isActive = computed(() => !props.node.isFolder && props.node.id === props.activeDocId); // 是否当前激活文档
-const isDragOver = computed(() => props.node.isFolder && props.dragOverTargetId === props.node.id); // 是否为拖拽悬停目标
+const isDragOverInside = computed(() => props.node.isFolder && props.dragOverTargetId === props.node.id && props.dragOverPosition === 'inside'); // 是否悬停移入文件夹
+const isDragOverBefore = computed(() => props.dragOverTargetId === props.node.id && props.dragOverPosition === 'before'); // 是否悬停前插指示线（M06）
+const isDragOverAfter = computed(() => props.dragOverTargetId === props.node.id && props.dragOverPosition === 'after'); // 是否悬停后插指示线（M06）
 const isEditing = computed(() => props.editingId === props.node.id); // 是否正在重命名
 const childNodes = computed(() => (props.node.isFolder ? (props.childrenMap.get(props.node.id) ?? []) : [])); // 获取直接子节点列表
 
@@ -84,30 +87,55 @@ function handleDragStart(event: DragEvent): void { // 定义拖拽开始函数
 } // 拖拽开始结束
 
 /**
- * 拖拽经过文件夹允许放置
+ * 根据指针在当前行内的纵向比例计算拖拽落点（M06：文件夹支持上/中/下三区，文档支持上/下两区）
+ */
+function resolveDropPosition(event: DragEvent): 'before' | 'inside' | 'after' { // 定义落点判定函数
+  const el = event.currentTarget as HTMLElement | null; // 当前行 DOM
+  if (!el) return props.node.isFolder ? 'inside' : 'after'; // 兜底落点
+  const rect = el.getBoundingClientRect(); // 读取行高与纵坐标
+  const ratio = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5; // 计算相对行内高度比例
+  if (props.node.isFolder) { // 文件夹上 25% 前插、中间 50% 移入、下 25% 后插
+    if (ratio < 0.25) return 'before'; // 上边界前插
+    if (ratio > 0.75) return 'after'; // 下边界后插
+    return 'inside'; // 中间移入文件夹
+  } // 文件夹分支结束
+  return ratio < 0.5 ? 'before' : 'after'; // 普通文档上半前插、下半后插
+} // 落点判定结束
+
+/**
+ * 拖拽经过任意文档或文件夹时更新前插/移入/后插指示状态（M06）
  */
 function handleDragOver(event: DragEvent): void { // 定义拖拽悬停函数
-  if (!props.node.isFolder || !props.draggingId || props.draggingId === props.node.id) return; // 仅允许放入其他文件夹
+  if (!props.draggingId || props.draggingId === props.node.id) return; // 跳过自身或无拖拽源
   event.preventDefault(); // 允许释放
   event.stopPropagation(); // 阻止冒泡到根释放区
-  emit('drag-over-folder', props.node.id); // 通知高亮当前文件夹
+  emit('drag-over-node', { id: props.node.id, position: resolveDropPosition(event) }); // 通知上层更新落点高亮
 } // 拖拽悬停结束
 
 /**
- * 在目标文件夹内松手释放
+ * 在目标节点落点松手释放，触发同级排序或跨目录插入（M06）
  */
 function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
-  if (!props.node.isFolder) return; // 非文件夹忽略
+  if (!props.draggingId || props.draggingId === props.node.id) return; // 忽略无效释放
   event.preventDefault(); // 阻止默认行为
   event.stopPropagation(); // 阻止冒泡
-  emit('drop-into-folder', props.node.id); // 触发移动
+  emit('drop-on-node', { node: props.node, position: resolveDropPosition(event) }); // 触发精确落点重排
 } // 释放结束
 </script>
 
 <template>
   <div class="tree-node-branch">
     <div
-      :class="['sidebar-tree-row', { 'is-active': isActive, 'is-drag-over': isDragOver, 'is-dragging': draggingId === node.id }]"
+      :class="[
+        'sidebar-tree-row',
+        {
+          'is-active': isActive,
+          'is-drag-over': isDragOverInside,
+          'is-drop-before': isDragOverBefore,
+          'is-drop-after': isDragOverAfter,
+          'is-dragging': draggingId === node.id,
+        },
+      ]"
       :style="{ paddingLeft: `${10 + depth * 16}px` }"
       :draggable="!isEditing"
       @dragstart="handleDragStart"
@@ -199,6 +227,7 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
         :collapsed-ids="collapsedIds"
         :dragging-id="draggingId"
         :drag-over-target-id="dragOverTargetId"
+        :drag-over-position="dragOverPosition"
         :editing-id="editingId"
         :editing-title="editingTitle"
         @select-doc="emit('select-doc', $event)"
@@ -213,8 +242,8 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
         @delete-node="emit('delete-node', $event)"
         @drag-start="emit('drag-start', $event)"
         @drag-end="emit('drag-end')"
-        @drag-over-folder="emit('drag-over-folder', $event)"
-        @drop-into-folder="emit('drop-into-folder', $event)"
+        @drag-over-node="emit('drag-over-node', $event)"
+        @drop-on-node="emit('drop-on-node', $event)"
         @node-contextmenu="emit('node-contextmenu', $event)"
       />
     </div>

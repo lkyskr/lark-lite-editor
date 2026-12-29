@@ -14,6 +14,7 @@ export interface DbDocument { // 导出文档/文件夹节点接口
   pinned: boolean; // 是否置顶收藏
   isFolder: boolean; // 是否为目录文件夹（true 表示文件夹，false 表示文档）
   parentId: string | null; // 父文件夹 ID（null 表示位于根目录）
+  sortOrder: number | null; // 同级手动排序权重（M06，null 表示沿用默认排序）
   createdAt: number; // 创建时间戳（毫秒）
   updatedAt: number; // 最后更新时间戳（毫秒）
   deletedAt: number | null; // 移入回收站时间戳（null 表示正常存在，M01）
@@ -119,6 +120,7 @@ function mapRowObject(row: Record<string, unknown>): DbDocument { // 定义查�
     pinned: Number(row.pinned ?? 0) === 1, // 整型布尔转 boolean
     isFolder: Number(row.is_folder ?? 0) === 1, // 是否为文件夹
     parentId: row.parent_id ? String(row.parent_id) : null, // 父文件夹 ID
+    sortOrder: row.sort_order !== null && row.sort_order !== undefined ? Number(row.sort_order) : null, // 同级手动排序序号（M06）
     createdAt: Number(row.created_at ?? Date.now()), // 创建时间戳
     updatedAt: Number(row.updated_at ?? Date.now()), // 更新时间戳
     deletedAt: row.deleted_at !== null && row.deleted_at !== undefined ? Number(row.deleted_at) : null, // 回收站删除时间戳（M01）
@@ -142,6 +144,9 @@ function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函
     if (!existingCols.has('deleted_at')) { // 缺失回收站软删除列时自动增量添加（M01）
       db.exec('ALTER TABLE documents ADD COLUMN deleted_at INTEGER DEFAULT NULL'); // 添加 deleted_at 列
     } // deleted_at 检查结束
+    if (!existingCols.has('sort_order')) { // 缺失同级手动排序列时自动增量添加（M06）
+      db.exec('ALTER TABLE documents ADD COLUMN sort_order REAL DEFAULT NULL'); // 添加 sort_order 列
+    } // sort_order 检查结束
     db.exec('CREATE INDEX IF NOT EXISTS idx_documents_parent ON documents (parent_id)'); // 为父节点外键建立索引加速树构建
     db.exec('CREATE INDEX IF NOT EXISTS idx_documents_deleted ON documents (deleted_at)'); // 为回收站过滤建立索引（M01）
     db.exec(`
@@ -263,8 +268,8 @@ export function checkDatabaseIntegrity(): string { // 导出完整性检查函�
  */
 export function listDocuments(): DbDocument[] { // 导出节点列表查询函数
   const db = getDb(); // 获取复用连接
-  const rows = db.prepare( // 执行排序查询（排除已移入回收站节点）
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE deleted_at IS NULL ORDER BY pinned DESC, is_folder DESC, updated_at DESC',
+  const rows = db.prepare( // 执行排序查询（置顶优先 -> 手动顺序优先 -> 文件夹优先 -> 最近更新优先）
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents WHERE deleted_at IS NULL ORDER BY pinned DESC, CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, is_folder DESC, updated_at DESC',
   ).all() as Array<Record<string, unknown>>; // 读取全部结果行
   return rows.map(mapRowObject); // 映射并返回标准数组
 } // 查询列表函数结束
@@ -274,8 +279,8 @@ export function listDocuments(): DbDocument[] { // 导出节点列表查询函�
  */
 export function listDocumentMetas(): DbDocument[] { // 导出目录元数据列表查询函数
   const db = getDb(); // 获取连接
-  const rows = db.prepare( // 仅查询轻量元数据列
-    'SELECT id, title, icon, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE deleted_at IS NULL ORDER BY pinned DESC, is_folder DESC, updated_at DESC',
+  const rows = db.prepare( // 仅查询轻量元数据列（与 listDocuments 排序一致）
+    'SELECT id, title, icon, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents WHERE deleted_at IS NULL ORDER BY pinned DESC, CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, is_folder DESC, updated_at DESC',
   ).all() as Array<Record<string, unknown>>; // 读取结果
   return rows.map((row) => mapRowObject({ ...row, content: '' })); // 正文留空等待按需拉取
 } // 元数据查询结束
@@ -286,7 +291,7 @@ export function listDocumentMetas(): DbDocument[] { // 导出目录元数据列�
 export function getDocumentById(id: string): DbDocument | null { // 导出单文档详情查询函数
   const db = getDb(); // 获取连接
   const row = db.prepare( // 查询单条未删除记录
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE id = ? AND deleted_at IS NULL',
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents WHERE id = ? AND deleted_at IS NULL',
   ).get(id) as Record<string, unknown> | undefined; // 按 ID 查询
   return row ? mapRowObject(row) : null; // 存在则映射返回，否则返回 null
 } // 单文档查询结束
@@ -297,7 +302,7 @@ export function getDocumentById(id: string): DbDocument | null { // 导出单文
 function listAllRawDocuments(): DbDocument[] { // 定义全量节点内部查询函数
   const db = getDb(); // 获取连接
   const rows = db.prepare( // 查询全部记录
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents',
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents',
   ).all() as Array<Record<string, unknown>>; // 读取结果
   return rows.map(mapRowObject); // 映射返回
 } // 内部全量查询结束
@@ -683,6 +688,11 @@ export function createDocument(
   const db = getDb(); // 获取复用连接
   const now = Date.now(); // 当前时间戳
   const isFolder = Boolean(input?.isFolder); // 判断是否新建目录文件夹
+  const targetParentId = input?.parentId ?? null; // 目标父目录 ID
+  const minOrderRow = targetParentId === null // 若同级已启用手动排序，新节点排在最上方（min - 1）
+    ? (db.prepare('SELECT MIN(sort_order) AS min_order FROM documents WHERE deleted_at IS NULL AND parent_id IS NULL').get() as Record<string, unknown> | undefined)
+    : (db.prepare('SELECT MIN(sort_order) AS min_order FROM documents WHERE deleted_at IS NULL AND parent_id = ?').get(targetParentId) as Record<string, unknown> | undefined);
+  const initialSortOrder = minOrderRow?.min_order !== null && minOrderRow?.min_order !== undefined ? Number(minOrderRow.min_order) - 1 : null; // 自动计算初始排序权重
   const icons = ['📝', '📄', '📑', '🗒️', '📌', '💡', '🚀', '📚']; // 随机默认文档图标池
   const doc: DbDocument = { // 构造新节点对象
     id: input?.id || generateId(isFolder), // 节点 ID
@@ -691,14 +701,15 @@ export function createDocument(
     content: isFolder ? '' : (input?.content ?? '<p></p>'), // 文件夹无正文，文档默认空段落
     pinned: Boolean(input?.pinned), // 置顶状态
     isFolder, // 文件夹标记
-    parentId: input?.parentId ?? null, // 父文件夹 ID
+    parentId: targetParentId, // 父文件夹 ID
+    sortOrder: initialSortOrder, // 同级手动排序权重
     createdAt: now, // 创建时间
     updatedAt: now, // 更新时间
     deletedAt: null, // 初始未删除
   }; // 节点对象结束
 
   db.prepare( // 执行直连插入语句
-    'INSERT INTO documents (id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO documents (id, title, icon, content, pinned, is_folder, parent_id, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(
     doc.id, // 节点 ID
     doc.title, // 标题
@@ -707,6 +718,7 @@ export function createDocument(
     doc.pinned ? 1 : 0, // 置顶标记
     doc.isFolder ? 1 : 0, // 文件夹标记
     doc.parentId, // 父目录 ID
+    doc.sortOrder, // 手动排序权重
     doc.createdAt, // 创建时间
     doc.updatedAt, // 更新时间
   ); // 插入结束
@@ -734,7 +746,7 @@ export function updateDocument(
 ): DbDocument | null { // 返回更新后的节点或 null
   const db = getDb(); // 获取复用连接
   const rawRow = db.prepare( // 查询未删除的旧记录（已进回收站节点拒绝直接编辑）
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE id = ? AND deleted_at IS NULL',
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents WHERE id = ? AND deleted_at IS NULL',
   ).get(id) as Record<string, unknown> | undefined; // 按 ID 查询
   if (!rawRow) return null; // 节点不存在直接返回 null
 
@@ -764,6 +776,7 @@ export function updateDocument(
     pinned: patch.pinned !== undefined ? patch.pinned : existing.pinned, // 更新或保留置顶状态
     isFolder: existing.isFolder, // 节点类型不可变
     parentId: nextParentId, // 最新父目录 ID
+    sortOrder: existing.sortOrder, // 保留手动排序权重
     createdAt: existing.createdAt, // 保留创建时间
     updatedAt: Math.max(Date.now(), existing.updatedAt + 1), // 保证每次更新版本号严格单调递增
     deletedAt: null, // 正常文档
@@ -783,6 +796,66 @@ export function updateDocument(
   recordAutoVersionOnUpdate(db, existing, nextDoc); // 自动记录历史版本快照（M03）
   return nextDoc; // 返回最新节点
 } // 更新函数结束
+
+/**
+ * 原子事务执行同级手动排序或跨目录精确插入落点（M06）
+ * 支持 before（锚点前）、after（锚点后）与 inside（移入目标目录顶部）
+ */
+export function reorderDocument(params: {
+  id: string; // 被拖拽移动的节点 ID
+  targetParentId: string | null; // 目标父目录 ID（null 表示根目录）
+  anchorId?: string | null; // 参考同级锚点节点 ID（before/after 时有效）
+  position?: 'before' | 'after' | 'inside'; // 插入落点类型
+}): DbDocument[] { // 导出重排函数，返回最新目录元数据列表
+  return runInTransaction((db) => { // 放入单个原子事务保证重排一致性
+    const movingRow = db.prepare( // 校验待移动节点存在且未删除
+      'SELECT id, parent_id FROM documents WHERE id = ? AND deleted_at IS NULL',
+    ).get(params.id) as Record<string, unknown> | undefined; // 执行查询
+    if (!movingRow) throw new Error('待移动节点不存在或已在回收站'); // 拦截不存在节点
+
+    const targetParentId = params.targetParentId ?? null; // 规范目标父目录
+    if (targetParentId !== null) { // 校验目标父目录合法且不成环
+      if (isDescendantOrSelf(params.id, targetParentId)) { // 防循环嵌套
+        throw new Error('不能将文件夹移动到自身或其子文件夹下'); // 拒绝非法移动
+      } // 防环结束
+      const parentRow = db.prepare( // 确认目标父目录是未删除的文件夹
+        'SELECT id, is_folder FROM documents WHERE id = ? AND deleted_at IS NULL',
+      ).get(targetParentId) as Record<string, unknown> | undefined; // 查询目标父目录
+      if (!parentRow || Number(parentRow.is_folder ?? 0) !== 1) { // 非文件夹拦截
+        throw new Error('目标目录不存在或不是文件夹'); // 抛出异常
+      } // 校验结束
+    } // 目标父目录校验结束
+
+    db.prepare('UPDATE documents SET parent_id = ? WHERE id = ?').run(targetParentId, params.id); // 先更新父目录归属
+
+    const siblingRows = targetParentId === null // 按当前排序读取目标目录下除自身外的全部同级节点
+      ? (db.prepare(
+          'SELECT id FROM documents WHERE deleted_at IS NULL AND parent_id IS NULL AND id != ? ORDER BY pinned DESC, CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, is_folder DESC, updated_at DESC',
+        ).all(params.id) as Array<Record<string, unknown>>)
+      : (db.prepare(
+          'SELECT id FROM documents WHERE deleted_at IS NULL AND parent_id = ? AND id != ? ORDER BY pinned DESC, CASE WHEN sort_order IS NULL THEN 1 ELSE 0 END ASC, sort_order ASC, is_folder DESC, updated_at DESC',
+        ).all(targetParentId, params.id) as Array<Record<string, unknown>>);
+
+    const siblingIds = siblingRows.map((r) => String(r.id ?? '')); // 提取有序同级 ID 列表
+    const pos = params.position ?? 'inside'; // 默认移入顶部
+    let insertIdx = 0; // 默认插在最前
+    if ((pos === 'before' || pos === 'after') && params.anchorId) { // 按锚点计算精确插入下标
+      const anchorIdx = siblingIds.indexOf(params.anchorId); // 查找锚点位置
+      if (anchorIdx >= 0) { // 命中锚点
+        insertIdx = pos === 'before' ? anchorIdx : anchorIdx + 1; // 前插或后插
+      } // 命中结束
+    } // 落点计算结束
+
+    siblingIds.splice(insertIdx, 0, params.id); // 插入被移动节点
+
+    const updateOrderStmt = db.prepare('UPDATE documents SET sort_order = ? WHERE id = ?'); // 预编译顺序更新语句
+    siblingIds.forEach((sid, idx) => { // 为该目录下全部同级写入连续整数排序权重
+      updateOrderStmt.run(idx, sid); // 持久化顺序
+    }); // 批量更新结束
+
+    return listDocumentMetas(); // 返回最新有序目录元数据
+  }); // 事务结束
+} // 重排函数结束
 
 /**
  * 原子事务将指定节点及整棵子树软删除移入回收站（M01 / D05）
@@ -913,8 +986,8 @@ export function purgeFromTrash(id: string): string[] { // 导出彻底删除函�
  * 支持可选钩子用于测试中途异常整体回滚验证
  */
 export function importDocumentsBatch(
-  docs: Array<Omit<DbDocument, 'deletedAt'> & { deletedAt?: number | null }>, // 待导入文档数组（兼容无 deletedAt 字段的旧数据）
-  onBeforeInsertEach?: (item: Omit<DbDocument, 'deletedAt'> & { deletedAt?: number | null }, index: number) => void, // 可选测试钩子（正常业务不传）
+  docs: Array<Omit<DbDocument, 'deletedAt' | 'sortOrder'> & { deletedAt?: number | null; sortOrder?: number | null }>, // 待导入文档数组（兼容无 deletedAt/sortOrder 字段的旧数据）
+  onBeforeInsertEach?: (item: Omit<DbDocument, 'deletedAt' | 'sortOrder'> & { deletedAt?: number | null; sortOrder?: number | null }, index: number) => void, // 可选测试钩子（正常业务不传）
 ): number { // 导出批量迁移函数
   return runInTransaction((db) => { // 批量导入放入单个原子事务（D05）
     const insertStmt = db.prepare( // 预编译幂等插入语句

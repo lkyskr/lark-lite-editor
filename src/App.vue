@@ -84,6 +84,7 @@ import {
   listBackupsApi, // 获取本地备份列表
   migrateLocalDocsApi, // 旧版 localStorage 自动迁移
   purgeTrashApi, // 彻底永久删除（M02）
+  reorderDocumentApi, // 同级手动排序与精确落点移动（M06）
   restoreBackupApi, // 执行备份恢复（B03）
   restoreDocVersionApi, // 还原指定历史版本（M03）
   restoreTrashApi, // 从回收站恢复（M01）
@@ -794,6 +795,28 @@ async function handleMoveNode({ id, targetParentId }: { id: string; targetParent
     await showAlert(err instanceof Error ? err.message : '移动失败'); // 弹出提醒
   } // 捕获结束
 } // 移动结束
+
+/**
+ * 拖拽执行同级手动排序或跨目录精确落点插入（M06：合并最新 parentId 与 sortOrder，不丢失已加载正文）
+ */
+async function handleReorderNode(payload: {
+  id: string; // 被拖拽节点 ID
+  targetParentId: string | null; // 目标父目录 ID
+  anchorId: string | null; // 参考锚点 ID
+  position: 'before' | 'after' | 'inside'; // 落点方向
+}): Promise<void> { // 定义目录重排函数
+  try { // 提交后端原子重排
+    const metas = await reorderDocumentApi(payload); // 写入 SQLite 并取回最新有序元数据
+    const metaMap = new Map(metas.map((m) => [m.id, m])); // 构建查找表
+    documents.value = documents.value.map((item) => { // 合并父目录与手动顺序，保留本地已加载正文
+      const fresh = metaMap.get(item.id); // 读取最新元数据
+      if (!fresh) return item; // 兜底保留
+      return { ...item, parentId: fresh.parentId, sortOrder: fresh.sortOrder }; // 更新位置与排序权重
+    }); // 合并结束
+  } catch (err) { // 非法循环移动等错误提示
+    await showAlert(err instanceof Error ? err.message : '排序失败'); // 弹出提醒
+  } // 捕获结束
+} // 重排结束
 
 /**
  * 删除指定文档或级联删除文件夹及其内部全部子项（协调取消在途与待发保存请求 S06）
@@ -1626,6 +1649,7 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       @duplicate-doc="handleDuplicateDoc"
       @export-doc="handleExportSpecificDoc"
       @move-node="handleMoveNode"
+      @reorder-node="handleReorderNode"
       @delete-doc="handleDeleteDoc"
       @toggle-pin="handleTogglePin"
       @open-trash="handleOpenTrashPage"

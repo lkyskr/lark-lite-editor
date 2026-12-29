@@ -38,6 +38,7 @@ const emit = defineEmits<{ // 声明向 App 派发的目录树管理事件
   (e: 'duplicate-doc', doc: DocItem): void; // 创建文档副本
   (e: 'export-doc', doc: DocItem): void; // 导出单篇 Markdown
   (e: 'move-node', payload: { id: string; targetParentId: string | null }): void; // 拖拽移动节点
+  (e: 'reorder-node', payload: { id: string; targetParentId: string | null; anchorId: string | null; position: 'before' | 'after' | 'inside' }): void; // 同级手动排序或精确落点插入（M06）
   (e: 'delete-doc', id: string): void; // 删除文档或级联删除文件夹
   (e: 'toggle-pin', id: string): void; // 切换置顶
   (e: 'open-trash'): void; // 切换到回收站页面
@@ -65,11 +66,15 @@ function saveCollapsedFolderIds(ids: Set<string>): void { // 定义保存折叠�
 } // 保存函数结束
 
 /**
- * 对同级节点排序：置顶优先 -> 文件夹优先 -> 最近更新优先
+ * 对同级节点排序：置顶优先 -> 手动顺序优先（M06）-> 文件夹优先 -> 最近更新优先
  */
 function sortSiblingNodes(nodes: DocItem[]): DocItem[] { // 定义同级排序函数
   return [...nodes].sort((a, b) => { // 拷贝后排序
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1; // 置顶优先
+    const aHasOrder = typeof a.sortOrder === 'number'; // 节点 A 是否有手动排序权重
+    const bHasOrder = typeof b.sortOrder === 'number'; // 节点 B 是否有手动排序权重
+    if (aHasOrder !== bHasOrder) return aHasOrder ? -1 : 1; // 已手动排序节点优先
+    if (aHasOrder && bHasOrder && a.sortOrder !== b.sortOrder) return (a.sortOrder as number) - (b.sortOrder as number); // 按手动序号升序
     if (a.isFolder !== b.isFolder) return a.isFolder ? -1 : 1; // 文件夹优先
     return b.updatedAt - a.updatedAt; // 最近更新优先
   }); // 排序结束
@@ -78,6 +83,7 @@ function sortSiblingNodes(nodes: DocItem[]): DocItem[] { // 定义同级排序�
 const collapsedIds = ref<Set<string>>(loadCollapsedFolderIds()); // 折叠文件夹 ID 集合
 const draggingId = ref<string | null>(null); // 当前拖拽源 ID
 const dragOverTargetId = ref<string | null>(null); // 当前拖拽悬停目标 ID
+const dragOverPosition = ref<'before' | 'inside' | 'after' | null>(null); // 当前拖拽落点位置（M06）
 const editingId = ref<string | null>(null); // 当前内联重命名节点 ID
 const editingTitle = ref(''); // 内联重命名文本
 const contextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 右键菜单状态
@@ -191,19 +197,39 @@ function commitInlineRename(): void { // 定义提交重命名函数
 } // 提交重命名结束
 
 /**
- * 在目标目录放下拖拽中的节点
+ * 在根目录释放区放下拖拽中的节点（移回根目录顶部）
  */
 function handleDropIntoTarget(targetParentId: string | null): void { // 定义拖拽释放处理函数
   if (draggingId.value && draggingId.value !== targetParentId) { // 防止拖到自己身上
-    const draggedNode = nodeMap.value.get(draggingId.value); // 读取拖拽源
-    if (draggedNode && draggedNode.parentId !== targetParentId) { // 父目录变更时提交移动
-      emit('move-node', { id: draggingId.value, targetParentId }); // 通知移动
-      if (targetParentId) ensureFolderExpanded(targetParentId); // 自动展开目标文件夹
-    } // 变更判断结束
+    emit('reorder-node', { id: draggingId.value, targetParentId, anchorId: null, position: 'inside' }); // 通过统一重排接口落盘
+    if (targetParentId) ensureFolderExpanded(targetParentId); // 自动展开目标文件夹
   } // 合法性判断结束
   draggingId.value = null; // 清理拖拽源
   dragOverTargetId.value = null; // 清理目标高亮
+  dragOverPosition.value = null; // 清理落点方向
 } // 拖拽释放结束
+
+/**
+ * 在指定节点的 before/inside/after 落点释放拖拽中的节点（M06 同级手动排序与跨目录插入）
+ */
+function handleDropOnNode(payload: { node: DocItem; position: 'before' | 'inside' | 'after' }): void { // 定义精确落点释放函数
+  if (draggingId.value && draggingId.value !== payload.node.id) { // 防止拖到自己身上
+    if (payload.position === 'inside' && payload.node.isFolder) { // 移入文件夹内部
+      emit('reorder-node', { id: draggingId.value, targetParentId: payload.node.id, anchorId: null, position: 'inside' }); // 移入目标文件夹
+      ensureFolderExpanded(payload.node.id); // 自动展开目标文件夹
+    } else { // 插入目标节点之前或之后（继承目标节点的父目录）
+      emit('reorder-node', {
+        id: draggingId.value, // 拖拽源 ID
+        targetParentId: payload.node.parentId, // 同级父目录
+        anchorId: payload.node.id, // 参考锚点 ID
+        position: payload.position, // 前插或后插
+      }); // 派发重排事件
+    } // 落点分支结束
+  } // 合法性判断结束
+  draggingId.value = null; // 清理拖拽源
+  dragOverTargetId.value = null; // 清理目标高亮
+  dragOverPosition.value = null; // 清理落点方向
+} // 精确落点释放结束
 
 /**
  * 在文件夹内快捷新建子文档（同时自动展开文件夹）
@@ -338,6 +364,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
           :collapsed-ids="collapsedIds"
           :dragging-id="draggingId"
           :drag-over-target-id="dragOverTargetId"
+          :drag-over-position="dragOverPosition"
           :editing-id="editingId"
           :editing-title="editingTitle"
           @select-doc="emit('select-doc', $event)"
@@ -351,9 +378,9 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
           @toggle-pin="emit('toggle-pin', $event)"
           @delete-node="emit('delete-doc', $event)"
           @drag-start="draggingId = $event"
-          @drag-end="draggingId = null; dragOverTargetId = null"
-          @drag-over-folder="dragOverTargetId = $event"
-          @drop-into-folder="handleDropIntoTarget"
+          @drag-end="draggingId = null; dragOverTargetId = null; dragOverPosition = null"
+          @drag-over-node="dragOverTargetId = $event.id; dragOverPosition = $event.position"
+          @drop-on-node="handleDropOnNode"
         @node-contextmenu="handleNodeContextMenu"
       />
     </div>

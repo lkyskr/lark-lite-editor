@@ -11,6 +11,7 @@ export interface DocItem { // 导出文档/文件夹节点接口
   pinned: boolean; // 是否置顶收藏在同级顶部
   isFolder: boolean; // 是否为目录文件夹（true 表示文件夹，false 表示文档）
   parentId: string | null; // 所属父文件夹 ID（null 表示根目录）
+  sortOrder?: number | null; // 同级手动排序权重（M06，null/undefined 表示沿用默认排序）
   createdAt: number; // 节点创建时间戳（毫秒）
   updatedAt: number; // 节点最后更新时间戳（毫秒）
   deletedAt?: number | null; // 移入回收站的时间戳（null/undefined 表示正常文档，M01）

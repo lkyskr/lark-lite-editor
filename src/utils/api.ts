@@ -81,6 +81,32 @@ export async function updateDocumentApi(
 } // 更新接口结束
 
 /**
+ * 同级手动排序或跨目录精确插入节点（M06）
+ */
+export async function reorderDocumentApi(params: {
+  id: string; // 被移动节点 ID
+  targetParentId: string | null; // 目标父目录 ID
+  anchorId?: string | null; // 参考锚点节点 ID
+  position?: 'before' | 'after' | 'inside'; // 落点位置
+}): Promise<DocItem[]> { // 导出目录重排客户端接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(params.id)}/reorder`, { // 发起 POST 请求
+    method: 'POST', // 请求方法
+    headers: { 'Content-Type': 'application/json' }, // JSON 请求头
+    body: JSON.stringify({
+      targetParentId: params.targetParentId, // 目标父目录
+      anchorId: params.anchorId ?? null, // 锚点 ID
+      position: params.position ?? 'inside', // 落点方向
+    }), // 序列化参数
+  }); // 请求结束
+  if (!res.ok) { // 错误处理
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string }; // 读取错误消息
+    throw new Error(errBody.error || '排序失败'); // 抛出异常
+  } // 判断结束
+  const data = (await res.json()) as { docs: DocItem[] }; // 解析最新目录元数据
+  return data.docs; // 返回列表
+} // 目录重排接口结束
+
+/**
  * 从 SQLite 中删除指定文档或文件夹（文件夹会级联删除所有后代并返回被删 ID 列表）
  */
 export async function deleteDocumentApi(id: string): Promise<string[]> { // 导出删除节点接口

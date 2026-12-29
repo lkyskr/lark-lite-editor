@@ -115,6 +115,9 @@
   --brand-hover: #245bdb; /* 品牌蓝悬停加深色 */
   --danger-color: #f54a45; /* 删除等危险操作红色 */
   --shadow-popup: 0 8px 24px rgba(31, 35, 41, 0.12), 0 1px 4px rgba(31, 35, 41, 0.06); /* 浮层菜单柔和阴影 */
+  --scrollbar-thumb: rgba(31, 35, 41, 0.16); /* 浅色模式细滚动条滑块默认色 */
+  --scrollbar-thumb-hover: rgba(31, 35, 41, 0.34); /* 浅色模式细滚动条滑块悬停色 */
+  --scrollbar-thumb-active: rgba(31, 35, 41, 0.48); /* 浅色模式细滚动条滑块拖动色 */
 } /* 浅色变量结束 */
 
 /* 暗黑模式 CSS 变量覆盖 */
@@ -130,7 +133,43 @@
   --text-muted: #6c727f; /* 暗黑弱化文字色 */
   --border-color: #2e323a; /* 暗黑细边框色 */
   --shadow-popup: 0 10px 28px rgba(0, 0, 0, 0.45); /* 暗黑浮层阴影 */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16); /* 暗黑模式细滚动条滑块默认色 */
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32); /* 暗黑模式细滚动条滑块悬停色 */
+  --scrollbar-thumb-active: rgba(255, 255, 255, 0.46); /* 暗黑模式细滚动条滑块拖动色 */
 } /* 暗黑变量结束 */
+
+/* 全局飞书/macOS 风格细圆角无箭头滚动条 */
+*::-webkit-scrollbar { /* 统一滚动条槽宽与高 */
+  width: 6px; /* 纵向细滚动条 */
+  height: 6px; /* 横向细滚动条 */
+}
+*::-webkit-scrollbar-button { /* 彻底隐藏 Windows 原生上下左右箭头按钮 */
+  display: none; /* 隐藏箭头 */
+  width: 0; /* 占宽归零 */
+  height: 0; /* 占高归零 */
+}
+*::-webkit-scrollbar-track { /* 轨道完全透明，融入容器底色 */
+  background: transparent; /* 透明轨道 */
+}
+*::-webkit-scrollbar-corner { /* 纵横滚动条交汇角透明 */
+  background: transparent; /* 透明交角 */
+}
+*::-webkit-scrollbar-thumb { /* 圆角半透明胶囊滑块 */
+  background-color: var(--scrollbar-thumb); /* 跟随明暗主题 */
+  border-radius: 999px; /* 全圆角胶囊 */
+}
+*::-webkit-scrollbar-thumb:hover { /* 鼠标悬停时适度加深便于抓取 */
+  background-color: var(--scrollbar-thumb-hover); /* 悬停加深 */
+}
+*::-webkit-scrollbar-thumb:active { /* 拖动时清晰高亮 */
+  background-color: var(--scrollbar-thumb-active); /* 拖动加深 */
+}
+@supports not selector(::-webkit-scrollbar) { /* Firefox 等非 WebKit 引擎降级为细滚动条 */
+  * {
+    scrollbar-width: thin; /* 细滚动条 */
+    scrollbar-color: var(--scrollbar-thumb) transparent; /* 滑块色与透明轨道 */
+  }
+}
 
 * { /* 全局盒模型重置 */
   box-sizing: border-box; /* 统一采用边框盒模型计算宽高 */
@@ -4920,4 +4959,13 @@ html, body, #root { /* 根容器满屏铺开 */
   .tasks-panel {
     padding-inline: 16px; /* 收紧横向留白 */
   }
+}
+
+
+/* ==================== M06 目录树同级拖拽前插/后插蓝色指示线 ==================== */
+.sidebar-tree-row.is-drop-before { /* 拖拽到节点上方前插蓝色指示线 */
+  box-shadow: inset 0 2px 0 0 var(--brand-primary); /* 顶部 2px 品牌蓝线 */
+}
+.sidebar-tree-row.is-drop-after { /* 拖拽到节点下方后插蓝色指示线 */
+  box-shadow: inset 0 -2px 0 0 var(--brand-primary); /* 底部 2px 品牌蓝线 */
 }

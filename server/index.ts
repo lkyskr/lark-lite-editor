@@ -19,6 +19,7 @@ import {
   listDocumentVersions, // 查询文档历史版本列表（M03）
   listTrashDocuments, // 查询回收站列表（M01）
   purgeFromTrash, // 彻底永久删除（M02）
+  reorderDocument, // 同级手动排序与跨目录精确插入（M06）
   restoreDocumentVersion, // 还原历史版本（M03）
   restoreFromTrash, // 从回收站恢复（M01）
   searchDocuments, // 标题与正文全文检索（M04）
@@ -213,6 +214,30 @@ app.put('/api/docs/:id', (req: Request, res: Response) => { // 注册更新文�
     res.status(400).json({ error: message }); // 返回错误状态与原因
   } // 异常捕获结束
 }); // 更新路由结束
+
+/**
+ * 同级手动排序或跨目录精确落点移动接口（M06）
+ */
+app.post('/api/docs/:id/reorder', (req: Request, res: Response) => { // 注册目录重排路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 被移动节点 ID
+    const body = (req.body ?? {}) as {
+      targetParentId?: string | null; // 目标父目录 ID
+      anchorId?: string | null; // 锚点节点 ID
+      position?: 'before' | 'after' | 'inside'; // 插入落点
+    }; // 解析请求体
+    const docs = reorderDocument({ // 执行原子重排
+      id, // 节点 ID
+      targetParentId: body.targetParentId ?? null, // 目标父目录
+      anchorId: body.anchorId ?? null, // 锚点 ID
+      position: body.position ?? 'inside', // 落点方向
+    }); // 重排结束
+    res.json({ ok: true, docs }); // 返回最新目录元数据
+  } catch (err) { // 异常处理
+    console.error('重排目录节点失败:', err); // 打印日志
+    res.status(400).json({ error: err instanceof Error ? err.message : '重排失败' }); // 返回 400
+  } // 捕获结束
+}); // 目录重排路由结束
 
 /**
  * 移入回收站接口：软删除指定文档或文件夹（文件夹级联软删除整棵子树 M01）
