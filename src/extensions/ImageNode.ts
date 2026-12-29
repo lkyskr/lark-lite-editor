@@ -1,4 +1,5 @@
-import { Node, mergeAttributes } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 节点基类与属性合并工具
+import { Node, mergeAttributes, VueNodeViewRenderer } from '@tiptap/vue-3'; // 使用 Vue 节点视图编辑图片，存储仍采用 img。
+import ImageNodeView from './ImageNodeView.vue'; // 图片排版控件仅在编辑器中渲染。
 
 declare module '@tiptap/core' { // 扩展 TipTap 命令类型声明
   interface Commands<ReturnType> { // 注入图片插入命令接口
@@ -20,8 +21,16 @@ export const ImageNodeExtension = Node.create({ // 创建并导出图片节点�
     return { // 返回属性配置
       src: { default: null }, // 图片地址或本地路径
       alt: { default: '文档图片' }, // 图片替代文本
+      'data-scale': { default: null }, // 图片宽度占正文的百分比，旧图缺省时沿用自然宽度。
+      'data-align': { default: null }, // 水平对齐方式，缺省靠左。
+      'data-caption': { default: null }, // 独立于替代文本的可见说明。
     }; // 属性配置结束
   }, // addAttributes 结束
+
+  /** 无参返回图片编辑视图的渲染器，不改变持久化 HTML 结构。 */
+  addNodeView() { // 使用当前节点的属性更新接口。
+    return VueNodeViewRenderer(ImageNodeView); // 复用 TipTap 提供的选中、拖动和销毁机制。
+  },
 
   parseHTML() { // 定义从 HTML 解析图片的规则
     return [{ tag: 'img[src]' }]; // 匹配带有 src 的 img 标签
