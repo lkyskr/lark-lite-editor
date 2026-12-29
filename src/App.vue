@@ -175,7 +175,7 @@ const railOpenedDocs = computed<Array<{ id: string; title: string }>>(() => { //
 }); // railOpenedDocs 结束
 
 const { tasks, taskLists, taskScope, taskSubTab, taskStatusFilter, taskGroupMode, taskSearchQuery, taskNowMs, tasksWorkspaceRef, reminderCenterOpen, reminderInbox, desktopNotifPermission, activeToast, unreadReminderCount, refreshTasksData, handleSelectTaskScope, handleCreateTaskList, handleRenameTaskList, handleArchiveTaskList, handleDeleteTaskList, handleQuickCreateTask, handleInlineUpdateTask, handleCreateAndAssignList, handleDeleteTask, handleToggleTaskComplete, handleClaimedReminders, markReminderReadLocal, handleOpenReminderTask, handleCompleteTaskFromReminder, handleSnoozeTaskFromReminder, handleEnableDesktopNotification, handlePreviewReminderToast } = useTasks(activeView, handleSwitchAppModule); // 任务列表与提醒交互。
-const { historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion } = useHistory(workspace, activeDoc, moreMenuOpen); // 版本列表与还原。
+const { hasOlder, loadOlder, historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion } = useHistory(workspace, activeDoc, moreMenuOpen); // 版本列表与还原。
 const { trashItems, trashBusy, trashTopEntries, handleOpenTrashPage, handleRestoreTrashItems, handlePurgeTrashItems } = useTrash(workspace, activeView, activeDoc, findBarOpen, failedPopoverOpen); // 回收站子树操作。
 const { backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup } = useBackup(workspace, isLoading, refreshTasksData, () => { activeContentLoadSeq += 1; }); // 备份创建与整库恢复。
 
@@ -1404,6 +1404,8 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
     <HistoryViewer
       v-if="historyOpen"
       :versions="historyVersions"
+      :has-older="hasOlder"
+      @older="loadOlder"
       :is-loading="historyLoading"
       :is-restoring="historyRestoring"
       @close="historyOpen = false"

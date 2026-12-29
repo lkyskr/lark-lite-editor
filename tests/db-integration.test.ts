@@ -1,3 +1,4 @@
+import { historyDetail, historyPage } from '../server/repositories/history'; // 校验分页面与按需正文。
 import assert from 'node:assert/strict'; // 引入严格断言模块
 import fs from 'node:fs'; // 引入文件系统模块
 import os from 'node:os'; // 引入系统临时目录模块
@@ -571,5 +572,34 @@ test('F01: 软删除保留历史，永久删除与快照清理原子提交', asy
     assert.equal(versions.get(doc.id), undefined); // 历史不再残留。
   } finally {
     temporary.cleanup(); // 释放隔离库。
+  }
+});
+
+/** 在隔离库跨页比较，再启用保留策略，返回核对全部保护版本的异步任务。 */
+test('F02: 摘要翻页无正文，跨页对比且只裁剪自动版本', async () => {
+  const temporary = createTempDbPath('lark-history-'); // 仅修改隔离库。
+  const previous = process.env.LARK_AUTO_VERSION_KEEP; // 保存原保留配置。
+  try {
+    process.env.LARK_AUTO_VERSION_KEEP = '0'; // 先关闭清理以构造两页。
+    await initDatabase(temporary.dbPath);
+    const doc = createDocument(); // 创建基线。
+    const manual = createManualVersion(doc.id, '保留'); // 手动版本必须保留。
+    for (let index = 0; index < 31; index += 1) {
+      updateDocument(doc.id, { title: String(index) }); // 每次重命名生成独立版本。
+    }
+    const first = historyPage(doc.id); // 首屏最多 30 条。
+    assert.equal(first.hasMore, true);
+    assert.ok(!('content' in first.versions[0])); // 摘要不传正文。
+    const last = first.versions[29]; // 首屏边界。
+    const second = historyPage(doc.id, last.createdAt);
+    assert.equal(historyDetail(doc.id, last.id, true)?.previous?.id, second.versions[0].id); // 跨页对比连续。
+    process.env.LARK_AUTO_VERSION_KEEP = '2'; // 仅保留最近两条自动版本。
+    updateDocument(doc.id, { title: '触发清理' }); // 新增时执行。
+    assert.equal(listDocumentVersions(doc.id).length, 4); // 两条自动、创建及手动各一条。
+    assert.ok(historyDetail(doc.id, manual.id, false)); // 手动版本仍可查看。
+  } finally {
+    if (previous === undefined) delete process.env.LARK_AUTO_VERSION_KEEP; // 恢复测试环境。
+    else process.env.LARK_AUTO_VERSION_KEEP = previous;
+    temporary.cleanup(); // 释放临时库。
   }
 });

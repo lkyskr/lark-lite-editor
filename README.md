@@ -32,6 +32,7 @@ npm run dev
 | `LARK_DATA_DIR` | `./data` | 本地数据库与图片存储根目录（测试或自定义存储路径时可覆盖） |
 | `LARK_BACKUP_DIR` | `./backups` | 定时、手动、恢复前和迁移前备份共用的根目录 |
 | `LARK_BACKUP_MINUTES` | `0` | 0 关闭定时备份，启用时填写 1–35791 的整数分钟数 |
+| `LARK_AUTO_VERSION_KEEP` | `0` | 每篇保留的自动版本数量。正整数在下次新增自动版本时清理旧自动版本，默认关闭，手动、创建与还原前版本保留 |
 | `LARK_BACKUP_KEEP` | `7` | 每个资料库保留的有效定时副本数，至少 1 份 |
 
 更换后端端口时，在后端终端设置 `API_PORT`，并将 `vite.config.ts` 的 `/api` 和 `/uploads` 两处 target 端口同步改为相同值。重启两个服务后检查文档和图片。

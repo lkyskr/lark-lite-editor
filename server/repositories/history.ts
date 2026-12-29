@@ -78,6 +78,11 @@ export function insertVersionRecord(
     version.kind, // 类型
     version.createdAt, // 创建时间
   ); // 插入结束
+  const keep = Number(process.env.LARK_AUTO_VERSION_KEEP ?? 0); // 每篇保留的自动快照数，零或无效值默认不清理。
+  if (version.kind === 'auto' && Number.isSafeInteger(keep) && keep > 0) {
+    // 仅在新增自动快照时按时间裁剪同篇旧自动版本，保留创建、手动与还原保护记录。
+    db.prepare("DELETE FROM document_versions WHERE id IN (SELECT id FROM document_versions WHERE doc_id = ? AND kind = 'auto' AND version_name IS NULL ORDER BY created_at DESC LIMIT -1 OFFSET ?)").run(version.docId, keep);
+  }
   return version; // 返回新建快照
 } // 内部插入快照结束
 
@@ -263,3 +268,38 @@ export function restoreDocumentVersion(
     return { doc: updatedDoc, preRestoreVersion, versions: listDocumentVersions(docId) }; // 返回还原结果与最新时间轴
   }); // 事务结束
 } // 版本还原函数结束
+
+/** 读取 docId 在 before 毫秒之前的版本摘要。每页 30 条，多取一条判断后续页。 */
+export function historyPage(docId: string, before = Number.MAX_SAFE_INTEGER) {
+  const db = getDb(); // 与写入共用同一库。
+  const rows = db.prepare(`
+    SELECT id, doc_id, title, icon, version_name, summary, kind, created_at
+    FROM document_versions WHERE doc_id = ? AND created_at < ?
+    AND EXISTS (SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NULL AND is_folder = 0)
+    ORDER BY created_at DESC LIMIT 31
+  `).all(docId, before, docId); // 使用单篇严格递增的版本时间戳作为游标。
+  if (!rows.length && before === Number.MAX_SAFE_INTEGER) {
+    return readSeed(docId); // 空库补建基线，已删除文档返回空列表。
+  }
+  const versions = rows.slice(0, 30).map((row) => {
+    const { content: _content, ...summary } = mapVersionRow(row); // 避免把占位正文当成真实内容。
+    return summary;
+  });
+  return { versions, hasMore: rows.length > 30 }; // 告知界面是否继续翻页。
+}
+
+/** 读取 docId 的首次基线摘要，返回无后续页的列表。 */
+function readSeed(docId: string) {
+  const versions = listDocumentVersions(docId).map(({ content: _content, ...metadata }) => metadata); // 此分支只有初始记录。
+  return { versions, hasMore: false };
+}
+
+/** 按文档和版本双重定位，compare 为真时附上紧邻旧版供跨页比较。未找到时返回 null。 */
+export function historyDetail(docId: string, versionId: string, compare: boolean) {
+  const db = getDb(); // 排除已删除文档，避免跨文档访问。
+  const row = db.prepare('SELECT * FROM document_versions WHERE doc_id=? AND id=? AND EXISTS (SELECT 1 FROM documents WHERE id=? AND deleted_at IS NULL)').get(docId, versionId, docId);
+  if (!row) return null; // 版本可能已经被保留策略清理。
+  const version = mapVersionRow(row); // 当前选中版本的完整内容。
+  const previous = compare ? db.prepare('SELECT * FROM document_versions WHERE doc_id=? AND created_at<? ORDER BY created_at DESC LIMIT 1').get(docId, version.createdAt) : null; // 关闭对比时省略第二篇正文。
+  return { version, previous: previous ? mapVersionRow(previous) : null };
+}

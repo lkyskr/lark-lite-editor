@@ -281,10 +281,18 @@ export async function searchDocumentsApi(query: string): Promise<SearchHitItem[]
 /**
  * 获取指定文档的历史记录与手动命名版本列表（M03）
  */
-export async function fetchDocVersionsApi(docId: string): Promise<DocVersionItem[]> { // 导出历史记录列表接口
-  const res = await request(`/api/docs/${encodeURIComponent(docId)}/versions`); // 发起 GET 请求
-  const data = (await readJson(res, '读取历史记录失败')) as { versions: DocVersionItem[] }; // 解析列表
-  return data.versions; // 返回版本数组
+export type VersionSummary = Omit<DocVersionItem, 'content'>; // 列表不含正文，禁止直接预览。
+
+/** 查询 docId 的摘要，before 为上一页末条时间戳（毫秒），首次省略。 */
+export async function fetchDocVersionsApi(docId: string, before?: number): Promise<{ versions: VersionSummary[]; hasMore: boolean }> {
+  const suffix = before ? '?before=' + before : ''; // 沿时间游标向旧记录翻页。
+  return readJson(await request('/api/docs/' + encodeURIComponent(docId) + '/versions' + suffix), '读取历史记录失败');
+}
+
+/** 按摘要 item 获取详情，compare 控制是否附上对比基线，signal 用于切换时取消请求。 */
+export async function fetchVersionDetailApi(item: VersionSummary, compare: boolean, signal: AbortSignal): Promise<{ version: DocVersionItem; previous: DocVersionItem | null }> {
+  const url = '/api/docs/' + encodeURIComponent(item.docId) + '/versions/' + encodeURIComponent(item.id); // 双重定位。
+  return readJson(await request(url + (compare ? '?compare=1' : ''), { signal }), '读取版本正文失败');
 } // 历史列表接口结束
 
 /**
@@ -293,12 +301,12 @@ export async function fetchDocVersionsApi(docId: string): Promise<DocVersionItem
 export async function createManualVersionApi(
   docId: string, // 文档 ID
   versionName: string, // 版本名称
-): Promise<{ version: DocVersionItem; versions: DocVersionItem[] }> { // 导出另存为版本接口
+): Promise<{ version: DocVersionItem; versions: VersionSummary[]; hasMore: boolean }> { // 导出另存为版本接口
   const res = await request(`/api/docs/${encodeURIComponent(docId)}/versions`, { // 发起 POST 请求
     method: 'POST', // POST
     body: JSON.stringify({ versionName }), // 传入版本名
   }); // 请求结束
-  return (await readJson(res, '另存为版本失败')) as { version: DocVersionItem; versions: DocVersionItem[] }; // 返回结果
+  return (await readJson(res, '另存为版本失败')) as { version: DocVersionItem; versions: VersionSummary[]; hasMore: boolean }; // 返回结果
 } // 另存为版本接口结束
 
 /**
@@ -307,9 +315,9 @@ export async function createManualVersionApi(
 export async function restoreDocVersionApi(
   docId: string, // 文档 ID
   versionId: string, // 目标版本 ID
-): Promise<{ doc: DocItem; preRestoreVersion: DocVersionItem; versions: DocVersionItem[] }> { // 导出版本还原接口
+): Promise<{ doc: DocItem; preRestoreVersion: DocVersionItem; versions: VersionSummary[]; hasMore: boolean }> { // 导出版本还原接口
   const res = await request(`/api/docs/${encodeURIComponent(docId)}/versions/${encodeURIComponent(versionId)}/restore`, {
     method: 'POST', // POST 请求
   }); // 请求结束
-  return (await readJson(res, '还原历史记录失败')) as { doc: DocItem; preRestoreVersion: DocVersionItem; versions: DocVersionItem[] }; // 返回最新数据
+  return (await readJson(res, '还原历史记录失败')) as { doc: DocItem; preRestoreVersion: DocVersionItem; versions: VersionSummary[]; hasMore: boolean }; // 返回最新数据
 } // 版本还原接口结束

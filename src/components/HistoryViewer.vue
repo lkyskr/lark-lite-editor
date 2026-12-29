@@ -2,15 +2,18 @@
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { ArrowLeft, BookmarkPlus, HelpCircle } from 'lucide-vue-next'; // 引入 Lucide 图标
 import type { DocVersionItem } from '../types/document'; // 引入历史版本类型
+import { fetchVersionDetailApi, type VersionSummary } from '../utils/api'; // 仅为选中条目获取正文。
 import { buildVersionDiff, type VersionDiffResult } from '../utils/versionDiff'; // 引入版本差异对比算法（M03）
 
 const props = defineProps<{ // 声明全屏历史记录视图属性
-  versions: DocVersionItem[]; // 按时间倒序排列的历史版本列表（第 0 项为当前最新版本）
+  hasOlder: boolean; // 是否提供翻页入口。
+  versions: VersionSummary[]; // 按时间倒序排列的历史版本列表（第 0 项为当前最新版本）
   isLoading: boolean; // 列表加载态
   isRestoring: boolean; // 还原操作执行中状态
 }>(); // Props 结束
 
 const emit = defineEmits<{ // 声明向 App 派发的事件
+  (e: 'older'): void; // 请求追加旧页。
   (e: 'close'): void; // 点击左上角返回文档
   (e: 'restore', version: DocVersionItem): void; // 点击还原此历史记录
   (e: 'save-manual-version'): void; // 点击另存为命名版本
@@ -39,15 +42,27 @@ const selectedIndex = computed<number>(() => { // 计算当前选中版本在倒
   return props.versions.findIndex((v) => v.id === selectedVersionId.value); // 查找下标
 }); // selectedIndex 结束
 
-const selectedVersion = computed<DocVersionItem | null>(() => { // 当前选中的版本对象
-  return selectedIndex.value >= 0 ? props.versions[selectedIndex.value] : (props.versions[0] ?? null); // 兜底首条
-}); // selectedVersion 结束
+const selectedVersion = ref<DocVersionItem | null>(null); // 当前预览的完整记录。
+const previousVersion = ref<DocVersionItem | null>(null); // 仅对比时加载更早的记录。
+const detailStatus = ref(''); // 加载或失败提示。
+watch([() => props.versions[selectedIndex.value], showChanges], async ([item, compare], _old, cleanup) => {
+  selectedVersion.value = null; // 切换时不允许误还原上次选中的版本。
+  previousVersion.value = null;
+  if (!item) return; // 还没有摘要。
+  const controller = new AbortController(); // 快速选择或卸载时终止旧请求。
+  cleanup(() => controller.abort());
+  detailStatus.value = '加载版本正文中…';
+  try {
+    const result = await fetchVersionDetailApi(item, compare, controller.signal);
+    if (controller.signal.aborted) return; // 只接受当前选择的响应。
+    selectedVersion.value = result.version;
+    previousVersion.value = result.previous;
+    detailStatus.value = ''; // 显示完成的预览。
+  } catch {
+    if (!controller.signal.aborted) detailStatus.value = '读取失败，请重新选择版本'; // 取消时保持静默。
+  }
+}, { immediate: true }); // 打开即读取首条。
 
-const previousVersion = computed<DocVersionItem | null>(() => { // 当前选中版本的紧邻上一更早版本（用于差异对比）
-  const idx = selectedIndex.value; // 当前下标
-  if (idx < 0 || idx + 1 >= props.versions.length) return null; // 最早一条无更早基线
-  return props.versions[idx + 1]; // 返回更早基线版本
-}); // previousVersion 结束
 
 const isLatestSelected = computed<boolean>(() => selectedIndex.value === 0); // 判断是否选中了最新版本（下标 0）
 
@@ -115,9 +130,9 @@ function getMonthGroupLabel(ts: number): string { // 定义月份分组标签函
 /**
  * 按月份分组组装右侧历史记录时间轴
  */
-const groupedVersions = computed<Array<{ label: string; items: Array<{ version: DocVersionItem; isLatest: boolean }> }>>(() => { // 定义按月分组计算属性
-  const groups: Array<{ label: string; items: Array<{ version: DocVersionItem; isLatest: boolean }> }> = []; // 分组数组
-  const map = new Map<string, { label: string; items: Array<{ version: DocVersionItem; isLatest: boolean }> }>(); // 快速查找表
+const groupedVersions = computed<Array<{ label: string; items: Array<{ version: VersionSummary; isLatest: boolean }> }>>(() => { // 定义按月分组计算属性
+  const groups: Array<{ label: string; items: Array<{ version: VersionSummary; isLatest: boolean }> }> = []; // 分组数组
+  const map = new Map<string, { label: string; items: Array<{ version: VersionSummary; isLatest: boolean }> }>(); // 快速查找表
 
   props.versions.forEach((version, index) => { // 遍历全部倒序版本
     const label = getMonthGroupLabel(version.createdAt); // 计算所属月份组
@@ -194,7 +209,7 @@ function handleRestoreClick(): void { // 定义还原按钮点击函数
     <div class="history-main-body">
       <main ref="previewScrollRef" class="history-preview-stage">
         <div v-if="isLoading" class="history-empty-state">正在加载历史记录...</div>
-        <div v-else-if="!selectedVersion" class="history-empty-state">暂无历史记录</div>
+        <div v-else-if="!selectedVersion" class="history-empty-state">{{ detailStatus || '暂无历史记录' }}</div>
         <article v-else class="history-doc-paper">
           <template v-if="shouldRenderDiff && diffResult">
             <h1 class="history-doc-title">
@@ -291,6 +306,7 @@ function handleRestoreClick(): void { // 定义还原按钮点击函数
           </div>
         </div>
 
+        <button v-if="hasOlder" type="button" class="topbar-action-btn" :disabled="isLoading" @click="emit('older')">加载更早版本</button>
         <div class="history-timeline-footer">
           <span>显示更改</span>
           <button

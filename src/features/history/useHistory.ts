@@ -2,7 +2,7 @@ import { showPrompt, showConfirm, showAlert } from '../../utils/dialog'; // 引�
 import { ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
 
 import type { DocItem, DocVersionItem } from '../../types/document'; // 引入类型定义
-import { createManualVersionApi, fetchDocVersionsApi, restoreDocVersionApi } from '../../utils/api'; // 引入 SQLite API 客户端
+import { type VersionSummary, createManualVersionApi, fetchDocVersionsApi, restoreDocVersionApi } from '../../utils/api'; // 引入 SQLite API 客户端
 
 import { useDocuments } from '../../features/documents/useDocuments'; // 组合文档与保存状态。
 
@@ -10,8 +10,26 @@ import { useDocuments } from '../../features/documents/useDocuments'; // 组合�
 export function useHistory(workspace: ReturnType<typeof useDocuments>, activeDoc: Readonly<Ref<DocItem | undefined>>, moreMenuOpen: Ref<boolean>) {
   const { documents, saveManager, serverUpdatedAtMap, loadedContentIds } = workspace; // 复用当前工作区文档与队列。
   const historyOpen = ref(false); // 控制全屏历史记录视图开关（M03）
-  const historyVersions = ref<DocVersionItem[]>([]); // 当前文档的历史版本列表（M03）
+  const historyVersions = ref<VersionSummary[]>([]); // 当前文档的历史版本列表（M03）
   const historyLoading = ref(false); // 历史记录加载态
+  const hasOlder = ref(false); // 服务端是否还有更早记录。
+  /** 从末条时间向前加载摘要，重复请求或切换文档后不追加。 */
+  async function loadOlder(): Promise<void> {
+    const current = historyVersions.value; // 保存原数组以识别刷新。
+    const last = current[current.length - 1]; // 末条记录为分页游标。
+    if (!last || historyLoading.value || !hasOlder.value) return;
+    historyLoading.value = true; // 禁止并发翻页。
+    try {
+      const page = await fetchDocVersionsApi(last.docId, last.createdAt);
+      if (current !== historyVersions.value) return; // 已刷新时忽略旧页。
+      historyVersions.value = [...current, ...page.versions];
+      hasOlder.value = page.hasMore; // 最后一页隐藏按钮。
+    } catch {
+      await showAlert('历史记录加载失败，请重试'); // 保留当前列表。
+    } finally {
+      historyLoading.value = false; // 解除翻页锁。
+    }
+  }
   const historyRestoring = ref(false); // 历史版本还原执行态
   /**
    * 打开当前文档的全屏历史记录视图（先冲刷未落盘修改再拉取最新时间轴 M03）
@@ -23,8 +41,12 @@ export function useHistory(workspace: ReturnType<typeof useDocuments>, activeDoc
     historyOpen.value = true; // 打开全屏历史记录视图
     historyLoading.value = true; // 开启加载态
     try { // 先冲刷当前未保存修改，保证历史记录包含最新内容
-      await saveManager.flush(doc.id); // 冲刷待保存修改
-      historyVersions.value = await fetchDocVersionsApi(doc.id); // 拉取完整历史记录时间轴
+      await saveManager.flush(doc.id);
+      if (saveManager.getSnapshot(doc.id).hasPendingChanges) throw new Error('请先处理未保存的修改'); // 冲刷待保存修改
+      const page = await fetchDocVersionsApi(doc.id); // 首次只读取摘要。
+      if (activeDoc.value?.id !== doc.id) return; // 防止旧文档覆盖当前时间轴。
+      historyVersions.value = page.versions;
+      hasOlder.value = page.hasMore;
     } catch (err) { // 异常处理
       console.error('加载历史记录失败:', err); // 打印日志
       historyVersions.value = []; // 兜底空数组
@@ -44,8 +66,10 @@ export function useHistory(workspace: ReturnType<typeof useDocuments>, activeDoc
     const name = await showPrompt('请输入版本名称（例如：初稿定稿、评审前备份）：', defaultName); // 弹出命名输入框
     if (name === null) return; // 取消退出
     try { // 先冲刷当前修改再打命名版本标签
-      await saveManager.flush(doc.id); // 冲刷待保存修改
+      await saveManager.flush(doc.id);
+      if (saveManager.getSnapshot(doc.id).hasPendingChanges) throw new Error('请先处理未保存的修改'); // 冲刷待保存修改
       const res = await createManualVersionApi(doc.id, name.trim() || defaultName); // 创建手动命名版本
+      hasOlder.value = res.hasMore; // 同步首屏分页状态。
       historyVersions.value = res.versions; // 刷新历史记录时间轴
       await showAlert(`已另存为版本「${res.version.versionName}」`); // 成功提示
     } catch (err) { // 异常处理
@@ -65,11 +89,13 @@ export function useHistory(workspace: ReturnType<typeof useDocuments>, activeDoc
 
     historyRestoring.value = true; // 开启还原态
     try { // 调用后端原子还原接口
-      await saveManager.flush(doc.id); // 先确保当前最新状态落盘
+      await saveManager.flush(doc.id);
+      if (saveManager.getSnapshot(doc.id).hasPendingChanges) throw new Error('请先处理未保存的修改'); // 先确保当前最新状态落盘
       const res = await restoreDocVersionApi(doc.id, version.id); // 执行原子还原
       serverUpdatedAtMap.set(res.doc.id, res.doc.updatedAt); // 同步最新服务端版本号
       loadedContentIds.add(res.doc.id); // 标记正文已加载
       documents.value = documents.value.map((item) => (item.id === res.doc.id ? res.doc : item)); // 更新内存文档触发编辑器刷新
+      hasOlder.value = res.hasMore; // 同步首屏分页状态。
       historyVersions.value = res.versions; // 刷新时间轴（含刚自动保存的恢复前快照）
       historyOpen.value = false; // 返回文档编辑界面查看还原结果
     } catch (err) { // 异常处理
@@ -79,5 +105,5 @@ export function useHistory(workspace: ReturnType<typeof useDocuments>, activeDoc
     } // finally 结束
   } // 版本还原函数结束
 
-  return { historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion }; // 仅暴露装配和模板所需接口。
+  return { hasOlder, loadOlder, historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion }; // 仅暴露装配和模板所需接口。
 }
