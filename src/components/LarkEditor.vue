@@ -212,6 +212,42 @@ function handleTitleEnter(event: KeyboardEvent): void { // 接收原始键盘事
 } // 函数结束
 
 /**
+ * 点击文档末尾下方空白区域时聚焦末尾空行；若最后一块不是空段落则在末尾新增一行并聚焦。
+ */
+function focusOrAppendTrailingParagraph(): void { // 定义末尾空白点击续写处理函数
+  const instance = editor.value; // 获取当前 TipTap 编辑器实例
+  if (!instance) return; // 实例未就绪时直接返回
+  const { doc } = instance.state; // 读取当前文档节点树
+  const lastChild = doc.lastChild; // 获取文档最后一个顶层块节点
+  if (lastChild && lastChild.type.name === 'paragraph' && lastChild.content.size === 0) { // 若最后一块已是空段落则直接聚焦避免重复空行
+    instance.chain().focus('end').run(); // 将光标聚焦至末尾空段落
+    return; // 处理完毕退出
+  } // 空段落判断结束
+  const endPos = doc.content.size; // 读取文档末尾插入位置
+  instance.chain().insertContentAt(endPos, { type: 'paragraph' }).focus(endPos + 1).run(); // 在文档末尾新增空段落并将光标定位到新行内
+} // 末尾续写函数结束
+
+/**
+ * 处理画布外层空白区点击，仅当点击位于正文底部以下时触发末尾新增行。
+ */
+function handleCanvasBlankClick(event: MouseEvent): void { // 定义滚动画布空白区点击处理函数
+  if (event.button !== 0) return; // 仅响应鼠标左键点击
+  const target = event.target as HTMLElement | null; // 读取实际点击目标元素
+  if (!target) return; // 无目标时退出
+  const isBlankContainer = // 判断点击是否直接落在空白容器而非正文节点或控件上
+    target.classList.contains('lark-editor-scroll-area') || // 滚动区空白
+    target.classList.contains('lark-editor-paper') || // 纸张区空白
+    target.classList.contains('lark-editor-body'); // 正文外层容器空白
+  if (!isBlankContainer) return; // 非空白容器点击直接放行
+  const proseMirrorEl = editorContainerRef.value?.querySelector('.lark-prosemirror-content'); // 查询正文根元素边界
+  if (!proseMirrorEl) return; // 正文尚未挂载时退出
+  const rect = proseMirrorEl.getBoundingClientRect(); // 测量正文当前底边位置
+  if (event.clientY > rect.bottom) { // 仅当点击落在正文最后一块的下方时触发
+    focusOrAppendTrailingParagraph(); // 聚焦末尾空行或新增一行
+  } // 纵坐标判断结束
+} // 画布空白点击处理结束
+
+/**
  * 正文编辑区智能右键菜单（自动区分表格单元格内与普通正文块）
  */
 function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右键处理函数
@@ -295,7 +331,7 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
 </script>
 
 <template>
-  <main class="lark-editor-scroll-area">
+  <main class="lark-editor-scroll-area" @click="handleCanvasBlankClick">
     <!-- 任务区固定在滚动容器顶部，长文档编辑时仍可取消。 -->
     <div v-if="uploads.size" role="status" style="position: sticky; top: 0; z-index: 5; background: Canvas; color: CanvasText; text-align: center">
       <!-- task 为单张图片任务，index 用作无内部状态的展示行序号。 -->
@@ -361,6 +397,13 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
           <TableToolbar v-if="editor" :editor="editor" />
         </div>
         <EditorContent v-if="editor" :editor="editor" />
+        <!-- 文档末尾下方的空白点击热区，便于最后一块为图片/表格/代码块时点击新增一行。 -->
+        <div
+          v-if="editor"
+          class="lark-editor-trailing-space"
+          aria-hidden="true"
+          @click="focusOrAppendTrailingParagraph"
+        />
 
         <ContextMenu
           v-if="editorContextMenu"

@@ -1622,6 +1622,11 @@ html, body, #root { /* 根容器满屏铺开 */
   margin-left: -56px; /* 抵消左侧内边距，保持正文与标题精确左对齐 */
 } /* 正文容器结束 */
 
+.lark-editor-trailing-space { /* 文档末尾下方的空白点击热区，点击可聚焦或新增段落行 */
+  min-height: 160px; /* 保证长文档滚到底部时仍有充裕的可点击空白区 */
+  cursor: text; /* 提示用户点击此处即可继续输入新行 */
+} /* 末尾空白热区结束 */
+
 /* ProseMirror 核心排版样式 */
 .lark-prosemirror-content { /* 编辑器根内容区 */
   outline: none; /* 去除默认蓝框 */
