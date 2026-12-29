@@ -101,6 +101,10 @@ export async function migrateLocalDocsApi(docs: DocItem[]): Promise<DocItem[]> {
     headers: { 'Content-Type': 'application/json' }, // JSON 请求头
     body: JSON.stringify({ docs }), // 传入旧文档数组
   }); // 请求结束
+  if (res.status === 400) { // 服务端拒绝整批时沿用迁移横幅展示原因。
+    const detail = await res.json() as { error?: string }; // error 指明出错字段或目录关系。
+    throw new Error(detail.error || '旧文档数据无效'); // 由迁移流程保留原始数据并允许重试。
+  }
   if (!res.ok) throw new Error('迁移旧文档失败'); // 校验状态
   const data = (await res.json()) as { docs: DocItem[] }; // 解析迁移后完整列表
   return data.docs; // 返回最新列表

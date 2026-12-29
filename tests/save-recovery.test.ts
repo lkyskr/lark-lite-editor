@@ -549,3 +549,53 @@ test('Q02/S08: 多窗口先后修改同一文档触发 409 冲突并阻止静默
     backend.cleanup(); // 删除目录
   } // finally 结束
 }); // 用例 7 结束
+
+/** 无参回归测试，在隔离服务验证错误批次原子拒绝和合法乱序导入，返回测试 Promise，断言失败时抛错并清理目录。 */
+test('Q05: 拒绝非法导入整批且保留原文档，支持子项先于父目录', async () => { // 注册真实 API 回归用例。
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-q05-')); // 每次使用独立数据库及上传目录。
+  const backend = new TestBackendController(dataDir, await allocateFreePort()); // 使用空闲端口隔离测试服务。
+  try { // 测试失败也要停止服务并回收临时目录。
+    await backend.start(); // 等待独立服务就绪。
+    const before = await backend.requestJson('/api/docs'); // 记录原有文档与正文，检查拒绝时无修改。
+    const doc = { // 作为合法首项，检测错误批次是否只写入了前半部分。
+      id: 'q05-doc', // 测试文档固定 ID。
+      title: '迁移测试', // 文档标题。
+      icon: '📄', // 文档图标。
+      content: '<p>保留正文</p>', // 用于验证完整导入的正文。
+      pinned: false, // 不置顶。
+      isFolder: false, // 普通文档不能作为父目录。
+      parentId: null, // 默认放在根目录。
+      createdAt: 1000, // 创建时间，单位毫秒。
+      updatedAt: 2000, // 最后更新时间，单位毫秒。
+    };
+    /** 提交 docs 数组，返回状态码和解析后的导入结果，网络或 JSON 异常向测试抛出。 */
+    const submit = (docs: unknown[]) => backend.requestJson<{ importedCount: number; docs: DocItem[] }>('/api/docs/import-batch', { // 复用真实迁移路由。
+      method: 'POST', // 以批量写入方式提交。
+      body: JSON.stringify({ docs }), // docs 可包含恶意或残缺数据。
+    });
+    const folder = { ...doc, id: 'q05-folder', isFolder: true, content: '' }; // 构造独立父目录，正文为空。
+    for (const invalid of [ // invalid 逐次作为第二项触发字段或关系校验失败。
+      null, doc, // 空节点和重复主键。
+      { ...folder, content: {} }, // 正文类型错误。
+      { ...folder, pinned: 'false' }, // 非布尔置顶值。
+      { ...folder, createdAt: -1 }, // 非法时间戳。
+      { ...folder, parentId: 'missing' }, // 父目录不存在。
+      { ...folder, parentId: doc.id }, // 父项为普通文档。
+      { ...folder, parentId: folder.id }, // 自引用。
+    ]) {
+      const rejected = await submit([doc, invalid]); // 首项合法但整批必须拒绝。
+      assert.equal(rejected.status, 400); // 请求错误不能导致服务内部异常。
+    }
+    const child = { ...doc, parentId: folder.id }; // 先提交子节点，再提交其父目录。
+    const cycle = await submit([{ ...child, isFolder: true }, { ...folder, parentId: child.id }]); // 两个目录互为祖先。
+    assert.equal(cycle.status, 400); // 拒绝多级循环。
+    assert.deepEqual(await backend.requestJson('/api/docs'), before); // 全部错误请求后目录和正文保持原样。
+    const accepted = await submit([child, folder]); // 合法乱序请求应完整写入。
+    assert.equal(accepted.body.importedCount, 2); // 父子节点均已写入。
+    const repeated = await submit([child, folder]); // 重发相同批次验证幂等。
+    assert.equal(repeated.body.importedCount, 0); // 重试不会重复创建节点。
+  } finally { // 无论断言是否通过都清理隔离资源。
+    await backend.stop(); // 等待测试服务退出。
+    backend.cleanup(); // 移除本次测试的临时目录。
+  }
+});

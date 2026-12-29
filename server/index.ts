@@ -248,6 +248,50 @@ app.delete('/api/trash/:id/purge', (req: Request, res: Response) => { // 注册�
 }); // 彻底删除路由结束
 
 /**
+ * 在导入前检查 items 中的旧版节点及合并后的目录关系，返回首个错误说明或空串。
+ * 仅读取数据库，查询异常由调用路由处理。已有 ID 以数据库记录为准，与幂等插入保持一致。
+ */
+function validateImport(items: DbDocument[]): string {
+  const incoming = new Map<string, DbDocument>(); // 按 ID 索引本次节点，允许子节点排在父目录之前。
+  for (const [index, item] of items.entries()) { // index 为零基序号，item 是尚未校验的请求节点。
+    const label = `第 ${index + 1} 项`; // 使用从 1 开始的序号提示用户定位错误。
+    if (!item || typeof item.id !== 'string' || !item.id.trim() || /[\x00/\\?#]/.test(item.id) || item.id === '.' || item.id === '..') { // ID 须能作为单个 URL 路径段。
+      return label + '的文档 ID 无效'; // 禁止缺失 ID 时自动生成，避免重复迁移。
+    }
+    if (incoming.has(item.id)) return label + '的 ID 在本批次重复'; // 避免同批冲突静默丢失内容。
+    if (typeof item.title !== 'string' || typeof item.icon !== 'string' || typeof item.content !== 'string') { // 空标题和文件夹空正文仍合法。
+      return label + '的标题、图标和正文必须是字符串'; // 拒绝缺失字段及无法绑定的对象。
+    }
+    if (typeof item.pinned !== 'boolean' || typeof item.isFolder !== 'boolean') return label + '的置顶或目录标记无效'; // 不将字符串 false 转为真。
+    if (item.parentId !== null && (typeof item.parentId !== 'string' || !item.parentId.trim())) return label + '的父目录 ID 无效'; // 根目录仅接受 null。
+    if (!Number.isSafeInteger(item.createdAt) || item.createdAt <= 0 || !Number.isSafeInteger(item.updatedAt) || item.updatedAt <= 0) { // 旧库时间以正整数毫秒保存。
+      return label + '的创建或更新时间无效'; // 避免写入后因时间类型异常无法读取。
+    }
+    if (item.deletedAt != null) return label + '已标记删除，不能作为正常文档迁移'; // 旧版允许省略删除时间，禁止意外恢复回收站数据。
+    incoming.set(item.id, item); // 记录已通过字段检查的节点。
+  }
+  const nodes = new Map(incoming); // 构造实际插入后可见的目录树。
+  for (const saved of listDocumentMetas()) nodes.set(saved.id, saved); // saved 为现有节点，重复导入不会覆盖它。
+  for (const removed of listTrashDocuments()) { // removed 为已占用主键的回收站节点。
+    if (incoming.has(removed.id)) return '导入 ID 与回收站记录冲突，请先核对回收站'; // 防止导入成功但节点不可见。
+  }
+  const checked = new Set<string>(); // 缓存已到达根目录的路径，深层目录无需重复遍历。
+  for (const id of incoming.keys()) { // id 为本批次待检查的路径起点。
+    const pathIds = new Set<string>(); // 当前路径单独记录，识别自引用与多级循环。
+    let current = nodes.get(id); // 从实际生效的节点开始迭代，避免深层递归。
+    while (current && !checked.has(current.id)) { // 到达已验证的祖先即可结束。
+      if (pathIds.has(current.id)) return '导入目录存在循环引用'; // 同一路径不可重复访问节点。
+      pathIds.add(current.id); // 标记当前节点。
+      if (current.parentId === null) break; // 根节点的路径完整。
+      current = nodes.get(current.parentId); // 按父 ID 解析下一层。
+      if (!current?.isFolder) return '父目录不存在或目标不是文件夹'; // 禁止孤立节点和文档下挂子节点。
+    }
+    for (const visited of pathIds) checked.add(visited); // visited 是本轮已证实能到达根目录的节点 ID。
+  }
+  return ''; // 所有节点通过，允许进入原有事务。
+}
+
+/**
  * 批量迁移旧版 localStorage 文档接口
  */
 app.post('/api/docs/import-batch', (req: Request, res: Response) => { // 注册批量迁移路由
@@ -257,6 +301,11 @@ app.post('/api/docs/import-batch', (req: Request, res: Response) => { // 注册�
       res.status(400).json({ error: '参数 docs 必须是数组' }); // 返回参数错误
       return; // 结束处理
     } // 校验结束
+    const error = validateImport(items); // 先校验整批数据，避免错误项被跳过后误标迁移成功。
+    if (error) { // 任一项不合法即拒绝整批。
+      res.status(400).json({ error }); // error 为可展示的字段或目录异常说明。
+      return; // 保持现有资料库不变。
+    }
     const importedCount = importDocumentsBatch(items); // 事务写入 SQLite
     res.json({ importedCount, docs: listDocuments() }); // 返回新增数与最新完整列表
   } catch (err) { // 异常处理
