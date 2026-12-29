@@ -20,6 +20,7 @@ import TableHeader from '@tiptap/extension-table-header'; // 引入表头单元�
 import { CalloutExtension } from '../extensions/Callout'; // 引入飞书高亮块扩展
 import { ImageNodeExtension } from '../extensions/ImageNode'; // 引入本地图片扩展
 import { LarkCodeBlockExtension } from '../extensions/LarkCodeBlock'; // 引入多语言高亮代码块扩展
+import { HeadingFold } from '../extensions/HeadingFold'; // 仅在编辑视图提供章节折叠。
 import { SlashCommandExtension } from '../extensions/SlashCommand'; // 引入斜杠命令扩展
 import FloatingBubbleMenu from './FloatingBubbleMenu.vue'; // 引入划词悬浮格式工具栏
 import TableToolbar from './TableToolbar.vue'; // 引入表格悬浮工具栏
@@ -124,6 +125,7 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
     CalloutExtension, // 飞书五色高亮块
     ImageNodeExtension, // 本地图片节点
     LarkCodeBlockExtension, // 多语言高亮代码块
+    HeadingFold, // 依据标题级别隐藏其正文，保留导出内容。
     SlashCommandExtension, // 斜杠命令 / 菜单
   ], // 扩展数组结束
   content: props.doc.content, // 加载初始文档 HTML

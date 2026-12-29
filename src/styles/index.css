@@ -3267,3 +3267,27 @@ html, body, #root { /* 根容器满屏铺开 */
   .app-message { animation: none; /* 尊重系统减少动态效果设置。 */ }
   .app-message--loading .app-message-icon { animation: none; /* 减少动态效果时保留静态环。 */ }
 }
+
+.ProseMirror > .heading-fold-hidden { display: none !important; } /* 折叠时覆盖表格与自定义节点自身的显示方式。 */
+.heading-fold-toggle { /* 按钮嵌入标题开头，与左侧六点手柄错开。 */
+  display: inline-grid; /* 图标在固定点击区中居中。 */
+  place-items: center; /* 水平和垂直居中。 */
+  vertical-align: middle; /* 对齐不同级别的标题文字。 */
+  width: 18px; /* 保留可点击宽度。 */
+  height: 20px; /* 适配三级标题行高。 */
+  margin-right: 3px; /* 避开标题首字符。 */
+  border: 0; /* 移除原生边框。 */
+  padding: 0; /* 防止图标偏移。 */
+  background: transparent; /* 适配深浅主题。 */
+  color: inherit; /* 跟随标题颜色。 */
+  cursor: pointer; /* 提示可以折叠。 */
+}
+.heading-fold-toggle::before { /* 使用边框绘制箭头，复制标题时不引入额外文字。 */
+  content: ''; /* 创建空伪元素。 */
+  width: 6px; /* 箭头横向尺寸。 */
+  height: 6px; /* 箭头纵向尺寸。 */
+  border: solid currentColor; /* 跟随按钮前景色。 */
+  border-width: 0 2px 2px 0; /* 保留两个相邻边。 */
+  transform: rotate(45deg); /* 展开时向下。 */
+}
+.heading-fold-toggle[aria-expanded="false"]::before { transform: rotate(-45deg); } /* 折叠时向右。 */
