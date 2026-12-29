@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'; // 管理仅属于导航栏的入口显示状态，并跟随统计访问恢复历史项。
 import {
   FileText, // 云文档与已打开文档图标
   CheckSquare, // 任务模块图标
@@ -16,7 +17,7 @@ export interface RailOpenedDoc { // 导出已打开文档条目接口
   title: string; // 文档标题
 } // 接口定义结束
 
-defineProps<{ // 声明一级应用栏接收的属性
+const props = defineProps<{ // 声明一级应用栏接收的属性
   activeModule: 'docs' | 'tasks'; // 当前激活的一级模块（回收站归属云文档选中态）
   activeDocId: string; // 当前正在编辑的文档 ID（用于高亮对应历史项）
   isTaskStatsActive: boolean; // 当前是否正处于“我的任务统计”仪表盘
@@ -32,6 +33,49 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
   (e: 'close-all-docs'): void; // 点击分隔线右侧“↓关闭”清空全部已打开文档记录
   (e: 'open-task-stats'): void; // 快捷打开我的任务统计仪表盘
 }>(); // Emits 结束
+
+const TASK_STATS_HISTORY_KEY = 'lark_lite_task_stats_history_v1'; // 统计历史入口的本地显示偏好键，不涉及任务数据。
+const taskStatsHistoryVisible = ref(loadTaskStatsHistoryVisible()); // 默认显示以兼容旧版，关闭后刷新仍保持隐藏。
+
+/** 读取统计历史入口偏好；浏览器存储不可用时沿用默认显示行为。 */
+function loadTaskStatsHistoryVisible(): boolean {
+  try {
+    return localStorage.getItem(TASK_STATS_HISTORY_KEY) !== 'hidden'; // 仅明确关闭过的入口隐藏。
+  } catch {
+    return true; // 存储受限时仍允许使用导航入口。
+  }
+}
+
+/**
+ * 更新统计历史入口显示状态并记住选择，不修改当前页面和任务数据。
+ * @param visible 是否显示统计历史入口。
+ */
+function setTaskStatsHistoryVisible(visible: boolean): void {
+  taskStatsHistoryVisible.value = visible; // 立即更新显示状态。
+  try {
+    localStorage.setItem(TASK_STATS_HISTORY_KEY, visible ? 'visible' : 'hidden'); // 刷新页面后保留关闭选择。
+  } catch {
+    // 偏好保存失败时保留本次会话状态，不阻断导航或关闭操作。
+  }
+}
+
+/** 关闭统计历史入口，仍可从任务模块的仪表盘重新访问。 */
+function handleCloseTaskStats(): void {
+  setTaskStatsHistoryVisible(false); // 只隐藏快捷入口，保留全部任务数据。
+}
+
+/** 批量关闭文档和统计历史入口，由父组件处理文档历史列表。 */
+function handleCloseAllHistory(): void {
+  handleCloseTaskStats(); // 先关闭本组件拥有的统计入口。
+  emit('close-all-docs'); // 通知工作区清理文档记录，不删除文档。
+}
+
+// 重新进入个人仪表盘时恢复历史项；关闭入口不改变激活状态，因此不会立即重新显示。
+watch(() => props.isTaskStatsActive, (active) => {
+  if (active) {
+    setTaskStatsHistoryVisible(true); // 新的统计访问重新加入历史区。
+  }
+});
 </script>
 
 <template>
@@ -65,11 +109,11 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
       <div class="rail-divider-row">
         <span class="rail-divider-line" />
         <button
-          v-if="!compact && openedDocs.length > 0"
+          v-if="!compact && (openedDocs.length > 0 || taskStatsHistoryVisible)"
           type="button"
           class="rail-clear-all-btn"
-          title="关闭所有已打开文档记录"
-          @click="emit('close-all-docs')"
+          title="关闭所有历史记录"
+          @click="handleCloseAllHistory"
         >
           <ArrowDown :size="12" />
           <span>关闭</span>
@@ -104,15 +148,28 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
           </button>
         </div>
 
-        <button
-          type="button"
-          :class="['rail-btn rail-stats-btn', { 'is-active': isTaskStatsActive }]"
-          title="我的任务统计"
-          @click="emit('open-task-stats')"
-        >
-          <BarChart3 :size="18" class="rail-icon rail-icon-purple" />
-          <span class="rail-label">{{ compact ? '统计' : '我的任务统计' }}</span>
-        </button>
+        <!-- 统计入口复用历史行结构，提供独立关闭按钮，避免嵌套按钮影响键盘操作。 -->
+        <div v-if="taskStatsHistoryVisible" class="rail-history-item">
+          <button
+            type="button"
+            :class="['rail-btn rail-history-btn rail-stats-btn', { 'is-active': isTaskStatsActive }]"
+            title="我的任务统计"
+            @click="emit('open-task-stats')"
+          >
+            <BarChart3 :size="18" class="rail-icon rail-icon-purple" />
+            <span class="rail-label">{{ compact ? '统计' : '我的任务统计' }}</span>
+          </button>
+          <!-- 关闭只移除导航历史；阻止冒泡，避免意外触发上层点击操作。 -->
+          <button
+            type="button"
+            class="rail-item-close-btn"
+            title="关闭「我的任务统计」"
+            aria-label="关闭我的任务统计记录"
+            @click.stop="handleCloseTaskStats"
+          >
+            <X :size="13" />
+          </button>
+        </div>
       </div>
     </div>
 
