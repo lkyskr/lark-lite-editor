@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'; // 引入 Vue 响应式与监听 API
+import { computed, nextTick, ref, watch } from 'vue'; // 等待祖先目录展开并渲染后再滚动。
 import {
   FilePlus2, // 新建文档图标
   FolderPlus, // 新建文件夹图标
@@ -116,9 +116,24 @@ function expandAncestors(nodeId: string): void { // 定义展开祖先链函数
   } // 循环结束
 } // 展开祖先链结束
 
-watch( // 切换当前激活文档时自动展开其祖先目录便于定位
-  () => props.activeDocId, // 监听当前激活文档 ID
-  (id) => { if (id) expandAncestors(id); }, // 自动展开祖先目录
+const treeList = ref<HTMLElement | null>(null); // 保存当前侧栏的滚动容器，关闭侧栏后由 Vue 清空。
+/** 无参定位当前文档，返回祖先展开和滚动完成的 Promise。侧栏不可见时跳过，不改变编辑器焦点。 */
+async function locateActiveDoc(): Promise<void> {
+  const id = props.activeDocId; // 记住本次定位目标，渲染后检查是否已切换。
+  if (!props.isOpen || !id) return; // 关闭侧栏或进入回收站时无需定位。
+  expandAncestors(id); // 复用既有展开与折叠状态持久化逻辑。
+  await nextTick(); // 等待递归子节点挂载。
+  if (id !== props.activeDocId) return; // 快速切换后忽略旧定位。
+  const row = treeList.value?.querySelector<HTMLElement>('.sidebar-tree-row.is-active'); // 仅匹配当前目录内的激活行。
+  row?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // 纵横方向只滚动必要距离，已可见时保持原位置。
+}
+defineExpose({ locateActiveDoc }); // 供重复搜索同一文档时显式定位，此时激活 ID 不会变化。
+
+watch( // 初次恢复、切换文档或重新打开侧栏时定位当前行。
+  // 无参读取可定位的文档 ID，侧栏关闭或目录尚未加载时返回空串，不修改状态。
+  () => props.isOpen && nodeMap.value.has(props.activeDocId) ? props.activeDocId : '', // 只监听标识变化，正文保存时不抢滚动位置。
+  locateActiveDoc, // 使用与重复搜索相同的定位流程。
+  { immediate: true }, // 首次挂载时文档可能已经恢复，立即处理一次。
 ); // watch 结束
 
 /**
@@ -305,7 +320,9 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
       <span>{{ draggingId ? '拖放到此处移回根目录' : `知识库目录 (${docCount} 篇文档)` }}</span>
     </div>
 
+    <!-- 将目录容器绑定到当前侧栏，避免定位到正文或搜索结果。 -->
     <div
+      ref="treeList"
       class="sidebar-doc-list"
       @contextmenu="handleBlankAreaContextMenu"
       @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"

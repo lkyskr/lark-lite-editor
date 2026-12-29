@@ -76,6 +76,7 @@ const isLoading = ref(true); // 首屏连接 SQLite 加载状态
 const loadError = ref<string | null>(null); // 连接错误提示
 
 const sidebarOpen = ref(true); // 左侧目录树展开状态
+const sidebarRef = ref<InstanceType<typeof Sidebar> | null>(null); // 持有侧栏实例，供搜索再次命中当前文档时调用定位方法。
 const outlineOpen = ref(true); // 右侧大纲面板展开状态
 const theme = ref<'light' | 'dark'>(loadTheme()); // 浅色/暗黑主题状态
 const headings = ref<OutlineHeading[]>([]); // 当前文档大纲标题列表
@@ -775,6 +776,7 @@ function locateKeywordInEditor(keyword: string): void { // 定义正文关键词
  * 响应侧边栏全文搜索结果点击：切换文档并等待按需加载正文完成后定位至命中位置（M04/M05）
  */
 async function handleSelectSearchHit(payload: { id: string; keyword: string }): Promise<void> { // 定义搜索命中打开函数
+  if (payload.id === activeDocId.value) void sidebarRef.value?.locateActiveDoc(); // 同一文档不会触发 ID 监听，单独恢复目录位置。
   handleSelectDoc(payload.id); // 切换打开目标文档
   await ensureDocContentLoaded(payload.id, { forActiveSwitch: true }); // 确保正文加载完成
   if (!payload.keyword) return; // 无关键词退出
@@ -1025,7 +1027,9 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
   </div>
 
   <div v-else class="lark-app-shell" @click="moreMenuOpen = false">
+    <!-- 绑定目录实例，让同一文档的重复搜索也能滚动定位。 -->
     <Sidebar
+      ref="sidebarRef"
       :documents="documents"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
       :is-open="sidebarOpen"
