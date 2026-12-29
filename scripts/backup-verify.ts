@@ -1,6 +1,6 @@
 import fs from 'node:fs'; // 引入文件系统模块用于目录复制与文件校验
 import path from 'node:path'; // 引入路径处理模块
-import initSqlJs from 'sql.js'; // 引入 sql.js 用于离线核对备份副本数据库
+import { DatabaseSync } from 'node:sqlite'; // 引入 Node.js 原生 SQLite 驱动离线核对备份副本
 
 /**
  * 备份核对结果摘要接口
@@ -89,27 +89,19 @@ async function runPreMigrationBackup(): Promise<void> { // 定义主流程异步
     fs.mkdirSync(backupUploadsDir, { recursive: true }); // 创建空 uploads 目录
   } // 图片复制结束
 
-  const SQL = await initSqlJs(); // 初始化 sql.js 引擎用于核对副本
-  const db = new SQL.Database(new Uint8Array(fs.readFileSync(backupDbPath))); // 仅打开备份副本
+  const db = new DatabaseSync(backupDbPath, { readOnly: true }); // 以只读方式打开备份副本（不修改副本也不触碰原库）
 
-  const integrityStmt = db.prepare('PRAGMA integrity_check'); // 执行 SQLite 完整性检查
-  integrityStmt.step(); // 读取检查结果行
-  const integrityCheck = String(Object.values(integrityStmt.getAsObject())[0] ?? 'unknown'); // 提取检查结论
-  integrityStmt.free(); // 释放句柄
+  const integrityRow = db.prepare('PRAGMA integrity_check').get() as Record<string, unknown> | undefined; // 执行 SQLite 完整性检查
+  const integrityCheck = String(Object.values(integrityRow ?? {})[0] ?? 'unknown'); // 提取检查结论
 
-  const rows: Array<{ id: string; title: string; content: string; isFolder: boolean; parentId: string | null }> = []; // 节点集合
-  const stmt = db.prepare('SELECT id, title, content, is_folder, parent_id FROM documents'); // 读取全部节点做核对
-  while (stmt.step()) { // 逐行遍历
-    const row = stmt.getAsObject(); // 读取单行对象
-    rows.push({ // 推入标准化记录
-      id: String(row.id ?? ''), // 节点 ID
-      title: String(row.title ?? ''), // 节点标题
-      content: String(row.content ?? ''), // 正文 HTML
-      isFolder: Number(row.is_folder ?? 0) === 1, // 是否为文件夹
-      parentId: row.parent_id ? String(row.parent_id) : null, // 父节点 ID
-    }); // 记录结束
-  } // 遍历结束
-  stmt.free(); // 释放查询语句
+  const rawRows = db.prepare('SELECT id, title, content, is_folder, parent_id FROM documents').all() as Array<Record<string, unknown>>; // 读取全部节点做核对
+  const rows = rawRows.map((row) => ({ // 映射为标准化记录
+    id: String(row.id ?? ''), // 节点 ID
+    title: String(row.title ?? ''), // 节点标题
+    content: String(row.content ?? ''), // 正文 HTML
+    isFolder: Number(row.is_folder ?? 0) === 1, // 是否为文件夹
+    parentId: row.parent_id ? String(row.parent_id) : null, // 父节点 ID
+  })); // 映射结束
   db.close(); // 关闭副本数据库句柄
 
   const idSet = new Set(rows.map((r) => r.id)); // 构建 ID 集合用于检查父节点断链

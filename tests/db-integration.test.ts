@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'; // 引入严格断言模块
+import fs from 'node:fs'; // 引入文件系统模块
+import os from 'node:os'; // 引入系统临时目录模块
+import path from 'node:path'; // 引入路径处理模块
+import { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 驱动用于构造旧库与校验
+import test from 'node:test'; // 引入 Node.js 原生测试框架
+import {
+  checkDatabaseIntegrity, // 数据库完整性检查
+  closeDatabase, // 关闭连接
+  createDocument, // 新建节点
+  deleteDocument, // 级联删除节点
+  getDb, // 获取底层连接检查 PRAGMA
+  importDocumentsBatch, // 批量导入
+  initDatabase, // 初始化数据库
+  listDocuments, // 查询列表
+  updateDocument, // 更新节点
+} from '../server/db'; // 导入待测数据访问层
+
+/**
+ * 创建独立临时数据库文件路径并在结束时自动清理
+ */
+function createTempDbPath(prefix: string): { dir: string; dbPath: string; cleanup: () => void } { // 定义临时路径工厂函数
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); // 创建临时目录
+  const dbPath = path.join(dir, 'lark_lite.db'); // 拼接临时数据库路径
+  return { // 返回路径与清理函数
+    dir, // 临时目录
+    dbPath, // 临时库路径
+    cleanup: () => { // 清理回调
+      closeDatabase(); // 先确保关闭连接释放文件锁
+      fs.rmSync(dir, { recursive: true, force: true }); // 递归删除临时目录
+    }, // 清理结束
+  }; // 返回结束
+} // 工厂函数结束
+
+test('Q04/D02/D06: 空库初始化、WAL/FULL/5s 参数验证、重开不重复写入与损坏文件不覆盖保护', async () => { // 用例 1
+  const ctx = createTempDbPath('lark-q04-d02-'); // 创建隔离目录
+  try { // 执行测试
+    await initDatabase(ctx.dbPath); // 空目录建库
+    assert.equal(checkDatabaseIntegrity(), 'ok'); // 完整性返回 ok
+
+    const db = getDb(); // 读取连接检查 PRAGMA 配置（D06）
+    const journalRow = db.prepare('PRAGMA journal_mode').get() as Record<string, unknown>; // 查询日志模式
+    const syncRow = db.prepare('PRAGMA synchronous').get() as Record<string, unknown>; // 查询同步级别
+    const timeoutRow = db.prepare('PRAGMA busy_timeout').get() as Record<string, unknown>; // 查询锁等待超时
+    assert.equal(String(Object.values(journalRow)[0]).toLowerCase(), 'wal'); // 确认启用 WAL
+    assert.equal(Number(Object.values(syncRow)[0]), 2); // 确认 synchronous = FULL (2)
+    assert.equal(Number(Object.values(timeoutRow)[0]), 5000); // 确认 5000ms 锁等待
+
+    const firstDocs = listDocuments(); // 首次初始化后读取列表
+    assert.equal(firstDocs.length, 1); // 自动写入 1 篇欢迎文档
+
+    closeDatabase(); // 正常关闭连接
+    await initDatabase(ctx.dbPath); // 再次重开已有库
+    assert.equal(listDocuments().length, 1); // 不重复插入欢迎文档（D03）
+    assert.equal(checkDatabaseIntegrity(), 'ok'); // 重开后完整性仍为 ok
+    closeDatabase(); // 关闭连接
+
+    // 验证损坏文件启动失败时不覆盖原文件（D02）
+    const corruptPath = path.join(ctx.dir, 'corrupt.db'); // 构造损坏文件路径
+    const rawGarbage = Buffer.from('not-a-valid-sqlite-database-file'); // 无效字节流
+    fs.writeFileSync(corruptPath, rawGarbage); // 写入损坏文件
+    await assert.rejects(() => initDatabase(corruptPath)); // 启动必须抛错
+    assert.deepEqual(fs.readFileSync(corruptPath), rawGarbage); // 原损坏文件未被覆写
+  } finally { // 清理临时目录
+    ctx.cleanup(); // 释放并删除
+  } // finally 结束
+}); // 用例 1 结束
+
+test('Q04/D03: 兼容缺失目录字段的旧版数据库，自动事务升级且全部字段零丢失', async () => { // 用例 2
+  const ctx = createTempDbPath('lark-q04-d03-'); // 创建隔离目录
+  try { // 执行旧库升级测试
+    const legacyRaw = new DatabaseSync(ctx.dbPath); // 直接构造缺少 is_folder 与 parent_id 的旧表
+    legacyRaw.exec(`
+      CREATE TABLE documents (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        icon TEXT NOT NULL,
+        content TEXT NOT NULL,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `); // 建旧表结束
+    legacyRaw.prepare(
+      'INSERT INTO documents (id, title, icon, content, pinned, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run('old_1', '旧版文档一', '📌', '<p>旧版正文内容</p>', 1, 10001, 20002); // 插入旧记录
+    legacyRaw.close(); // 关闭旧连接
+
+    await initDatabase(ctx.dbPath); // 使用新驱动打开并自动升级表结构
+    const docs = listDocuments(); // 读取升级后的全部记录
+    assert.equal(docs.length, 1); // 不重复插入欢迎文档
+    assert.equal(docs[0].id, 'old_1'); // 核对 ID
+    assert.equal(docs[0].title, '旧版文档一'); // 核对标题
+    assert.equal(docs[0].icon, '📌'); // 核对图标
+    assert.equal(docs[0].content, '<p>旧版正文内容</p>'); // 核对正文
+    assert.equal(docs[0].pinned, true); // 核对置顶标志
+    assert.equal(docs[0].isFolder, false); // 自动补齐文件夹标志默认 false
+    assert.equal(docs[0].parentId, null); // 自动补齐父节点默认 null
+    assert.equal(docs[0].createdAt, 10001); // 核对创建时间
+    assert.equal(docs[0].updatedAt, 20002); // 核对更新时间
+    assert.equal(checkDatabaseIntegrity(), 'ok'); // 核对完整性
+  } finally { // 清理资源
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 2 结束
+
+test('Q04/D04: 目录循环移动拦截与节点增改移删重启一致性验证', async () => { // 用例 3
+  const ctx = createTempDbPath('lark-q04-d04-'); // 隔离目录
+  try { // 执行测试
+    await initDatabase(ctx.dbPath); // 初始化
+    const rootFolder = createDocument({ title: '一级目录', isFolder: true, parentId: null }); // 创建一级目录
+    const subFolder = createDocument({ title: '二级目录', isFolder: true, parentId: rootFolder.id }); // 创建二级目录
+    const doc = createDocument({ title: '子文档', isFolder: false, parentId: subFolder.id, content: '<p>内容</p>' }); // 创建子文档
+
+    assert.throws(() => updateDocument(rootFolder.id, { parentId: rootFolder.id }), /不能将文件夹移动到自身或其子文件夹下/); // 禁止移入自身
+    assert.throws(() => updateDocument(rootFolder.id, { parentId: subFolder.id }), /不能将文件夹移动到自身或其子文件夹下/); // 禁止移入子孙
+
+    const moved = updateDocument(doc.id, { parentId: rootFolder.id, pinned: true, title: '已移动文档' }); // 合法移动并置顶
+    assert.equal(moved?.parentId, rootFolder.id); // 核对新父目录
+    assert.equal(moved?.pinned, true); // 核对置顶
+
+    closeDatabase(); // 模拟重启
+    await initDatabase(ctx.dbPath); // 重开验证
+    const reloaded = listDocuments().find((d) => d.id === doc.id); // 读取重开后记录
+    assert.equal(reloaded?.title, '已移动文档'); // 标题一致
+    assert.equal(reloaded?.parentId, rootFolder.id); // 父目录一致
+    assert.equal(reloaded?.pinned, true); // 置顶状态一致
+  } finally { // 清理
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 3 结束
+
+test('Q04/D05: 递归删除与批量导入在原子事务内中途失败整体回滚，重复 ID 跳过计数准确', async () => { // 用例 4
+  const ctx = createTempDbPath('lark-q04-d05-'); // 隔离目录
+  try { // 执行事务回滚测试
+    await initDatabase(ctx.dbPath); // 初始化
+    const folder = createDocument({ title: '事务目录', isFolder: true }); // 创建父目录
+    const childA = createDocument({ title: '子节点A', parentId: folder.id }); // 子节点 A
+    const childB = createDocument({ title: '子节点B', parentId: folder.id }); // 子节点 B
+
+    assert.throws(() => { // 模拟递归删除第 2 个节点时抛出磁盘异常
+      deleteDocument(folder.id, (_targetId, index) => { // 注入失败钩子
+        if (index === 1) throw new Error('模拟递归删除中途失败'); // 触发异常
+      }); // 调用结束
+    }, /模拟递归删除中途失败/); // 断言抛错
+
+    const afterRollbackDelete = listDocuments(); // 校验事务回滚后全部节点完整存在
+    assert.ok(afterRollbackDelete.some((d) => d.id === folder.id)); // 父目录仍在
+    assert.ok(afterRollbackDelete.some((d) => d.id === childA.id)); // 子节点 A 仍在
+    assert.ok(afterRollbackDelete.some((d) => d.id === childB.id)); // 子节点 B 仍在
+
+    const batch = [ // 构造批量导入样本
+      { id: 'tx_imp_1', title: '导入1', icon: '📄', content: '<p>1</p>', pinned: false, isFolder: false, parentId: null, createdAt: 1, updatedAt: 1 },
+      { id: 'tx_imp_2', title: '导入2', icon: '📄', content: '<p>2</p>', pinned: false, isFolder: false, parentId: null, createdAt: 2, updatedAt: 2 },
+    ]; // 样本结束
+
+    assert.throws(() => { // 模拟批量导入第 2 条失败
+      importDocumentsBatch(batch, (_item, index) => { // 注入失败钩子
+        if (index === 1) throw new Error('模拟批量导入中途失败'); // 触发异常
+      }); // 调用结束
+    }, /模拟批量导入中途失败/); // 断言抛错
+
+    assert.equal(listDocuments().some((d) => d.id === 'tx_imp_1'), false); // 第 1 条也被整体回滚，未产生脏写入
+
+    const insertedFirst = importDocumentsBatch(batch); // 正常执行首次导入
+    assert.equal(insertedFirst, 2); // 实际新增 2 条
+
+    const insertedMixed = importDocumentsBatch([ // 混合 2 条重复 ID 与 1 条新 ID
+      ...batch, // 重复项
+      { id: 'tx_imp_3', title: '导入3', icon: '📄', content: '<p>3</p>', pinned: false, isFolder: false, parentId: null, createdAt: 3, updatedAt: 3 },
+    ]); // 二次导入结束
+    assert.equal(insertedMixed, 1); // 重复 ID 自动跳过，精确返回实际新增数 1
+    assert.equal(checkDatabaseIntegrity(), 'ok'); // 完整性检查通过
+  } finally { // 清理
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 4 结束

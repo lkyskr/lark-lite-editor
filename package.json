@@ -13,7 +13,9 @@
     "check": "npm run typecheck:client && npm run typecheck:server && vite build",
     "preview": "vite preview",
     "backup:pre-migration": "tsx scripts/backup-verify.ts",
-    "test:save": "tsx --test tests/save-recovery.test.ts"
+    "test:save": "tsx --test tests/save-recovery.test.ts",
+    "test:db": "tsx --test tests/db-integration.test.ts",
+    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts"
   },
   "dependencies": {
     "@tiptap/extension-code-block-lowlight": "^2.11.5",
