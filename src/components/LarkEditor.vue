@@ -290,9 +290,9 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
       <!-- task 为单张图片任务，index 用作无内部状态的展示行序号。 -->
       <div v-for="(task, index) in uploads" :key="index">
         <!-- 显示文件名并区分进行中与失败状态。 -->
-        {{ task.file.name }} · {{ task.failed ? '图片上传失败' : '正在上传图片…' }}
+        {{ task.file.name }} · {{ task.error || '正在上传图片…' }}
         <!-- 失败时允许重读原文件。 -->
-        <button v-if="task.failed" type="button" @click="run(task)">重试</button>
+        <button v-if="task.error" type="button" @click="run(task)">重试</button>
         <!-- 取消后丢弃异步返回结果。 -->
         <button type="button" @click="cancel(task)">取消</button>
       </div>

@@ -270,22 +270,35 @@ app.post('/api/docs/import-batch', (req: Request, res: Response) => { // 注册�
  */
 app.post('/api/upload', (req: Request, res: Response) => { // 注册图片上传路由
   try { // 捕获异常
-    const { dataUrl } = req.body as { dataUrl?: string }; // 解析上传的图片 DataURL
+    const dataUrl = req.body?.dataUrl; // 从请求体读取图片，空请求也走参数错误分支。
     if (!dataUrl || typeof dataUrl !== 'string') { // 校验必填参数
       res.status(400).json({ error: '缺少图片数据' }); // 返回 400 错误
       return; // 终止处理
     } // 校验结束
 
-    const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/); // 解析 MIME 类型与 Base64 载荷
+    const match = dataUrl.match(/^data:image\/(png|jpe?g|gif|webp|bmp);base64,([A-Za-z0-9+/]+={0,2})$/i); // 只接受支持的位图类型及标准 Base64 字符。
     if (!match) { // 格式不合法时拒绝
-      res.status(400).json({ error: '不支持的图片格式' }); // 返回格式错误
+      res.status(400).json({ error: '请上传有效的 PNG、JPEG、GIF、WebP 或 BMP 图片' }); // 明示支持范围，拒绝未知格式与 SVG。
       return; // 终止处理
     } // 匹配结束
 
-    const rawExt = match[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg'); // 标准化文件扩展名
-    const allowedExts = new Set(['png', 'jpg', 'gif', 'webp', 'svg', 'bmp']); // 允许落盘的安全扩展名白名单
-    const ext = allowedExts.has(rawExt) ? rawExt : 'png'; // 兜底为 png
-    const buffer = Buffer.from(match[2], 'base64'); // 解码为原始二进制图片数据
+    const ext = match[1].toLowerCase().replace('jpeg', 'jpg'); // 仅从白名单生成后缀，不使用客户端文件名。
+    const payload = match[2]; // 提取编码部分，先检查解码后字节数再分配内存。
+    if (Buffer.byteLength(payload, 'base64') > 10 * 1024 * 1024) { // 单图上限为 10 MiB。
+      res.status(413).json({ error: '单张图片不能超过 10 MiB' }); // 反馈单图限制。
+      return; // 超限时不生成文件。
+    }
+    const buffer = Buffer.from(payload, 'base64'); // 解码后核对规范编码与容器标识。
+    const header = buffer.toString('hex', 0, 16); // 读取前 16 字节，覆盖 PNG 的 IHDR 标记。
+    const valid = (ext === 'png' && header === '89504e470d0a1a0a0000000d49484452' && buffer.length >= 45) // PNG 必须含标准签名与首块标识。
+      || (ext === 'jpg' && header.startsWith('ffd8ff') && buffer.length > 4) // JPEG 以图像起始和段标记开头。
+      || (ext === 'gif' && /^47494638(37|39)61/.test(header) && buffer.length >= 14) // GIF 支持 87a 与 89a。
+      || (ext === 'webp' && /^52494646.{8}57454250565038(20|4c|58)/.test(header) && buffer.length > 20) // WebP 核对 RIFF 容器和 VP8 块类型。
+      || (ext === 'bmp' && header.startsWith('424d') && buffer.length >= 26 && buffer.readUInt32LE(2) === buffer.length); // BMP 核对签名及文件长度。
+    if (!valid || buffer.toString('base64') !== payload) { // 排除类型不匹配和解码器宽松接受的残缺编码。
+      res.status(400).json({ error: '图片数据无效或与声明的类型不符' }); // 告知用户重新选择文件。
+      return; // 无效数据不能进入上传目录。
+    }
     const filename = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`; // 生成防冲突随机文件名
     const filePath = path.join(UPLOADS_DIR, filename); // 拼接硬盘物理路径
 

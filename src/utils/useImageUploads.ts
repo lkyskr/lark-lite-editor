@@ -7,7 +7,7 @@ interface Upload {
   /** 将 url 指向的已上传图片插入来源编辑器，无返回值，编辑器异常由调用方捕获。 */
   insert: (url: string) => void;
   controller: AbortController; // 取消本次网络请求，并标识过期回调。
-  failed: boolean; // 为真时允许手动重试。
+  error: string; // 空串表示上传中，有错误信息时允许手动重试。
 }
 
 /** 管理一个编辑器的并发上传。documentId 无参读取当前文档 ID，返回任务列表及操作方法，切换或卸载时取消未完成任务。 */
@@ -29,11 +29,11 @@ export function useImageUploads(documentId: () => string) {
 
   /** 执行 task 的读取和上传，无返回值。读取、网络或插入异常均展示失败状态。 */
   function run(task: Upload): void {
-    task.failed = false; // 重试开始后隐藏重试入口。
+    task.error = ''; // 重试时清除上次错误。
     const reader = new FileReader(); // 每次尝试单独读取原文件。
     /** 无参处理读取失败，将任务标记为可重试，无返回值。 */
-    reader.onerror = () => {
-      task.failed = true; // 已取消的任务不再展示。
+    reader.onerror = () => { // 浏览器无法读取原文件时保留重试入口。
+      task.error = '图片读取失败，请重试'; // 区分本地读取失败与上传失败。
     };
     /** 无参处理读取完成，返回上传完成的 Promise，仅在任务有效时调用插入方法，失败留在列表。 */
     reader.onload = async () => {
@@ -43,8 +43,8 @@ export function useImageUploads(documentId: () => string) {
         if (task.controller.signal.aborted) return; // 请求期间切换文档或取消后禁止写入。
         task.insert(url); // 同步插入来源编辑器。
         uploads.delete(task); // 成功后移除状态提示。
-      } catch { // 取消的任务已经移除，其余任务允许重试。
-        task.failed = true; // 保留文件和插入方法。
+      } catch (error) { // error 为上传或插入异常，已取消的任务不会再展示。
+        task.error = error instanceof Error && !(error instanceof TypeError) ? error.message : '图片上传失败，请检查连接'; // 展示格式或大小限制，网络异常使用中文提示。
       }
     };
     reader.readAsDataURL(task.file); // 异步生成接口所需的 DataURL。
@@ -56,7 +56,7 @@ export function useImageUploads(documentId: () => string) {
       file, // 用户选择或粘贴的文件。
       insert, // 来源入口提供的插入方法。
       controller: new AbortController(), // 每张图片独立取消。
-      failed: false, // 新任务默认处于上传中。
+      error: '', // 新任务尚无错误。
     });
     uploads.add(task); // 先展示进度再开始读取。
     run(task); // 发起首次尝试。

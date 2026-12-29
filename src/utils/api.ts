@@ -117,7 +117,12 @@ export async function uploadImageApi(dataUrl: string, signal: AbortSignal): Prom
     body: JSON.stringify({ dataUrl }), // 序列化图片数据。
     signal, // 关联当前任务的取消信号。
   });
-  if (!res.ok) throw new Error('图片上传失败'); // 拒绝将失败的图片内联进正文。
+  if (res.status === 413) throw new Error('单张图片不能超过 10 MiB'); // 请求体过大时服务可能没有返回 JSON。
+  if (res.status === 400) { // 展示服务端的图片格式校验结果。
+    const detail = await res.json() as { error?: string }; // error 为服务端提供的可读提示。
+    throw new Error(detail.error || '图片格式无效'); // 交给上传队列展示，保留重试入口。
+  }
+  if (!res.ok) throw new Error('图片上传失败，请重试'); // 服务器异常时保留文件供重试。
   const data = await res.json() as { url?: string }; // url 为服务端落盘后的访问路径。
   if (!data.url) throw new Error('缺少图片路径'); // 缺失路径时允许用户重试。
   return data.url; // 交给来源编辑器插入。
