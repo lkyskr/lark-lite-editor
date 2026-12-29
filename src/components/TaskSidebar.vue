@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'; // 引入 Vue 组合式 API
 import {
   User, // 我负责的图标
   Calendar, // 今天到期图标
@@ -6,9 +7,13 @@ import {
   CheckCircle2, // 已完成图标
   Plus, // 新建清单图标
   Pencil, // 重命名清单图标
-  Trash2, // 删除清单图标
+  Archive, // 归档清单图标
+  ArchiveRestore, // 取消归档图标
+  MinusCircle, // 移除清单图标
   CheckSquare, // 任务品牌图标
+  ChevronDown, // 归档分组展开箭头
 } from 'lucide-vue-next'; // 引入 Lucide 图标
+import ContextMenu, { type ContextMenuEntry } from './ContextMenu.vue'; // 引入全局通用右键菜单组件
 import type { TaskItem, TaskListItem, TaskScopeKey } from '../types/task'; // 引入任务类型
 import { countTasksForScope } from '../utils/taskHelpers'; // 引入侧栏计数函数
 
@@ -24,8 +29,15 @@ const emit = defineEmits<{ // 声明向上派发的侧栏事件
   (e: 'select-scope', scope: TaskScopeKey): void; // 切换任务范围
   (e: 'create-list'): void; // 新建任务清单
   (e: 'rename-list', list: TaskListItem): void; // 重命名任务清单
-  (e: 'delete-list', list: TaskListItem): void; // 删除任务清单
+  (e: 'archive-list', payload: { list: TaskListItem; archived: boolean }): void; // 归档或取消归档清单
+  (e: 'delete-list', list: TaskListItem): void; // 移除任务清单（任务迁入默认清单）
 }>(); // Emits 结束
+
+const contextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 右键菜单状态
+const archivedExpanded = ref(false); // 已归档清单分组展开状态
+
+const activeLists = computed<TaskListItem[]>(() => props.lists.filter((l) => !l.archived)); // 未归档的任务清单
+const archivedLists = computed<TaskListItem[]>(() => props.lists.filter((l) => Boolean(l.archived))); // 已归档的任务清单
 
 /**
  * 计算指定范围在侧栏显示的统计数字（除已完成外均为未完成数）
@@ -33,6 +45,40 @@ const emit = defineEmits<{ // 声明向上派发的侧栏事件
 function scopeCount(scope: TaskScopeKey): number { // 定义范围计数辅助函数
   return countTasksForScope(props.tasks, scope, props.nowMs); // 调用统一计数逻辑
 } // 计数辅助结束
+
+/**
+ * 在任务清单项上右键弹出飞书风格操作菜单（重命名、归档/取消归档、移除）
+ */
+function handleListContextMenu(event: MouseEvent, list: TaskListItem): void { // 定义清单右键处理函数
+  event.preventDefault(); // 阻止浏览器默认菜单
+  event.stopPropagation(); // 阻止冒泡
+
+  const items: ContextMenuEntry[] = [ // 按截图结构组装右键菜单
+    {
+      id: 'rename-list', // 重命名操作
+      label: '重命名', // 文案
+      icon: Pencil, // 铅笔图标
+      onClick: () => emit('rename-list', list), // 触发重命名
+    },
+    { type: 'divider', id: 'div-1' }, // 分割线
+    {
+      id: 'archive-list', // 归档/取消归档操作
+      label: list.archived ? '取消归档' : '归档', // 动态文案
+      icon: list.archived ? ArchiveRestore : Archive, // 归档图标
+      onClick: () => emit('archive-list', { list, archived: !list.archived }), // 切换归档态
+    },
+    {
+      id: 'remove-list', // 移除清单操作
+      label: list.isDefault ? '移除（默认清单不可移除）' : '移除', // 明确提示默认清单保护
+      icon: MinusCircle, // 圆圈减号图标（复刻截图）
+      danger: !list.isDefault, // 可移除项标红
+      disabled: list.isDefault, // 默认清单禁用移除
+      onClick: () => emit('delete-list', list), // 触发删除并迁移任务
+    },
+  ]; // 菜单项结束
+
+  contextMenu.value = { x: event.clientX, y: event.clientY, items }; // 在鼠标处弹出菜单
+} // 右键处理结束
 </script>
 
 <template>
@@ -95,9 +141,10 @@ function scopeCount(scope: TaskScopeKey): number { // 定义范围计数辅助�
       </div>
 
       <div
-        v-for="list in lists"
+        v-for="list in activeLists"
         :key="list.id"
-        :class="['task-nav-item-wrap', { 'is-active': activeScope === `list:${list.id}` }]"
+        class="task-nav-item-wrap"
+        @contextmenu="handleListContextMenu($event, list)"
       >
         <button
           type="button"
@@ -108,27 +155,46 @@ function scopeCount(scope: TaskScopeKey): number { // 定义范围计数辅助�
           <span class="task-nav-label">{{ list.name }}</span>
           <em class="task-nav-count">{{ scopeCount(`list:${list.id}`) }}</em>
         </button>
-
-        <div class="task-list-row-actions">
-          <button
-            type="button"
-            class="task-list-mini-btn"
-            title="重命名清单"
-            @click.stop="emit('rename-list', list)"
-          >
-            <Pencil :size="12" />
-          </button>
-          <button
-            v-if="!list.isDefault"
-            type="button"
-            class="task-list-mini-btn is-danger"
-            title="删除清单（名下任务将移至默认清单）"
-            @click.stop="emit('delete-list', list)"
-          >
-            <Trash2 :size="12" />
-          </button>
-        </div>
       </div>
+
+      <!-- 已归档清单折叠分组（仅当存在归档清单时显示，右键可取消归档或移除） -->
+      <template v-if="archivedLists.length > 0">
+        <button
+          type="button"
+          class="task-sidebar-section task-archived-toggle"
+          @click="archivedExpanded = !archivedExpanded"
+        >
+          <ChevronDown :size="13" :class="['task-archived-chevron', { 'is-collapsed': !archivedExpanded }]" />
+          <span>已归档清单（{{ archivedLists.length }}）</span>
+        </button>
+
+        <template v-if="archivedExpanded">
+          <div
+            v-for="list in archivedLists"
+            :key="list.id"
+            class="task-nav-item-wrap is-archived"
+            @contextmenu="handleListContextMenu($event, list)"
+          >
+            <button
+              type="button"
+              :class="['task-nav-btn', { 'is-active': activeScope === `list:${list.id}` }]"
+              @click="emit('select-scope', `list:${list.id}`)"
+            >
+              <span class="task-list-dot" :style="{ backgroundColor: list.color }" />
+              <span class="task-nav-label">{{ list.name }}</span>
+              <em class="task-nav-count">{{ scopeCount(`list:${list.id}`) }}</em>
+            </button>
+          </div>
+        </template>
+      </template>
     </div>
+
+    <ContextMenu
+      v-if="contextMenu"
+      :x="contextMenu.x"
+      :y="contextMenu.y"
+      :items="contextMenu.items"
+      @close="contextMenu = null"
+    />
   </aside>
 </template>

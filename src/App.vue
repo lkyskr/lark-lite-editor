@@ -29,7 +29,6 @@ import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧�
 import AppRail from './components/AppRail.vue'; // 引入最左侧一级应用导航栏
 import TaskSidebar from './components/TaskSidebar.vue'; // 引入任务模块二级侧边栏
 import TasksWorkspace from './components/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
-import TaskDetailModal from './components/TaskDetailModal.vue'; // 引入任务新建与详情弹窗
 import ReminderCenterModal from './components/ReminderCenterModal.vue'; // 引入任务提醒中心弹窗
 import OutlinePanel from './components/OutlinePanel.vue'; // 引入右侧大纲面板
 import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画布
@@ -149,10 +148,7 @@ const taskStatusFilter = ref<TaskStatusFilter>('all'); // 任务列表状态筛�
 const taskGroupMode = ref<TaskGroupMode>('due'); // 任务列表分组模式（切回文档时保留）
 const taskSearchQuery = ref(''); // 任务列表搜索关键词（切回文档时保留）
 const taskNowMs = ref(Date.now()); // 任务时间基准（定时刷新以在跨截止点时自动更新列表与仪表盘）
-const tasksWorkspaceRef = ref<InstanceType<typeof TasksWorkspace> | null>(null); // 任务主工作区实例引用（供 Ctrl+K 聚焦搜索）
-const taskModalOpen = ref(false); // 控制任务新建/详情弹窗开关
-const editingTask = ref<TaskItem | null>(null); // 当前正在编辑的任务对象（null 表示新建）
-const taskModalSaving = ref(false); // 任务保存提交中状态
+const tasksWorkspaceRef = ref<InstanceType<typeof TasksWorkspace> | null>(null); // 任务主工作区实例引用（供 Ctrl+K 聚焦搜索与提醒定位）
 const reminderCenterOpen = ref(false); // 控制提醒中心弹窗开关
 const reminderInbox = ref<ReminderInboxItem[]>([]); // 提醒中心已触发记录列表
 const desktopNotifPermission = ref<NotificationPermission | 'unsupported'>(getDesktopNotificationPermission()); // 浏览器桌面通知权限状态
@@ -171,6 +167,44 @@ const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
 const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
 const recentDocEntries = ref<RecentDocEntry[]>(loadRecentDocEntries()); // 最近访问记录数组（M08）
+const OPENED_DOCS_STORAGE_KEY = 'lark_lite_opened_docs_v1'; // 左侧历史操作栏已打开文档列表的本地记忆键名
+const openedDocIds = ref<string[]>(loadOpenedDocIds()); // 记录所有已打开的文档 ID（保持访问顺序，支持逐项关闭）
+
+/**
+ * 从 localStorage 读取左侧历史栏记忆的已打开文档 ID 列表
+ */
+function loadOpenedDocIds(): string[] { // 定义读取已打开文档 ID 列表函数
+  try { // 容错解析 JSON
+    const raw = localStorage.getItem(OPENED_DOCS_STORAGE_KEY); // 读取原始字符串
+    if (!raw) return []; // 无记录返回空数组
+    const parsed = JSON.parse(raw) as unknown; // 反序列化
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : []; // 仅保留有效字符串 ID
+  } catch { // 解析异常兜底
+    return []; // 返回空数组
+  } // 捕获结束
+} // 读取函数结束
+
+/**
+ * 持久化左侧历史栏已打开文档 ID 列表
+ */
+function saveOpenedDocIds(ids: string[]): void { // 定义保存已打开文档 ID 列表函数
+  try { // 容错写入本地存储
+    localStorage.setItem(OPENED_DOCS_STORAGE_KEY, JSON.stringify(ids)); // 序列化落盘
+  } catch { // 忽略存储配额异常
+    // 忽略异常
+  } // 捕获结束
+} // 保存函数结束
+
+/**
+ * 按最近操作时间更新左侧历史栏的已打开文档顺序（最近打开或编辑的排在最上方）
+ */
+function recordOpenedDoc(docId: string): void { // 定义记录并置顶已打开文档函数
+  if (!docId) return; // 空 ID 忽略
+  if (openedDocIds.value[0] === docId) return; // 已在最上方时无需重复写入存储
+  const next = [docId, ...openedDocIds.value.filter((id) => id !== docId)]; // 去重并将最近操作文档置顶
+  openedDocIds.value = next; // 更新响应式列表
+  saveOpenedDocIds(next); // 持久化最新顺序
+} // 记录函数结束
 const moreMenuOpen = ref(false); // 控制顶栏右侧“...”更多菜单开关（M03）
 const historyOpen = ref(false); // 控制全屏历史记录视图开关（M03）
 const historyVersions = ref<DocVersionItem[]>([]); // 当前文档的历史版本列表（M03）
@@ -277,9 +311,18 @@ const recentBrowseDocs = computed<Array<{ doc: DocItem; visitedAt: number }>>(()
   return resolveRecentDocs(recentDocEntries.value, documents.value); // 按实际打开时间倒序返回
 }); // recentBrowseDocs 结束
 
-const recentDocShortcutTitle = computed<string>(() => { // 计算一级应用栏底部最近文档快捷入口标题
-  return activeDoc.value?.title || recentBrowseDocs.value[0]?.doc.title || '最近文档'; // 优先当前打开文档标题
-}); // recentDocShortcutTitle 结束
+const railOpenedDocs = computed<Array<{ id: string; title: string }>>(() => { // 解析左侧历史栏有效的已打开文档列表（自动过滤已删除文档）
+  const docMap = new Map<string, DocItem>(); // 构建普通文档查找表
+  for (const item of documents.value) { // 遍历全量节点
+    if (!item.isFolder) docMap.set(item.id, item); // 仅收录普通文档
+  } // 遍历结束
+  const result: Array<{ id: string; title: string }> = []; // 结果数组
+  for (const id of openedDocIds.value) { // 按已打开记录顺序映射
+    const doc = docMap.get(id); // 查找对应文档
+    if (doc) result.push({ id: doc.id, title: doc.title }); // 存在则加入历史栏
+  } // 遍历结束
+  return result; // 返回有效历史项
+}); // railOpenedDocs 结束
 
 const unreadReminderCount = computed<number>(() => { // 统计未读提醒数量供提醒中心红点展示
   return reminderInbox.value.filter((item) => !item.read).length; // 过滤未读记录数
@@ -332,12 +375,13 @@ const breadcrumbFolders = computed<DocItem[]>(() => { // 回溯当前文档的�
   return chain; // 返回路径链
 }); // breadcrumbFolders 结束
 
-watch( // 记住当前激活文档 ID 并记录实际打开时间供“最近浏览”使用（M08）
+watch( // 记住当前激活文档 ID 并记录实际打开时间供“最近浏览”及左侧历史栏使用（M08）
   () => activeDoc.value?.id, // 监听当前文档 ID
   (id) => { // 变化回调
     if (!id) return; // 空值忽略
     saveActiveDocId(id); // 写入刷新恢复偏好
     recentDocEntries.value = recordRecentDocVisit(id); // 记录本次打开时间并置顶去重（M08）
+    recordOpenedDoc(id); // 将所有打开过的文档记录到左侧历史操作栏
   }, // 回调结束
 ); // watch 结束
 
@@ -517,6 +561,7 @@ onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
 function handleSelectDoc(nextId: string): void { // 定义切换文档函数
   const wasInTrash = activeView.value === 'trash'; // 记录切换前是否处于回收站页面
   activeView.value = 'editor'; // 切回文档编辑视图
+  recordOpenedDoc(nextId); // 每次打开或切回文档均按操作时间置顶
   if (nextId === activeDocId.value && !wasInTrash) return; // 已在编辑该文档则忽略
   const prevId = activeDocId.value; // 记录切换前文档 ID
   if (prevId && prevId !== nextId) void saveManager.flush(prevId); // 独立冲刷上一篇文档，失败不会影响新文档
@@ -531,6 +576,7 @@ function handleSelectDoc(nextId: string): void { // 定义切换文档函数
 function updateActiveDoc(patch: DocPatch): void { // 定义防抖保存函数
   const targetId = activeDoc.value?.id; // 读取当前真实激活文档 ID
   if (!targetId) return; // 无激活文档退出
+  recordOpenedDoc(targetId); // 编辑正文、标题或图标时按最新操作时间置顶
 
   documents.value = documents.value.map((item) => // 乐观更新内存状态保证打字零延迟
     item.id === targetId ? { ...item, ...patch, updatedAt: Date.now() } : item, // 合并变更
@@ -705,6 +751,8 @@ async function handleCreateFolder(parentId: string | null = null): Promise<void>
  * 重命名文件夹或文档并通过保存队列同步到 SQLite
  */
 async function handleRenameNode({ id, title }: { id: string; title: string }): Promise<void> { // 定义重命名函数
+  const target = documents.value.find((item) => item.id === id); // 查找目标节点
+  if (target && !target.isFolder) recordOpenedDoc(id); // 重命名文档时按操作时间置顶到历史栏
   documents.value = documents.value.map((item) => (item.id === id ? { ...item, title, updatedAt: Date.now() } : item)); // 乐观更新
   saveManager.enqueue(id, { title }); // 纳入按文档串行保存队列防止与正文保存冲突
   await saveManager.flush(id); // 立即冲刷落盘
@@ -768,6 +816,8 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
     saveManager.markDeleted(deletedIds); // 二次确认清理服务端返回的全部被删节点状态
     recentDocEntries.value = removeRecentDocVisits(deletedIds); // M08：已删除文档自动从最近访问中移除
     const deletedSet = new Set(deletedIds); // 转为集合
+    openedDocIds.value = openedDocIds.value.filter((oid) => !deletedSet.has(oid)); // 同步从左侧历史栏移除已删除文档
+    saveOpenedDocIds(openedDocIds.value); // 持久化更新后的已打开列表
     const remaining = documents.value.filter((item) => !deletedSet.has(item.id)); // 过滤剩余节点
     const remainingDocs = remaining.filter((item) => !item.isFolder); // 筛选剩余文档
 
@@ -1172,25 +1222,32 @@ async function handleSwitchAppModule(mod: 'docs' | 'tasks'): Promise<void> { // 
 } // 模块切换结束
 
 /**
- * 一级应用栏搜索按钮：在文档区打开全局文档搜索，在任务区聚焦任务列表搜索框
+ * 点击左侧历史操作栏中的某篇已打开文档，切回文档视图并定位打开该文档
  */
-function handleRailSearch(): void { // 定义一级栏搜索函数
-  if (activeView.value === 'tasks') { // 任务模块定位任务搜索框
-    void tasksWorkspaceRef.value?.focusSearch(); // 聚焦搜索框
-  } else { // 文档或回收站打开全局搜索
-    globalSearchOpen.value = true; // 打开全局搜索弹窗
-  } // 判断结束
-} // 搜索函数结束
+function handleRailOpenDoc(docId: string): void { // 定义历史栏打开文档函数
+  recordOpenedDoc(docId); // 确保记录存在
+  handleSelectDoc(docId); // 切回文档编辑页并打开目标文档
+} // 历史栏打开结束
 
 /**
- * 一级应用栏快捷新建任务按钮：先安全切入任务模块再打开新建弹窗
+ * 关闭左侧历史操作栏中的单篇文档记录（不删除文档本身）
  */
-async function handleRailCreateTask(): Promise<void> { // 定义快捷新建任务函数
-  await handleSwitchAppModule('tasks'); // 切入任务模块
-  if (activeView.value !== 'tasks') return; // 文档保存失败留在原页时不弹窗
-  editingTask.value = null; // 设为新建模式
-  taskModalOpen.value = true; // 打开新建弹窗
-} // 快捷新建结束
+function handleRailCloseDoc(docId: string): void { // 定义关闭单条历史记录函数
+  const next = openedDocIds.value.filter((id) => id !== docId); // 移除指定文档 ID
+  openedDocIds.value = next; // 更新状态
+  saveOpenedDocIds(next); // 持久化列表
+  if (activeView.value === 'editor' && activeDocId.value === docId && next.length > 0) { // 若关闭的是当前编辑文档，自动切换到剩余最近打开的文档
+    handleSelectDoc(next[0]); // 切换到下一篇已打开文档
+  } // 自动切换结束
+} // 关闭单条结束
+
+/**
+ * 点击分隔线右侧“↓关闭”清空左侧历史操作栏中全部已打开文档记录
+ */
+function handleRailCloseAllDocs(): void { // 定义批量关闭历史记录函数
+  openedDocIds.value = []; // 清空已打开记录列表
+  saveOpenedDocIds([]); // 持久化空列表
+} // 批量关闭结束
 
 /**
  * 一级应用栏底部“我的任务统计”快捷入口：切入任务仪表盘并覆盖全部个人任务
@@ -1252,6 +1309,19 @@ async function handleRenameTaskList(list: TaskListItem): Promise<void> { // 定�
 } // 重命名清单结束
 
 /**
+ * 归档或取消归档指定任务清单
+ */
+async function handleArchiveTaskList(payload: { list: TaskListItem; archived: boolean }): Promise<void> { // 定义归档清单函数
+  try { // 提交更新
+    const updated = await updateTaskListApi(payload.list.id, { archived: payload.archived }); // 持久化归档状态
+    taskLists.value = taskLists.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表
+    showMessage(payload.archived ? `已归档清单「${updated.name}」` : `已取消归档「${updated.name}」`, 'success'); // 成功提示
+  } catch (err) { // 异常处理
+    showMessage(err instanceof Error ? err.message : '更新归档状态失败', 'error'); // 错误提示
+  } // 捕获结束
+} // 归档清单结束
+
+/**
  * 删除非默认任务清单（其下任务自动迁移至默认清单）
  */
 async function handleDeleteTaskList(list: TaskListItem): Promise<void> { // 定义删除清单函数
@@ -1291,33 +1361,33 @@ async function handleQuickCreateTask(title: string): Promise<void> { // 定义�
 } // 快捷建任务结束
 
 /**
- * 提交新建或更新任务表单
+ * 行内直接更新任务的标题、起止时间、提醒计划或所属清单（无弹窗）
  */
-async function handleSaveTaskModal(payload: { taskId: string | null; data: TaskSavePayload }): Promise<void> { // 定义任务弹窗保存函数
-  if (taskModalSaving.value) return; // 防重复提交
-  taskModalSaving.value = true; // 开启提交态
-  try { // 调用新建或更新接口
-    if (payload.taskId) { // 更新已有任务
-      const updated = await updateTaskApi(payload.taskId, payload.data); // 提交更新
-      tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 替换内存记录
-      showMessage('任务已保存', 'success'); // 成功提示
-    } else { // 新建任务
-      const created = await createTaskApi(payload.data); // 提交新建
-      tasks.value = [created, ...tasks.value]; // 插入内存列表
-      if (!matchesTaskScope(created, taskScope.value, taskNowMs.value)) { // 避免新任务被当前范围隐藏
-        taskScope.value = 'mine'; // 切回我负责的
-      } // 范围判断结束
-      showMessage('已新建任务', 'success'); // 成功提示
-    } // 分支结束
-    taskModalOpen.value = false; // 关闭弹窗
-    editingTask.value = null; // 清理编辑态
+async function handleInlineUpdateTask(payload: { taskId: string; data: TaskSavePayload }): Promise<void> { // 定义行内更新任务函数
+  try { // 提交局部更新
+    const updated = await updateTaskApi(payload.taskId, payload.data); // 写入 SQLite
+    tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表
     taskNowMs.value = Date.now(); // 同步时间基准
   } catch (err) { // 异常处理
-    showMessage(err instanceof Error ? err.message : '保存任务失败', 'error'); // 展示校验或网络错误
-  } finally { // 结束提交态
-    taskModalSaving.value = false; // 恢复按钮
-  } // finally 结束
-} // 保存任务结束
+    showMessage(err instanceof Error ? err.message : '更新任务失败', 'error'); // 展示校验或网络错误
+  } // 捕获结束
+} // 行内更新结束
+
+/**
+ * 在所属清单单元格浮层中新建清单并立即将该任务归入新清单
+ */
+async function handleCreateAndAssignList(payload: { taskId: string; name: string }): Promise<void> { // 定义新建并分配清单函数
+  const color = TASK_LIST_COLOR_PALETTE[taskLists.value.length % TASK_LIST_COLOR_PALETTE.length]; // 轮换分配颜色
+  try { // 先建清单再更新任务归属
+    const createdList = await createTaskListApi({ name: payload.name, color }); // 写入新清单
+    taskLists.value = [...taskLists.value, createdList]; // 追加到清单列表
+    const updatedTask = await updateTaskApi(payload.taskId, { listId: createdList.id }); // 更新任务归属
+    tasks.value = tasks.value.map((item) => (item.id === updatedTask.id ? updatedTask : item)); // 刷新任务列表
+    showMessage(`已新建清单「${createdList.name}」并移动任务`, 'success'); // 成功提示
+  } catch (err) { // 异常处理
+    showMessage(err instanceof Error ? err.message : '新建并分配清单失败', 'error'); // 错误提示
+  } // 捕获结束
+} // 新建并分配结束
 
 /**
  * 删除任务并取消关联提醒计划
@@ -1331,8 +1401,6 @@ async function handleDeleteTask(taskId: string): Promise<void> { // 定义删除
     tasks.value = tasks.value.filter((t) => t.id !== taskId); // 移除本地任务
     reminderInbox.value = reminderInbox.value.filter((r) => r.taskId !== taskId); // 清理相关提醒记录
     if (activeToast.value?.taskId === taskId) activeToast.value = null; // 关闭对应弹窗
-    taskModalOpen.value = false; // 关闭详情弹窗
-    editingTask.value = null; // 清空编辑态
     showMessage('任务已删除', 'success'); // 成功提示
   } catch (err) { // 异常处理
     showMessage(err instanceof Error ? err.message : '删除任务失败', 'error'); // 错误提示
@@ -1416,7 +1484,7 @@ function markReminderReadLocal(taskId: string, planVersion?: number): void { // 
 } // 已读标记结束
 
 /**
- * 点击提醒打开对应任务详情（切入任务模块并标记已读）
+ * 点击提醒定位并高亮对应任务行（切入任务模块列表并标记已读，不弹详情模态框）
  */
 async function handleOpenReminderTask(taskId: string, planVersion?: number): Promise<void> { // 定义打开提醒任务函数
   markReminderReadLocal(taskId, planVersion); // 标记已读
@@ -1424,18 +1492,11 @@ async function handleOpenReminderTask(taskId: string, planVersion?: number): Pro
   reminderCenterOpen.value = false; // 关闭提醒中心
   await handleSwitchAppModule('tasks'); // 安全切入任务模块
   if (activeView.value !== 'tasks') return; // 保存失败时停留文档页
-  const target = tasks.value.find((t) => t.id === taskId); // 查找任务
-  if (target) { // 存在时打开详情弹窗
-    editingTask.value = target; // 绑定编辑目标
-    taskModalOpen.value = true; // 打开详情弹窗
-  } else { // 兜底刷新一次再查找
-    await refreshTasksData(); // 拉取最新任务
-    const refreshed = tasks.value.find((t) => t.id === taskId); // 再次查找
-    if (refreshed) { // 命中则打开
-      editingTask.value = refreshed; // 绑定目标
-      taskModalOpen.value = true; // 打开详情
-    } // 二次查找结束
-  } // 查找结束
+  taskScope.value = 'mine'; // 确保该任务在当前范围内可见
+  taskStatusFilter.value = 'all'; // 清除状态过滤
+  taskSearchQuery.value = ''; // 清除关键词过滤
+  taskSubTab.value = 'list'; // 切到列表页签
+  await tasksWorkspaceRef.value?.focusTaskRow(taskId); // 滚动定位并高亮对应任务行
 } // 打开提醒任务结束
 
 /**
@@ -1522,13 +1583,15 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
     <!-- 最左侧一级应用栏：收起模块目录时仍常驻保留 -->
     <AppRail
       :active-module="activeView === 'tasks' ? 'tasks' : 'docs'"
+      :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
+      :is-task-stats-active="activeView === 'tasks' && taskSubTab === 'dashboard' && taskScope === 'mine'"
       :compact="railCompact"
-      :recent-doc-title="recentDocShortcutTitle"
-      @search="handleRailSearch"
-      @create-task="handleRailCreateTask"
+      :opened-docs="railOpenedDocs"
       @select-module="handleSwitchAppModule"
       @toggle-compact="railCompact = !railCompact"
-      @open-recent-doc="handleSwitchAppModule('docs')"
+      @open-doc="handleRailOpenDoc"
+      @close-doc="handleRailCloseDoc"
+      @close-all-docs="handleRailCloseAllDocs"
       @open-task-stats="handleRailOpenTaskStats"
     />
 
@@ -1543,6 +1606,7 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       @select-scope="handleSelectTaskScope"
       @create-list="handleCreateTaskList"
       @rename-list="handleRenameTaskList"
+      @archive-list="handleArchiveTaskList"
       @delete-list="handleDeleteTaskList"
     />
 
@@ -1585,8 +1649,9 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
         @toggle-sidebar="sidebarOpen = !sidebarOpen"
         @toggle-theme="theme = theme === 'light' ? 'dark' : 'light'"
         @open-reminder-center="reminderCenterOpen = true"
-        @open-create-modal="editingTask = null; taskModalOpen = true"
-        @open-edit-modal="editingTask = $event; taskModalOpen = true"
+        @update-task="handleInlineUpdateTask"
+        @create-and-assign-list="handleCreateAndAssignList"
+        @delete-task="handleDeleteTask"
         @toggle-complete="handleToggleTaskComplete"
         @quick-create="handleQuickCreateTask"
       />
@@ -1956,17 +2021,6 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       :recent-docs="recentBrowseDocs"
       @close="globalSearchOpen = false"
       @select-doc="handleSelectSearchHit"
-    />
-
-    <TaskDetailModal
-      :is-open="taskModalOpen"
-      :task="editingTask"
-      :lists="taskLists"
-      :default-list-id="defaultTaskListId"
-      :saving="taskModalSaving"
-      @close="taskModalOpen = false; editingTask = null"
-      @save="handleSaveTaskModal"
-      @delete="handleDeleteTask"
     />
 
     <ReminderCenterModal

@@ -3361,28 +3361,128 @@ html, body, #root { /* 根容器满屏铺开 */
 .rail-icon-purple { /* 我的任务统计快捷入口使用紫色区分 */
   color: #9265ec; /* 紫罗兰色 */
 }
-.rail-tool-btn { /* 顶部搜索与快捷新建按钮使用半透明白底 */
-  background: rgba(255, 255, 255, 0.6); /* 柔和区分工具与模块 */
-  margin-bottom: 3px; /* 底部微间距 */
-}
-[data-theme='dark'] .rail-tool-btn { /* 暗黑模式顶部工具按钮 */
-  background: rgba(255, 255, 255, 0.06); /* 微亮底色 */
-}
 .rail-module-list { /* 中间模块入口区域 */
   display: flex; /* 纵向排列 */
   flex-direction: column; /* 从上到下扩展 */
   gap: 4px; /* 入口间距 */
-  margin-top: 4px; /* 与工具按钮留白 */
+  margin-top: 2px; /* 顶部微留白 */
 }
-.rail-footer { /* 底部宽窄切换与快捷入口区 */
-  margin-top: auto; /* 推至底部 */
+.rail-history-section { /* 历史操作栏：固定位于应用栏下方约 2/5 高度处，内部独立滚动 */
+  margin-top: auto; /* 将历史区沉至距底部约 2/5 处 */
+  height: 36vh; /* 加上底部折叠区整体约占视口下方 2/5 高度 */
+  min-height: 140px; /* 小屏保证至少可展示若干条记录 */
+  max-height: 40vh; /* 防止过度上移侵占模块区 */
+  display: flex; /* 纵向弹性布局 */
+  flex-direction: column; /* 分隔线在上、列表在下 */
+  width: 100%; /* 占满栏宽 */
+  flex: none; /* 按视口比例固定高度 */
+}
+.rail-divider-row { /* 分隔线与右侧“↓关闭”操作行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 线条与按钮间距 */
+  padding: 0 6px 8px; /* 留白 */
+}
+.rail-divider-line { /* 水平细分隔线 */
+  flex: 1; /* 撑满左侧 */
+  height: 1px; /* 细线高度 */
+  background: rgba(155, 174, 204, 0.55); /* 柔和灰蓝分隔线 */
+}
+[data-theme='dark'] .rail-divider-line { /* 暗黑模式分隔线 */
+  background: var(--border-color); /* 复用暗黑边框 */
+}
+.rail-clear-all-btn { /* 分隔线右侧“↓关闭”按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: #7c8aa0; /* 柔和辅助灰 */
+  font: inherit; /* 继承字体 */
+  font-size: 11.5px; /* 紧凑字号 */
+  padding: 2px 4px; /* 轻量热区 */
+  border-radius: 5px; /* 圆角 */
+  display: inline-flex; /* 图文并排 */
+  align-items: center; /* 垂直居中 */
+  gap: 2px; /* 箭头与文字间距 */
+  cursor: pointer; /* 指针 */
+  flex: none; /* 不压缩 */
+}
+.rail-clear-all-btn:hover { /* 悬停反馈 */
+  background: rgba(255, 255, 255, 0.65); /* 浅白底 */
+  color: #182332; /* 加深文字 */
+}
+[data-theme='dark'] .rail-clear-all-btn:hover { /* 暗黑模式悬停 */
+  background: rgba(255, 255, 255, 0.1); /* 微亮底 */
+  color: #ffffff; /* 白字 */
+}
+.rail-history-list { /* 已打开文档与统计列表容器 */
   display: flex; /* 纵向排列 */
-  flex-direction: column; /* 从上到下 */
-  gap: 4px; /* 项间距 */
-  padding-top: 8px; /* 顶部留白 */
-  border-top: 1px solid rgba(185, 200, 224, 0.65); /* 分隔线 */
+  flex-direction: column; /* 堆叠 */
+  gap: 3px; /* 项间距 */
+  overflow-y: auto; /* 文档较多时内部滚动 */
+  min-height: 0; /* 允许滚动 */
+  padding-bottom: 6px; /* 底部缓冲 */
 }
-[data-theme='dark'] .rail-footer { /* 暗黑模式底部分隔线 */
+.rail-history-item { /* 单条已打开文档项容器（承载悬浮关闭按钮） */
+  position: relative; /* 定位右侧关闭按钮 */
+  width: 100%; /* 占满宽度 */
+  border-radius: 9px; /* 与按钮同圆角 */
+}
+.rail-history-item:hover .rail-history-btn,
+.rail-history-item.is-current .rail-history-btn { /* 悬浮或当前正在编辑时呈现浅白高亮底 */
+  background: rgba(255, 255, 255, 0.88); /* 浅白卡片底 */
+  color: #182332; /* 加深文字 */
+}
+[data-theme='dark'] .rail-history-item:hover .rail-history-btn,
+[data-theme='dark'] .rail-history-item.is-current .rail-history-btn { /* 暗黑模式悬浮/当前态 */
+  background: rgba(255, 255, 255, 0.1); /* 半透明亮底 */
+  color: #ffffff; /* 白字 */
+}
+.rail-history-item:hover .rail-history-btn { /* 宽栏悬浮时给右侧关闭按钮留出空间 */
+  padding-right: 32px; /* 避免标题文字被关闭按钮遮挡 */
+}
+.rail-item-close-btn { /* 悬浮显示的圆角灰色关闭按钮（复刻截图样式） */
+  position: absolute; /* 绝对定位在条目右侧 */
+  right: 6px; /* 右边距 */
+  top: 50%; /* 垂直居中 */
+  transform: translateY(-50%); /* 精确居中 */
+  width: 22px; /* 宽 */
+  height: 22px; /* 高 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 柔和圆角矩形 */
+  background: #e6e8ec; /* 截图同款浅灰按钮底 */
+  color: #4e5969; /* 深灰叉号 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 指针 */
+  opacity: 0; /* 默认隐藏 */
+  pointer-events: none; /* 隐藏时不拦截点击 */
+  transition: opacity 120ms ease, background-color 120ms ease; /* 柔和淡入 */
+}
+.rail-history-item:hover .rail-item-close-btn,
+.rail-item-close-btn:focus-visible { /* 悬浮在条目上方或键盘聚焦时显示关闭按钮 */
+  opacity: 1; /* 显示 */
+  pointer-events: auto; /* 允许点击 */
+}
+.rail-item-close-btn:hover { /* 关闭按钮自身悬停加深 */
+  background: #d8dce3; /* 加深灰底 */
+  color: #1f2329; /* 加深叉号 */
+}
+[data-theme='dark'] .rail-item-close-btn { /* 暗黑模式关闭按钮 */
+  background: #333842; /* 深灰底 */
+  color: #c9cdd4; /* 浅灰叉号 */
+}
+[data-theme='dark'] .rail-item-close-btn:hover { /* 暗黑模式悬停 */
+  background: #454c59; /* 稍亮灰底 */
+  color: #ffffff; /* 纯白叉号 */
+}
+.rail-bottom-fold { /* 底部宽窄切换固定区域 */
+  margin-top: 0; /* 紧贴历史操作栏下方 */
+  padding-top: 8px; /* 顶部留白 */
+  border-top: 1px solid rgba(185, 200, 224, 0.55); /* 底部分隔线 */
+  width: 100%; /* 占满栏宽 */
+  flex: none; /* 固定高度不压缩 */
+}
+[data-theme='dark'] .rail-bottom-fold { /* 暗黑模式底部分隔线 */
   border-top-color: var(--border-color); /* 复用暗黑边框 */
 }
 .rail-fold-btn { /* 宽窄切换按钮弱化字号 */
@@ -3407,11 +3507,15 @@ html, body, #root { /* 根容器满屏铺开 */
   font-size: 11.5px; /* 紧凑字号 */
   padding: 8px 2px; /* 紧凑内边距 */
 }
-.lark-app-rail.is-compact .rail-tool-btn { /* 窄栏搜索与新建变为圆形按钮 */
-  width: 38px; /* 固定宽高 */
-  height: 38px; /* 正圆形 */
-  border-radius: 50%; /* 圆形 */
-  padding: 0; /* 清空内边距 */
+.lark-app-rail.is-compact .rail-history-item:hover .rail-history-btn { /* 窄栏悬浮不额外加右内边距 */
+  padding-right: 2px; /* 保持居中 */
+}
+.lark-app-rail.is-compact .rail-item-close-btn { /* 窄栏模式悬浮关闭按钮置于右上角 */
+  top: 2px; /* 顶边距 */
+  right: 2px; /* 右边距 */
+  transform: none; /* 取消垂直居中偏移 */
+  width: 18px; /* 紧凑尺寸 */
+  height: 18px; /* 紧凑尺寸 */
 }
 
 /* ==================== 任务二级侧边栏样式 ==================== */
@@ -3535,40 +3639,37 @@ html, body, #root { /* 根容器满屏铺开 */
   border-radius: 3px; /* 柔和圆角 */
   flex: none; /* 禁止变形 */
 }
-.task-nav-item-wrap { /* 清单项容器（承载悬停重命名/删除按钮） */
+.task-nav-item-wrap { /* 清单项容器（支持右键菜单） */
   position: relative; /* 相对定位 */
   display: flex; /* 横向对齐 */
   align-items: center; /* 垂直居中 */
 }
-.task-list-row-actions { /* 悬停显示的清单迷你操作区 */
-  position: absolute; /* 覆盖在计数左侧 */
-  right: 26px; /* 避开右侧计数 */
-  display: none; /* 默认隐藏 */
-  gap: 2px; /* 按钮间距 */
-  background: var(--bg-sidebar); /* 遮住长名称尾部 */
-  padding-left: 4px; /* 左侧缓冲 */
+.task-nav-item-wrap.is-archived { /* 已归档清单轻微弱化展示 */
+  opacity: 0.72; /* 弱化透明度 */
 }
-.task-nav-item-wrap:hover .task-list-row-actions { /* 悬停展示 */
-  display: inline-flex; /* 显示操作 */
-}
-.task-list-mini-btn { /* 清单重命名/删除小图标按钮 */
-  width: 22px; /* 宽 */
-  height: 22px; /* 高 */
-  border: none; /* 无边框 */
-  border-radius: 4px; /* 圆角 */
+.task-archived-toggle { /* 已归档清单可折叠分组标题按钮 */
+  width: calc(100% - 16px); /* 与其他分组标题对齐 */
+  border: none; /* 清除按钮默认边框 */
+  border-top: 1px solid var(--border-color); /* 保留顶部分隔线 */
   background: transparent; /* 透明底 */
+  font: inherit; /* 继承字体 */
+  font-size: 12px; /* 辅助字号 */
   color: var(--text-secondary); /* 次要色 */
-  display: inline-flex; /* 居中 */
+  display: flex; /* 横向对齐 */
   align-items: center; /* 垂直居中 */
-  justify-content: center; /* 水平居中 */
+  gap: 4px; /* 箭头与文字间距 */
   cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+  padding-inline: 0; /* 与文字对齐 */
 }
-.task-list-mini-btn:hover { /* 悬停底色 */
-  background: var(--bg-hover); /* 浅灰悬停 */
+.task-archived-toggle:hover { /* 悬停加深 */
   color: var(--text-primary); /* 主色 */
 }
-.task-list-mini-btn.is-danger:hover { /* 删除危险色 */
-  color: var(--danger-color); /* 红色 */
+.task-archived-chevron { /* 归档展开箭头 */
+  transition: transform 140ms ease; /* 柔和旋转 */
+}
+.task-archived-chevron.is-collapsed { /* 折叠态朝右 */
+  transform: rotate(-90deg); /* 旋转 -90 度 */
 }
 
 /* ==================== 任务主工作区（列表 + 仪表盘） ==================== */
@@ -3694,36 +3795,164 @@ html, body, #root { /* 根容器满屏铺开 */
   gap: 10px; /* 控件间距 */
   flex-wrap: wrap; /* 窄屏换行 */
 }
-.tasks-select,
-.tasks-search-input { /* 筛选下拉与搜索输入框 */
+/* ==================== 全局统一下拉框样式（LarkSelect） ==================== */
+.lark-select-trigger { /* 统一下拉触发按钮基础样式 */
+  font: inherit; /* 继承全局字体 */
+  font-size: 13.5px; /* 统一字号 */
+  color: var(--text-primary); /* 主文字色 */
+  border-radius: 7px; /* 柔和圆角 */
+  display: inline-flex; /* 横向排列图标与文字 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 图标与文案间距 */
+  cursor: pointer; /* 指针 */
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; /* 柔和过渡 */
+}
+.lark-select-trigger.is-pill { /* 工具栏胶囊变体（复刻飞书“全部任务 / 筛选”触发按钮） */
+  height: 32px; /* 与工具栏按钮等高 */
+  padding: 0 11px; /* 横向留白 */
+  border: none; /* 无边框 */
+  background: transparent; /* 默认透明 */
+}
+.lark-select-trigger.is-pill:hover:not(:disabled),
+.lark-select-trigger.is-pill.is-open { /* 悬停或展开浅灰底 */
+  background: var(--bg-hover); /* 浅灰胶囊底 */
+}
+.lark-select-trigger.is-pill.is-active { /* 激活非默认筛选呈淡蓝底蓝字 */
+  background: var(--bg-active); /* 淡蓝底 */
+  color: #205df1; /* 飞书蓝 */
+}
+.lark-select-trigger.is-field { /* 表单/浮层输入变体（替换全部原生 <select>） */
+  width: 100%; /* 撑满表单列 */
+  height: 36px; /* 与输入框等高 */
+  padding: 0 10px; /* 左右内边距 */
+  border: 1px solid var(--border-color); /* 细灰边框 */
+  background: var(--bg-surface); /* 表面底色 */
+  justify-content: space-between; /* 文字靠左、箭头靠右 */
+}
+.lark-select-trigger.is-field:hover:not(:disabled) { /* 悬停浅灰底 */
+  background: var(--bg-hover); /* 悬停底色 */
+}
+.lark-select-trigger.is-field.is-open { /* 展开态蓝框高亮 */
+  border-color: #205df1; /* 品牌蓝边框 */
+  background: var(--bg-surface); /* 保持表面底 */
+}
+.lark-select-trigger.is-disabled { /* 禁用状态 */
+  opacity: 0.55; /* 弱化 */
+  cursor: not-allowed; /* 禁止指针 */
+}
+.lark-select-label { /* 选中项文案单行省略 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.lark-select-chevron { /* 表单模式右侧小箭头 */
+  color: var(--text-muted); /* 弱化灰 */
+  flex: none; /* 不压缩 */
+  transition: transform 140ms ease; /* 展开旋转 */
+}
+.lark-select-chevron.is-open { /* 展开时箭头朝上 */
+  transform: rotate(180deg); /* 旋转 180 度 */
+  color: #205df1; /* 品牌蓝 */
+}
+.lark-select-menu { /* 全局统一白色圆角阴影下拉菜单（Teleport 挂载至 body 防裁剪） */
+  position: fixed; /* 视口固定定位 */
+  z-index: 2600; /* 高于模态框与单元格浮层 */
+  padding: 6px; /* 菜单内边距 */
+  background: var(--bg-surface); /* 白色/暗黑卡片底 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 10px; /* 柔和圆角 */
+  box-shadow: var(--shadow-popup); /* 浮层阴影 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 2px; /* 选项间距 */
+  max-height: 260px; /* 选项过多时内部滚动 */
+  overflow-y: auto; /* 纵向滚动 */
+}
+.lark-select-option { /* 单个下拉选项行 */
+  width: 100%; /* 整行可点 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 默认主文字色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13.5px; /* 字号 */
+  padding: 8px 12px; /* 宽敞点击热区 */
+  border-radius: 7px; /* 悬停圆角 */
+  display: flex; /* 两端分布 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 文字靠左、蓝勾靠右 */
+  gap: 12px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+  white-space: nowrap; /* 单行不换行 */
+}
+.lark-select-option:hover { /* 选项悬停浅灰底 */
+  background: var(--bg-hover); /* 悬停底色 */
+}
+.lark-select-option.is-selected { /* 当前选中项蓝字与蓝勾 */
+  color: #205df1; /* 飞书蓝 */
+  font-weight: 500; /* 轻微加粗 */
+}
+.lark-select-option-label { /* 选项文案防溢出 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+}
+.lark-select-check { /* 右侧蓝色对勾图标 */
+  color: #205df1; /* 飞书蓝 */
+  flex: none; /* 不压缩 */
+}
+.tasks-search-input { /* 列表搜索框靠右弱底色 */
   font: inherit; /* 继承字体 */
   font-size: 13px; /* 辅助字号 */
   color: var(--text-primary); /* 主文字色 */
-  background: var(--bg-surface); /* 卡片表面底 */
-  border: 1px solid var(--border-color); /* 细边框 */
+  border: 1px solid transparent; /* 默认隐去边框 */
   border-radius: 6px; /* 圆角 */
   padding: 6px 11px; /* 内边距 */
   outline: none; /* 自定义焦点 */
-}
-.tasks-select { /* 下拉框指针 */
-  cursor: pointer; /* 指针 */
-}
-.tasks-search-input { /* 列表搜索框靠右弱底色 */
   margin-left: auto; /* 推至右侧 */
   width: 200px; /* 固定宽度 */
   background: var(--bg-sidebar); /* 弱底色 */
-  border-color: transparent; /* 默认隐去边框 */
 }
 .tasks-search-input:focus { /* 搜索框聚焦高亮 */
   border-color: var(--brand-primary); /* 品牌蓝边框 */
   background: var(--bg-surface); /* 表面白底 */
 }
 .tasks-table-head,
-.tasks-row { /* 列表表头与数据行五列网格 */
+.tasks-row { /* 列表表头与数据行六列网格（标题、开始、截止、清单、创建时间、删除） */
   display: grid; /* 网格布局 */
-  grid-template-columns: minmax(220px, 2.4fr) 1fr 1fr 1fr 1fr; /* 标题列宽，其余四列等宽 */
+  grid-template-columns: minmax(220px, 2.3fr) minmax(120px, 1fr) minmax(135px, 1.05fr) minmax(120px, 1fr) minmax(135px, 1fr) 32px; /* 合理分配六列 */
   align-items: center; /* 垂直居中 */
   font-size: 13px; /* 行字号 */
+}
+.tasks-head-col { /* 表头带小图标列 */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 5px; /* 图标与文字间距 */
+}
+.tasks-head-sort-btn { /* 可点击排序的创建时间表头 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 同表头字号 */
+  padding: 4px 6px; /* 轻量热区 */
+  margin-left: -6px; /* 左对齐列边界 */
+  border-radius: 5px; /* 圆角 */
+  display: inline-flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 5px; /* 间距 */
+  cursor: pointer; /* 指针 */
+}
+.tasks-head-sort-btn:hover,
+.tasks-head-sort-btn.is-sorted { /* 悬停或已排序高亮 */
+  background: var(--bg-hover); /* 浅灰底 */
+  color: var(--brand-primary); /* 品牌蓝 */
+}
+.tasks-sort-badge { /* 排序方向小标签 */
+  font-size: 11px; /* 小字号 */
+  padding: 1px 4px; /* 内边距 */
+  border-radius: 4px; /* 圆角 */
+  background: var(--bg-active); /* 淡蓝底 */
+  color: var(--brand-primary); /* 品牌蓝 */
 }
 .tasks-table-head { /* 列表表头行 */
   min-height: 36px; /* 紧凑表头高度 */
@@ -4308,15 +4537,375 @@ html, body, #root { /* 根容器满屏铺开 */
   font-weight: 500; /* 中等字重 */
 }
 
+.tasks-row.is-highlighted { /* 提醒跳转定位时的蓝色高亮反馈 */
+  background: var(--bg-active); /* 淡蓝高亮 */
+}
+.tasks-inline-create-row { /* 顶部行内新建任务行 */
+  background: rgba(51, 112, 255, 0.04); /* 淡蓝底提示新增中 */
+}
+.tasks-checkbox-placeholder { /* 新增行占位空心圆 */
+  width: 17px; /* 宽 */
+  height: 17px; /* 高 */
+  border: 1.5px dashed #a0aabb; /* 虚线圆 */
+  border-radius: 50%; /* 正圆 */
+  flex: none; /* 不压缩 */
+}
+.tasks-title-cell.is-editing { /* 标题单元格行内编辑态（复刻截图蓝色边框输入框） */
+  padding-right: 6px; /* 右侧微留白 */
+}
+.tasks-inline-title-input { /* 行内标题输入框 */
+  flex: 1; /* 占满标题列 */
+  min-width: 0; /* 允许收缩 */
+  height: 34px; /* 与行高协调 */
+  padding: 0 10px; /* 内边距 */
+  border: 1.5px solid var(--brand-primary); /* 飞书蓝焦点边框 */
+  border-radius: 6px; /* 圆角 */
+  background: var(--bg-surface); /* 表面白底 */
+  color: var(--text-primary); /* 主文字色 */
+  font: inherit; /* 继承字体 */
+  font-size: 14px; /* 标题字号 */
+  outline: none; /* 取消默认外框 */
+}
+.tasks-editable-cell { /* 可点击编辑的开始时间、截止时间、所属清单单元格 */
+  position: relative; /* 定位右侧清除叉号 */
+  height: 36px; /* 统一单元格编辑框高度 */
+  padding: 0 8px; /* 横向留白 */
+  margin: 0 2px; /* 单元格间隙 */
+  border: 1.5px solid transparent; /* 预留激活态蓝框 */
+  border-radius: 6px; /* 圆角 */
+  display: inline-flex; /* 横向对齐内容与图标 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.tasks-editable-cell:hover { /* 单元格悬停提示可点 */
+  background: rgba(51, 112, 255, 0.06); /* 极浅蓝底 */
+}
+.tasks-editable-cell.is-cell-active { /* 展开浮层时当前单元格蓝框高亮（复刻截图） */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+  background: var(--bg-surface); /* 表面白底 */
+}
+.tasks-editable-cell.is-late { /* 逾期红字 */
+  color: #d64045; /* 警示红 */
+  font-weight: 500; /* 半粗 */
+}
+.tasks-editable-cell.is-today { /* 今日未逾期蓝字 */
+  color: #205df1; /* 品牌蓝 */
+  font-weight: 500; /* 半粗 */
+}
+.tasks-cell-text { /* 时间文本单行省略 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.tasks-cell-clear-btn { /* 时间单元格悬浮清除叉号 */
+  margin-left: auto; /* 推至单元格右侧 */
+  width: 18px; /* 宽 */
+  height: 18px; /* 高 */
+  border: none; /* 无边框 */
+  border-radius: 4px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-muted); /* 弱化灰 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 指针 */
+  opacity: 0; /* 默认隐藏 */
+  flex: none; /* 不压缩 */
+}
+.tasks-editable-cell:hover .tasks-cell-clear-btn,
+.tasks-editable-cell.is-cell-active .tasks-cell-clear-btn { /* 悬浮或激活时显现叉号 */
+  opacity: 1; /* 显示 */
+}
+.tasks-cell-clear-btn:hover { /* 悬停加深 */
+  background: var(--bg-hover); /* 灰底 */
+  color: var(--text-primary); /* 深字 */
+}
+.tasks-list-pill { /* 所属清单浅灰胶囊标签（复刻截图样式） */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 色点与名称间距 */
+  max-width: 100%; /* 防溢出 */
+  padding: 3px 9px; /* 胶囊内边距 */
+  border-radius: 6px; /* 柔和圆角 */
+  background: var(--bg-hover); /* 浅灰底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 12.5px; /* 标签字号 */
+}
+.tasks-list-name { /* 清单名称单行省略 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.tasks-created-cell { /* 创建时间可点击单元格 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-muted); /* 弱化灰 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 辅助字号 */
+  padding: 6px 6px; /* 热区 */
+  border-radius: 5px; /* 圆角 */
+  text-align: left; /* 左对齐 */
+  cursor: pointer; /* 指针 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.tasks-created-cell:hover { /* 悬停反馈 */
+  background: var(--bg-hover); /* 浅灰底 */
+  color: var(--text-primary); /* 加深 */
+}
+.tasks-row-delete-btn { /* 行尾悬停删除按钮 */
+  width: 26px; /* 宽 */
+  height: 26px; /* 高 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-muted); /* 弱化色 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 指针 */
+  opacity: 0; /* 默认隐藏 */
+}
+.tasks-row:hover .tasks-row-delete-btn,
+.tasks-row-delete-btn:focus-visible { /* 悬浮行时显现删除按钮 */
+  opacity: 1; /* 显示 */
+}
+.tasks-row-delete-btn:hover { /* 悬停危险红 */
+  background: rgba(245, 74, 69, 0.12); /* 浅红底 */
+  color: var(--danger-color); /* 危险红 */
+}
+
+/* ==================== 单元格内联悬浮选择器（日历 / 清单 / 创建时间） ==================== */
+.task-inline-popover { /* 悬浮卡片公共样式 */
+  position: fixed; /* 视口固定定位防滚动裁剪 */
+  z-index: 1300; /* 位于表格与侧栏之上 */
+  background: var(--bg-surface); /* 表面底色 */
+  color: var(--text-primary); /* 主文字色 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 10px; /* 圆角 */
+  box-shadow: var(--shadow-popup); /* 浮层阴影 */
+}
+.task-schedule-popover { /* 日历 + 具体时间 + 提醒浮层 */
+  width: 286px; /* 紧凑日历宽度 */
+  padding: 14px; /* 内边距 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 堆叠 */
+  gap: 10px; /* 间距 */
+}
+.task-pop-cal-head { /* 年月标题与左右翻月 */
+  display: flex; /* 两端对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+}
+.task-pop-cal-title { /* 年月文字 */
+  font-size: 14px; /* 字号 */
+  font-weight: 600; /* 半粗 */
+}
+.task-pop-cal-navs { /* 翻月按钮组 */
+  display: inline-flex; /* 横向对齐 */
+  gap: 2px; /* 间距 */
+}
+.task-pop-inputs { /* 开始与截止输入框组 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 上下排布 */
+  gap: 8px; /* 间距 */
+}
+.task-pop-input-row { /* 单个日期+时刻输入行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  padding: 4px 8px; /* 内边距 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 7px; /* 圆角 */
+  background: var(--bg-surface); /* 表面底 */
+}
+.task-pop-input-row.is-focused { /* 聚焦字段蓝框高亮 */
+  border-color: var(--brand-primary); /* 品牌蓝 */
+}
+.task-pop-date-input { /* 日期文本输入框 */
+  flex: 1; /* 占满左侧 */
+  min-width: 0; /* 防溢出 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.task-pop-time-input { /* 具体时刻输入 */
+  width: 84px; /* 固定宽 */
+  border: none; /* 无边框 */
+  border-left: 1px solid var(--border-color); /* 分隔线 */
+  padding-left: 6px; /* 留白 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.task-pop-checkbox { /* 具体时间勾选行 */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 7px; /* 间距 */
+  font-size: 13px; /* 字号 */
+  color: var(--text-primary); /* 主色 */
+  cursor: pointer; /* 指针 */
+}
+.task-pop-reminder-row { /* 到期提醒下拉行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 7px; /* 间距 */
+  padding-top: 8px; /* 上留白 */
+  border-top: 1px solid var(--border-color); /* 分隔线 */
+  font-size: 13px; /* 字号 */
+}
+.task-pop-bell { /* 提醒图标 */
+  color: var(--text-secondary); /* 次要色 */
+  flex: none; /* 不压缩 */
+}
+.task-pop-reminder-label { /* 提醒标题 */
+  color: var(--text-secondary); /* 次要色 */
+  flex: none; /* 不压缩 */
+}
+.task-pop-reminder-select-wrap { /* 提醒浮层内全局下拉框容器 */
+  flex: 1; /* 占满剩余空间 */
+  min-width: 0; /* 防溢出 */
+}
+.task-pop-reminder-select-wrap .lark-select-trigger.is-field { /* 紧凑高度适配日历浮层 */
+  height: 30px; /* 紧凑高度 */
+  font-size: 12.5px; /* 紧凑字号 */
+  padding: 0 8px; /* 紧凑留白 */
+}
+.task-pop-hint { /* 提醒预览或错误提示 */
+  margin: 0; /* 清边距 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.task-pop-hint.is-error { /* 校验报错红字 */
+  color: var(--danger-color); /* 危险红 */
+}
+.task-pop-footer { /* 底部全部清除与确定按钮行 */
+  display: flex; /* 两端分布 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右对齐 */
+  padding-top: 8px; /* 顶部留白 */
+  border-top: 1px solid var(--border-color); /* 分隔线 */
+}
+.task-pop-clear-btn { /* 全部清除按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要色 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 字号 */
+  padding: 4px 8px; /* 热区 */
+  border-radius: 6px; /* 圆角 */
+  cursor: pointer; /* 指针 */
+}
+.task-pop-clear-btn:hover { /* 悬停加深 */
+  background: var(--bg-hover); /* 灰底 */
+  color: var(--text-primary); /* 主色 */
+}
+.task-pop-confirm-btn { /* 确定保存按钮 */
+  border: none; /* 无边框 */
+  background: #205df1; /* 品牌蓝 */
+  color: #ffffff; /* 白字 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 字号 */
+  padding: 5px 14px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  cursor: pointer; /* 指针 */
+}
+.task-pop-confirm-btn:hover { /* 悬停加深 */
+  background: #194fd4; /* 加深蓝 */
+}
+.task-list-popover { /* 所属清单搜索/新建浮层 */
+  padding: 10px; /* 内边距 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 8px; /* 间距 */
+}
+.task-list-pop-input { /* 搜索或新建清单输入框 */
+  width: 100%; /* 占满宽度 */
+  height: 34px; /* 高度 */
+  padding: 0 10px; /* 内边距 */
+  border: 1.5px solid var(--brand-primary); /* 蓝色焦点框 */
+  border-radius: 7px; /* 圆角 */
+  background: var(--bg-surface); /* 表面底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.task-list-pop-options { /* 清单选项滚动容器 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 2px; /* 间距 */
+  max-height: 210px; /* 防过高 */
+  overflow-y: auto; /* 滚动 */
+}
+.task-list-pop-option { /* 单个清单选项 */
+  width: 100%; /* 整行可点 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  padding: 7px 8px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+}
+.task-list-pop-option:hover { /* 悬停高亮 */
+  background: var(--bg-hover); /* 浅灰底 */
+}
+.task-list-pop-option.is-create { /* 新建清单选项蓝字 */
+  color: var(--brand-primary); /* 品牌蓝 */
+}
+.task-list-pop-name { /* 清单名称省略 */
+  flex: 1; /* 占满空间 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.task-list-pop-check { /* 当前选中蓝对勾 */
+  color: #205df1; /* 品牌蓝 */
+  flex: none; /* 不压缩 */
+}
+.task-created-popover { /* 创建时间详情浮层 */
+  padding: 10px 14px; /* 内边距 */
+  min-width: 240px; /* 最小宽度 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 6px; /* 间距 */
+  font-size: 12.5px; /* 字号 */
+}
+.task-created-row { /* 创建/更新时间单行 */
+  display: flex; /* 两端对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 14px; /* 间距 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.task-created-row strong { /* 时间值加粗 */
+  font-weight: 500; /* 中等字重 */
+  color: var(--text-primary); /* 主色 */
+}
+
 /* ==================== 响应式断点适配 ==================== */
-@media (max-width: 1180px) { /* 中屏隐藏开始时间列，优先保留截止与提醒 */
+@media (max-width: 1180px) { /* 中屏隐藏开始时间列，优先保留截止、清单与创建时间 */
   .tasks-table-head,
   .tasks-row {
-    grid-template-columns: minmax(180px, 2fr) 1fr 1fr 1fr; /* 缩为四列 */
+    grid-template-columns: minmax(180px, 2fr) minmax(120px, 1fr) minmax(110px, 1fr) minmax(115px, 1fr) 32px; /* 缩为五列 */
   }
   .tasks-table-head > :nth-child(2),
   .tasks-row > :nth-child(2) {
-    display: none; /* 隐藏开始时间，详情仍可编辑 */
+    display: none; /* 隐藏开始时间，点击截止时间浮层仍可同时编辑开始时间 */
   }
 }
 @media (max-width: 860px) { /* 小屏仪表盘双列指标、图表全宽 */
