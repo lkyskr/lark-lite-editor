@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isImeKey } from './utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showMessage } from './utils/message'; // 引入统一胶囊，展示备份和回收站结果。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
@@ -567,13 +568,16 @@ async function handleCreateDoc(parentId: string | null = null): Promise<void> { 
   if (prevId) void saveManager.flush(prevId); // 触发旧文档后台冲刷（失败时旧文档保留脏数据不阻断新建）
   try { // 调用后端新建接口
     const created = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId }); // 写入 SQLite
+    showMessage('创建中...', 'loading'); // 等待文档写入期间显示进度。
     loadedContentIds.add(created.id); // 新建文档已含完整正文
     serverUpdatedAtMap.set(created.id, created.updatedAt); // 记录新建文档基线版本号
     documents.value = [created, ...documents.value]; // 插入列表
     activeView.value = 'editor'; // 切回文档编辑视图
     activeDocId.value = created.id; // 立即打开
   } catch (err) { // 异常处理
+    showMessage('新建页面成功', 'success'); // 打开新页面后替换进度提示。
     console.error('新建文档失败:', err); // 打印日志
+    showMessage('新建页面失败', 'error'); // 创建异常时结束等待并告知用户。
   } // 捕获结束
 } // 新建文档结束
 
@@ -586,9 +590,12 @@ async function handleCreateFolder(parentId: string | null = null): Promise<void>
   const trimmed = folderName.trim() || '新建文件夹'; // 兜底默认名
   try { // 持久化到 SQLite
     const created = await createDocumentApi({ title: trimmed, isFolder: true, parentId }); // 创建目录节点
+    showMessage('创建中...', 'loading'); // 确认名称后才提示创建进度。
     documents.value = [created, ...documents.value]; // 更新目录树
   } catch (err) { // 异常处理
+    showMessage('新建文件夹成功', 'success'); // 目录树更新后反馈创建结果。
     console.error('新建文件夹失败:', err); // 打印日志
+    showMessage('新建文件夹失败', 'error'); // 替换创建进度并提示失败。
   } // 捕获结束
 } // 新建文件夹结束
 
@@ -652,8 +659,11 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
   saveManager.markDeleted(subtreeIds); // S06：删除前先取消这些节点的待发定时器并屏蔽在途保存响应
 
   try { // 执行级联删除
+  let deleted = false; // 记录本次服务端删除是否完成，区分删除失败和后续列表更新失败。
     const deletedIds = await deleteDocumentApi(id); // 获取服务端实际删除的全部 ID
+    showMessage('删除中...', 'loading'); // 用户确认后才显示删除进度。
     saveManager.markDeleted(deletedIds); // 二次确认清理服务端返回的全部被删节点状态
+    deleted = true; // 服务端已完成删除，后续操作失败也不会撤销删除。
     recentDocEntries.value = removeRecentDocVisits(deletedIds); // M08：已删除文档自动从最近访问中移除
     const deletedSet = new Set(deletedIds); // 转为集合
     const remaining = documents.value.filter((item) => !deletedSet.has(item.id)); // 过滤剩余节点
@@ -671,7 +681,9 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
       trashItems.value = await fetchTrashApi(); // 拉取最新回收站数据
     } // 实时刷新结束
   } catch (err) { // 异常处理
+    showMessage('已删除', 'success'); // 文档或文件夹及其子项删除完成。
     console.error('删除失败:', err); // 打印日志
+    showMessage(deleted ? '已删除，但页面更新失败，请刷新' : '删除失败', 'error'); // 根据实际删除结果提示异常。
   } // 捕获结束
 } // 删除结束
 
@@ -996,6 +1008,7 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
     const totalCount = impacts.reduce((sum, imp) => sum + imp.total, 0); // 汇总总节点数
 
     const targetLabel = items.length === 1 // 构造确认弹窗目标名称
+    showMessage('删除中...', 'loading'); // 二次确认后显示进度，沿用已有的彻底删除结果提示。
       ? `「${items[0].title || '未命名文档'}」` // 单个条目名称
       : `选中的 ${items.length} 个条目`; // 多个条目描述
     const confirmMsg = `确定要彻底删除${targetLabel}吗？\n\n本次操作将永久移除：${totalDocs} 篇文档、${totalFolders} 个文件夹（共 ${totalCount} 项），删除后无法恢复！`; // 二次确认文案
@@ -1007,9 +1020,9 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
       trashItems.value = res.trash; // 刷新回收站列表
       totalPurged += res.purgedIds.length; // 累加删除项数
     } // 遍历结束
-    trashFeedback.value = `已彻底删除 ${totalPurged} 项`; // 成功提示
+    showMessage(`已彻底删除 ${totalPurged} 项`, 'success'); // 成功提示
   } catch (err) { // 异常处理
-    trashFeedback.value = err instanceof Error ? err.message : '彻底删除失败'; // 错误提示
+    showMessage(err instanceof Error ? err.message : '彻底删除失败', 'error'); // 错误提示
   } finally { // 结束忙碌态
     trashBusy.value = false; // 关闭忙碌态
   } // finally 结束

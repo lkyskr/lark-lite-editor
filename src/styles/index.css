@@ -3106,3 +3106,61 @@ html, body, #root { /* 根容器满屏铺开 */
   font-size: 13.5px; /* 字号 */
   outline: none; /* 去除默认外框 */
 } /* 选择框结束 */
+
+/* 全局灵动岛消息：黑色胶囊与参考图保持一致，独立于页面主题。 */
+.app-message {
+  position: fixed; /* 固定在视口顶部，不挤占编辑区域。 */
+  inset: 16px auto auto 50%; /* 顶部留白并以视口中线作为锚点。 */
+  transform: translateX(-50%); /* 将胶囊自身水平居中。 */
+  margin: 0; /* 清除 Popover 的默认居中外边距。 */
+  box-sizing: border-box; /* 限宽包含边框与内边距。 */
+  width: max-content; /* 根据消息长度自然扩展。 */
+  min-width: min(320px, calc(100vw - 32px)); /* 短消息维持舒展的胶囊宽度。 */
+  max-width: min(640px, calc(100vw - 32px)); /* 长消息与小屏幕均不溢出视口。 */
+  padding: 16px 28px; /* 为图标和文字提供适当呼吸空间。 */
+  display: flex; /* 将状态图标和文案横向排列。 */
+  align-items: center; /* 长文案时图标保持垂直居中。 */
+  justify-content: space-between; /* 对应参考图左右两端分布。 */
+  gap: 28px; /* 保持图标与文案的最小距离。 */
+  border: 1px solid #ffffff1a; /* 暗色背景下保留轻微轮廓。 */
+  border-radius: 32px; /* 营造顶部灵动岛胶囊形状。 */
+  background: #000; /* 使用参考图中的纯黑底色。 */
+  color: #fff; /* 保证正文具有足够对比度。 */
+  box-shadow: 0 8px 28px #00000024; /* 浅色页面中提供轻微悬浮感。 */
+  font-size: 15px; /* 保持提示文字易读。 */
+  line-height: 1.5; /* 为多行反馈提供阅读间距。 */
+  z-index: 2147483647; /* 不支持顶层 Popover 时仍覆盖应用内浮层。 */
+  pointer-events: none; /* 提示不拦截编辑器和顶部工具栏操作。 */
+  animation: app-message-enter 220ms ease-out; /* 用户操作后以轻量展开动效呈现。 */
+}
+.app-message-icon {
+  flex: 0 0 24px; /* 固定图标宽度，避免被长文案挤压。 */
+  text-align: center; /* 图标在固定容器内居中。 */
+  font-size: 25px; /* 对勾比正文更醒目。 */
+  line-height: 1; /* 避免图标额外增高胶囊。 */
+  color: #79b8ff; /* 说明类型使用蓝色。 */
+}
+.app-message--loading .app-message-icon { /* 在消息图标位置绘制蓝色进度环。 */
+  box-sizing: border-box; /* 将边框计入图标尺寸。 */
+  flex-basis: 18px; /* 将环的外径设为 18 像素。 */
+  height: 18px; /* 保持宽高相同。 */
+  margin-inline: 3px; /* 与其他图标占用相同宽度。 */
+  border: 2px solid currentColor; /* 沿用说明消息的蓝色。 */
+  border-right-color: transparent; /* 留出缺口以显示旋转方向。 */
+  border-radius: 50%; /* 绘制圆环。 */
+  animation: lark-spin 800ms linear infinite; /* 复用已有旋转动画。 */
+}
+.app-message--success .app-message-icon { color: #28d85d; /* 成功使用参考图的绿色对勾。 */ }
+.app-message--error .app-message-icon { color: #ff6b6b; /* 失败用红色区分，同时保留文字说明。 */ }
+.app-message-content {
+  white-space: pre-wrap; /* 保留原反馈的换行信息。 */
+  overflow-wrap: anywhere; /* 备份编号等长连续文本允许换行。 */
+}
+@keyframes app-message-enter {
+  from { opacity: 0; transform: translate(-50%, -8px) scale(.94); /* 从顶部轻微展开。 */ }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); /* 稳定停留在顶部中央。 */ }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-message { animation: none; /* 尊重系统减少动态效果设置。 */ }
+  .app-message--loading .app-message-icon { animation: none; /* 减少动态效果时保留静态环。 */ }
+}
