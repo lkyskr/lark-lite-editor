@@ -5,6 +5,7 @@ import { onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { useEditor, EditorContent, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 钩子与编辑容器
 import type { Editor as CoreEditor } from '@tiptap/core'; // 引入内核编辑器类型供辅助函数复用
 import StarterKit from '@tiptap/starter-kit'; // 引入基础富文本套件
+import { Clipboard } from '../../extensions/Clipboard'; // 过滤外部粘贴格式并隔离文字粘贴的撤销步骤。
 import Placeholder from '@tiptap/extension-placeholder'; // 引入占位提示扩展
 import Underline from '@tiptap/extension-underline'; // 引入下划线扩展
 import TextStyle from '@tiptap/extension-text-style'; // 引入文字样式基础扩展
@@ -136,6 +137,7 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
     LarkCodeBlockExtension, // 多语言高亮代码块
     HeadingFold, // 依据标题级别隐藏其正文，保留导出内容。
     SlashCommandExtension, // 斜杠命令 / 菜单
+    Clipboard, // 文字粘贴保留语义格式，图片文件仍由上传入口处理。
   ], // 扩展数组结束
   content: props.doc.content, // 加载初始文档 HTML
   editorProps: { // 配置底层 ProseMirror 属性
