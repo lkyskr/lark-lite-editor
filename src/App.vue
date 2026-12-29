@@ -1258,7 +1258,9 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
           :focus-replace="findBarFocusReplace"
           @close="findBarOpen = false"
         />
+        <!-- 按文档 ID 隔离编辑器及撤销栈，避免撤销时把上一篇正文写入当前文档。 -->
         <LarkEditor
+          :key="activeDoc.id"
           :doc="activeDoc"
           @change-title="updateActiveDoc({ title: $event })"
           @change-icon="updateActiveDoc({ icon: $event })"

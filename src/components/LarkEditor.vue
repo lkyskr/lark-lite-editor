@@ -183,7 +183,7 @@ watch( // 切换左侧文档或外部同步（草稿恢复/冲突重载）时静
     const targetHtml = nextContent || '<p></p>'; // 兜底空段落
     if (nextId === prevId && instance.getHTML() === targetHtml) return; // 同文档打字回流内容一致时跳过避免光标跳动
     isSyncingDoc.value = true; // 开启静默同步锁
-    instance.commands.setContent(targetHtml, false); // 替换正文
+    instance.chain().setMeta('addToHistory', false).setContent(targetHtml, false).run(); // 异步加载与外部同步不属于用户输入，禁止撤销到加载前的占位正文。
     emit('outline-change', extractHeadings(instance)); // 刷新大纲
     emit('word-count-change', countCharacters(instance)); // 刷新字数
     isSyncingDoc.value = false; // 释放锁
