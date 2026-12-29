@@ -1,0 +1,91 @@
+/* ==================== 任务仪表盘网格与图表 ==================== */
+.tasks-stats-grid { /* 四指标 + 两图表网格 */
+  display: grid; /* 网格布局 */
+  grid-template-columns: repeat(4, 1fr); /* 四列等分 */
+  gap: 16px; /* 卡片间距 */
+}
+.tasks-kpi-card,
+.tasks-chart-card { /* 指标卡与图表卡公共卡片样式 */
+  background: var(--bg-surface); /* 白色/暗黑表面 */
+  border-radius: 12px; /* 柔和圆角 */
+  padding: 22px; /* 内边距 */
+  min-width: 0; /* 防溢出 */
+  border: 1px solid transparent; /* 预留悬停边框 */
+}
+.tasks-kpi-card { /* 可点击指标卡 */
+  text-align: left; /* 左对齐 */
+  cursor: pointer; /* 指针提示可下钻 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 标签在上数字在下 */
+  transition: border-color 140ms ease, transform 140ms ease; /* 柔和反馈 */
+}
+.tasks-kpi-card:hover { /* 悬停蓝框提示可查看明细 */
+  border-color: #8cabfa; /* 浅蓝边框 */
+}
+.tasks-kpi-label { /* 指标名称 */
+  font-size: 13px; /* 辅助字号 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.tasks-kpi-value { /* 大号指标数字 */
+  display: block; /* 独占一行 */
+  margin-top: 8px; /* 顶部间距 */
+  font-size: 36px; /* 大字号 */
+  font-weight: 600; /* 半粗体 */
+  line-height: 1.15; /* 紧凑行高 */
+  color: var(--kpi-ink); /* 继承语义色 */
+}
+.tasks-chart-card { /* 图表卡各占两列（半宽） */
+  grid-column: span 2; /* 跨两列 */
+}
+.tasks-chart-card h3 { /* 图表标题 */
+  margin: 0 0 14px; /* 底部留白 */
+  font-size: 15px; /* 标题字号 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-primary); /* 主色 */
+}
+.tasks-progress-list { /* 清单进度列表 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 14px; /* 项间距 */
+}
+.tasks-progress-meta { /* 进度条上方名称与比例 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 间距 */
+  font-size: 13.5px; /* 字号 */
+  margin-bottom: 6px; /* 与进度条间距 */
+}
+.tasks-progress-name { /* 清单名称 */
+  color: var(--text-primary); /* 主色 */
+}
+.tasks-progress-ratio { /* 完成比靠右 */
+  margin-left: auto; /* 右对齐 */
+  font-style: normal; /* 常规 */
+  font-size: 12.5px; /* 字号 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.tasks-progress-bar { /* 清单完成进度条 */
+  width: 100%; /* 占满宽度 */
+  height: 12px; /* 进度条高度 */
+  accent-color: #3678fa; /* 飞书蓝 */
+}
+.tasks-donut-ring { /* 三段互斥状态环形图 */
+  margin: 18px auto 16px; /* 居中 */
+  width: 164px; /* 直径 */
+  height: 164px; /* 直径 */
+  border-radius: 50%; /* 正圆 */
+  display: grid; /* 居中百分比 */
+  place-items: center; /* 居中 */
+  font-size: 25px; /* 中心完成率字号 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-primary); /* 主色 */
+  background: radial-gradient(var(--bg-surface) 53%, transparent 54%), conic-gradient(#22b475 var(--done), #ffb330 0 var(--open), #ef6064 0); /* 绿已完成 / 黄待办未逾期 / 红已逾期 */
+}
+.tasks-donut-legend { /* 环图下方图例说明 */
+  display: flex; /* 横向居中 */
+  justify-content: center; /* 居中 */
+  flex-wrap: wrap; /* 窄屏换行 */
+  gap: 14px; /* 项间距 */
+  font-size: 13px; /* 辅助字号 */
+  color: var(--text-secondary); /* 次要色 */
+}

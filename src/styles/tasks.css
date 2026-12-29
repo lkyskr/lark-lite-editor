@@ -1,0 +1,277 @@
+/* ==================== 任务二级侧边栏样式 ==================== */
+.task-sidebar { /* 任务模块第二栏 */
+  width: 236px; /* 与原型 226-240px 协调 */
+  min-width: 236px; /* 禁止被压窄 */
+  background-color: var(--bg-sidebar); /* 沿用工作区浅灰/暗黑侧栏底色 */
+  border-right: 1px solid var(--border-color); /* 右侧分割线 */
+  display: flex; /* 纵向弹性布局 */
+  flex-direction: column; /* 顶栏 + 滚动目录 */
+  user-select: none; /* 禁止误选 */
+}
+.task-sidebar-head { /* 任务侧栏顶部标题区 */
+  height: 54px; /* 与右侧顶栏对齐 */
+  padding: 0 16px; /* 横向留白 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+}
+.task-sidebar-brand { /* 蓝色任务图标与标题 */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 间距 */
+  font-size: 17px; /* 模块主标题字号 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-primary); /* 主文字色 */
+}
+.task-brand-badge { /* 蓝色圆角图标底块 */
+  width: 28px; /* 宽 */
+  height: 28px; /* 高 */
+  border-radius: 8px; /* 圆角 */
+  background-color: #2964ef; /* 原型任务蓝 */
+  color: #ffffff; /* 白色图标 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+}
+.task-sidebar-scroll { /* 侧栏可滚动导航列表 */
+  flex: 1; /* 占满剩余高度 */
+  overflow-y: auto; /* 允许纵向滚动 */
+  padding: 6px 10px 18px; /* 内边距 */
+}
+.task-sidebar-section { /* 分组小标题 */
+  margin: 16px 8px 8px; /* 上下留白 */
+  padding-top: 14px; /* 上内边距 */
+  border-top: 1px solid var(--border-color); /* 分隔线 */
+  font-size: 12px; /* 辅助字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+}
+.task-sidebar-section-row { /* 带新建按钮的清单分组标题 */
+  display: flex; /* 横向分布 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 两端对齐 */
+}
+.task-section-add-btn { /* 新建清单小加号按钮 */
+  width: 22px; /* 宽 */
+  height: 22px; /* 高 */
+  border: none; /* 无边框 */
+  border-radius: 5px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要色 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 指针 */
+}
+.task-section-add-btn:hover { /* 悬停反馈 */
+  background: var(--bg-hover); /* 悬停底色 */
+  color: var(--text-primary); /* 加深色 */
+}
+.task-nav-btn { /* 侧栏范围与清单导航按钮 */
+  width: 100%; /* 整行可点 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13.5px; /* 正文字号 */
+  padding: 8px 10px; /* 点击热区 */
+  margin-bottom: 2px; /* 项间距 */
+  border-radius: 7px; /* 圆角 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+}
+.task-nav-btn:hover { /* 悬停高亮 */
+  background: var(--bg-hover); /* 悬停底色 */
+}
+.task-nav-btn.is-active { /* 当前选中范围高亮 */
+  background: var(--bg-active); /* 淡蓝选中底色 */
+  color: var(--brand-primary); /* 品牌蓝文字 */
+  font-weight: 500; /* 中等字重 */
+}
+.task-nav-icon { /* 范围图标 */
+  flex: none; /* 固定尺寸 */
+  color: var(--text-secondary); /* 默认灰 */
+}
+.task-nav-btn.is-active .task-nav-icon { /* 激活态图标蓝 */
+  color: var(--brand-primary); /* 品牌蓝 */
+}
+.task-nav-label { /* 范围名称单行省略 */
+  flex: 1; /* 占满剩余空间 */
+  min-width: 0; /* 允许收缩 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 不换行 */
+}
+.task-nav-count { /* 侧栏计数靠右排列 */
+  margin-left: auto; /* 右对齐 */
+  font-style: normal; /* 取消斜体 */
+  font-size: 12.5px; /* 数字字号 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.task-nav-btn.is-active .task-nav-count { /* 激活态数字同色 */
+  color: var(--brand-primary); /* 品牌蓝 */
+}
+.task-list-dot { /* 清单彩色圆角小方块 */
+  display: inline-block; /* 行内块 */
+  width: 9px; /* 宽 */
+  height: 9px; /* 高 */
+  border-radius: 3px; /* 柔和圆角 */
+  flex: none; /* 禁止变形 */
+}
+.task-nav-item-wrap { /* 清单项容器（支持右键菜单） */
+  position: relative; /* 相对定位 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+}
+.task-nav-item-wrap.is-archived { /* 已归档清单轻微弱化展示 */
+  opacity: 0.72; /* 弱化透明度 */
+}
+.task-archived-toggle { /* 已归档清单可折叠分组标题按钮 */
+  width: calc(100% - 16px); /* 与其他分组标题对齐 */
+  border: none; /* 清除按钮默认边框 */
+  border-top: 1px solid var(--border-color); /* 保留顶部分隔线 */
+  background: transparent; /* 透明底 */
+  font: inherit; /* 继承字体 */
+  font-size: 12px; /* 辅助字号 */
+  color: var(--text-secondary); /* 次要色 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 4px; /* 箭头与文字间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+  padding-inline: 0; /* 与文字对齐 */
+}
+.task-archived-toggle:hover { /* 悬停加深 */
+  color: var(--text-primary); /* 主色 */
+}
+.task-archived-chevron { /* 归档展开箭头 */
+  transition: transform 140ms ease; /* 柔和旋转 */
+}
+.task-archived-chevron.is-collapsed { /* 折叠态朝右 */
+  transform: rotate(-90deg); /* 旋转 -90 度 */
+}
+
+/* ==================== 任务主工作区（列表 + 仪表盘） ==================== */
+.tasks-workspace { /* 任务主内容容器 */
+  flex: 1; /* 占满主区 */
+  min-width: 0; /* 允许收缩 */
+  height: 100%; /* 占满高度 */
+  display: flex; /* 纵向弹性布局 */
+  flex-direction: column; /* 顶栏 + 页签 + 滚动内容 */
+  background: var(--bg-page); /* 跟随主题背景 */
+  overflow: hidden; /* 内部面板独立滚动 */
+}
+.tasks-header { /* 任务页顶部标题与全局操作栏 */
+  padding: 16px 28px 10px; /* 内边距 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 两端分布 */
+  gap: 12px; /* 间距 */
+  flex-wrap: wrap; /* 窄屏换行 */
+}
+.tasks-header-left,
+.tasks-header-right { /* 顶栏左右分组 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 控件间距 */
+}
+.tasks-heading { /* 当前范围大标题 */
+  margin: 0; /* 清除默认边距 */
+  font-size: 20px; /* 与原型同级 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-primary); /* 主色 */
+}
+.tasks-ghost-btn { /* 提醒中心轻量按钮 */
+  border: 1px solid transparent; /* 透明边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13.5px; /* 字号 */
+  padding: 7px 12px; /* 内边距 */
+  border-radius: 7px; /* 圆角 */
+  display: inline-flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 7px; /* 间距 */
+  cursor: pointer; /* 指针 */
+}
+.tasks-ghost-btn:hover { /* 悬停高亮 */
+  background: var(--bg-hover); /* 悬停底色 */
+}
+.tasks-unread-badge { /* 未读提醒红点数字 */
+  min-width: 18px; /* 最小宽 */
+  height: 18px; /* 高度 */
+  padding: 0 5px; /* 左右留白 */
+  border-radius: 99px; /* 胶囊圆角 */
+  background: #df454c; /* 提示红 */
+  color: #ffffff; /* 白字 */
+  font-size: 11px; /* 小字号 */
+  font-weight: 600; /* 加粗 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+}
+.tasks-primary-btn { /* 新建任务主按钮 */
+  border: none; /* 无边框 */
+  background: #205df1; /* 品牌蓝 */
+  color: #ffffff; /* 白色文字 */
+  font: inherit; /* 继承字体 */
+  font-size: 13.5px; /* 字号 */
+  font-weight: 500; /* 中等字重 */
+  padding: 7px 15px; /* 内边距 */
+  border-radius: 7px; /* 圆角 */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  cursor: pointer; /* 指针 */
+}
+.tasks-primary-btn:hover { /* 主按钮悬停加深 */
+  background: #194fd4; /* 加深蓝 */
+}
+.tasks-subtabs { /* 列表 / 仪表盘内部页签栏 */
+  padding: 0 28px; /* 与标题左对齐 */
+  border-bottom: 1px solid var(--border-color); /* 底部贯穿细线 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 24px; /* 页签间距 */
+}
+.tasks-subtab-btn { /* 单个页签按钮 */
+  border: none; /* 无边框 */
+  border-bottom: 3px solid transparent; /* 预留选中下划线 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 未选中灰 */
+  font: inherit; /* 继承字体 */
+  font-size: 14px; /* 字号 */
+  padding: 10px 2px; /* 垂直内边距 */
+  display: inline-flex; /* 图文并排 */
+  align-items: center; /* 垂直居中 */
+  gap: 7px; /* 间距 */
+  cursor: pointer; /* 指针 */
+}
+.tasks-subtab-btn:hover { /* 悬停加深 */
+  color: var(--text-primary); /* 主文字色 */
+}
+.tasks-subtab-btn.is-chosen { /* 选中页签蓝字与蓝下划线 */
+  color: #205df1; /* 品牌蓝 */
+  border-bottom-color: #205df1; /* 蓝色底线 */
+  font-weight: 500; /* 中等字重 */
+}
+.tasks-panel { /* 主内容滚动容器 */
+  flex: 1; /* 占满剩余空间 */
+  overflow-y: auto; /* 允许滚动 */
+  padding: 0 28px 44px; /* 内边距 */
+}
+.tasks-panel.is-stats { /* 仪表盘浅灰背景 */
+  background: #f4f6fa; /* 原型统计区浅灰底 */
+  padding-top: 24px; /* 顶部留白 */
+}
+[data-theme='dark'] .tasks-panel.is-stats { /* 暗黑模式仪表盘背景 */
+  background: #14161a; /* 深灰底 */
+}
+.tasks-toolbar { /* 列表筛选与搜索工具栏 */
+  padding: 18px 0; /* 上下留白 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 控件间距 */
+  flex-wrap: wrap; /* 窄屏换行 */
+}

@@ -1,0 +1,279 @@
+/* 仿飞书原版多语言高亮代码块样式 */
+.lark-codeblock { /* 代码块整体卡片容器 */
+  position: relative; /* 供语言下拉菜单定位 */
+  margin: 14px 0; /* 上下留白 */
+  border-radius: 8px; /* 飞书同款柔和圆角 */
+  background-color: var(--bg-code); /* 浅灰背景 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  transition: border-color 0.15s; /* 聚焦边框过渡 */
+} /* 代码块容器结束 */
+
+.lark-codeblock:focus-within { /* 代码块获得焦点时呈现飞书蓝细边 */
+  border-color: rgba(51, 112, 255, 0.55); /* 飞书蓝聚焦高亮边框 */
+} /* 聚焦边框结束 */
+
+.lark-codeblock-header { /* 代码块顶部工具栏 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右两端分布 */
+  height: 36px; /* 紧凑精致顶栏高度 */
+  padding: 0 12px; /* 左右内边距 */
+  font-size: 12.5px; /* 适中字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+  user-select: none; /* 禁止选中工具栏文字 */
+} /* 顶栏结束 */
+
+.codeblock-collapse-btn { /* 左侧 ▼ 代码块 折叠按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要文字色 */
+  font-size: 12.5px; /* 字号 */
+  display: inline-flex; /* 行内居中 */
+  align-items: center; /* 垂直居中 */
+  gap: 5px; /* 箭头与文字间距 */
+  padding: 3px 6px; /* 内边距 */
+  margin-left: -6px; /* 视觉左对齐 */
+  border-radius: 5px; /* 圆角 */
+  cursor: pointer; /* 手型指针 */
+} /* 折叠按钮结束 */
+
+.codeblock-collapse-btn:hover { /* 折叠按钮悬停 */
+  background-color: var(--bg-hover); /* 悬停浅灰 */
+  color: var(--text-primary); /* 文字变深 */
+} /* 折叠悬停结束 */
+
+.codeblock-line-badge { /* 折叠态展示的总行数小徽标 */
+  font-size: 11px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  margin-left: 4px; /* 左侧微距 */
+} /* 行数徽标结束 */
+
+.codeblock-toolbar-right { /* 顶栏右侧操作组 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 4px; /* 按钮间距 */
+} /* 右侧组结束 */
+
+.codeblock-tool-btn { /* 语言选择、自动换行、复制通用按钮 */
+  height: 24px; /* 紧凑高度 */
+  padding: 0 7px; /* 左右内边距 */
+  border: none; /* 无边框 */
+  border-radius: 5px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要文字色 */
+  font-size: 12.5px; /* 字号 */
+  display: inline-flex; /* 行内居中 */
+  align-items: center; /* 垂直居中 */
+  gap: 4px; /* 图标与文字间距 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s, color 0.12s; /* 过渡 */
+} /* 工具按钮结束 */
+
+.codeblock-tool-btn:hover { /* 工具按钮悬停 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+  color: var(--text-primary); /* 文字变深 */
+} /* 工具悬停结束 */
+
+.codeblock-tool-btn.is-active { /* 语言菜单展开或自动换行激活态 */
+  background-color: var(--bg-active); /* 淡蓝底 */
+  color: var(--brand-primary); /* 飞书蓝 */
+} /* 激活态结束 */
+
+.codeblock-tool-btn.is-copied { /* 复制成功绿字反馈态 */
+  color: #00b42a; /* 成功绿 */
+} /* 已复制结束 */
+
+.codeblock-tool-divider { /* 顶栏按钮间的竖向分割线 */
+  width: 1px; /* 单像素线 */
+  height: 12px; /* 高度 */
+  background-color: var(--border-color); /* 边框色 */
+  margin: 0 2px; /* 左右微距 */
+} /* 竖线结束 */
+
+/* 语言选择浮动下拉菜单（带顶部搜索框） */
+.codeblock-lang-anchor { /* 下拉锚点 */
+  position: relative; /* 相对定位 */
+} /* 锚点结束 */
+
+.codeblock-lang-dropdown { /* 语言下拉卡片 */
+  position: absolute; /* 绝对定位 */
+  top: calc(100% + 6px); /* 紧贴触发按钮下方 */
+  right: 0; /* 右对齐不溢出代码块 */
+  width: 204px; /* 飞书同款适中宽度 */
+  border-radius: 8px; /* 圆角 */
+  background-color: var(--bg-surface); /* 纯白/暗黑卡片背景 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  box-shadow: var(--shadow-popup); /* 立体浮层阴影 */
+  z-index: 70; /* 高于正文与其他浮层 */
+  overflow: hidden; /* 裁切圆角 */
+} /* 语言下拉结束 */
+
+.codeblock-lang-search { /* 顶部搜索栏 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 图标与输入间距 */
+  padding: 8px 10px; /* 内边距 */
+  border-bottom: 1px solid var(--border-color); /* 底部分割线 */
+} /* 搜索栏结束 */
+
+.lang-search-icon { /* 搜索图标 */
+  color: var(--text-muted); /* 弱化灰 */
+  flex-shrink: 0; /* 禁止压缩 */
+} /* 搜索图标结束 */
+
+.lang-search-input { /* 语言搜索输入框 */
+  width: 100%; /* 撑满宽度 */
+  border: none; /* 无边框 */
+  outline: none; /* 无默认蓝框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 13px; /* 字号 */
+} /* 搜索输入结束 */
+
+.codeblock-lang-list { /* 语言可滚动选项列表 */
+  max-height: 260px; /* 限制最大高度 */
+  overflow-y: auto; /* 超出滚动 */
+  padding: 5px; /* 内边距 */
+} /* 语言列表结束 */
+
+.codeblock-lang-item { /* 单条语言选项按钮 */
+  width: 100%; /* 撑满宽度 */
+  height: 32px; /* 舒适行高 */
+  padding: 0 10px; /* 左右内边距 */
+  border: none; /* 无边框 */
+  border-radius: 5px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 13px; /* 字号 */
+  display: flex; /* 左右分布 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 名称在左对勾在右 */
+  cursor: pointer; /* 手型指针 */
+} /* 语言项结束 */
+
+.codeblock-lang-item:hover { /* 语言项悬停 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+} /* 语言悬停结束 */
+
+.codeblock-lang-item.is-selected { /* 当前选中语言高亮 */
+  color: var(--brand-primary); /* 飞书蓝 */
+  font-weight: 500; /* 半粗体 */
+} /* 选中语言结束 */
+
+.codeblock-lang-empty { /* 无匹配语言提示 */
+  padding: 16px 10px; /* 内边距 */
+  text-align: center; /* 居中 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 空提示结束 */
+
+/* 代码体主体（左侧行号列 + 右侧可编辑代码区） */
+.lark-codeblock-body { /* 代码体横向容器 */
+  display: flex; /* 左行号右代码 */
+  align-items: flex-start; /* 顶部精确对齐 */
+  padding: 4px 12px 14px 4px; /* 舒适内边距 */
+  max-height: 520px; /* 超长代码块支持内部滚动 */
+  overflow-y: auto; /* 纵向滚动 */
+} /* 代码体结束 */
+
+.lark-codeblock-gutter { /* 左侧行号计数列 */
+  display: flex; /* 纵向堆叠行号 */
+  flex-direction: column; /* 垂直排列 */
+  min-width: 38px; /* 固定最小行号宽度 */
+  padding-right: 12px; /* 与代码正文间隔 */
+  text-align: right; /* 行号右对齐 */
+  user-select: none; /* 划选代码时不选中行号 */
+  flex-shrink: 0; /* 禁止被挤压 */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 与代码严格相同的等宽字体 */
+  font-size: 13px; /* 与代码严格相同的字号 */
+  line-height: 22px; /* 与代码严格相同的行高 */
+  color: var(--text-muted); /* 柔和灰行号 */
+} /* 行号列结束 */
+
+.codeblock-line-num { /* 单行行号 */
+  height: 22px; /* 锁定每行精确高度 */
+} /* 单行行号结束 */
+
+.lark-codeblock-pre { /* 右侧代码 pre 容器 */
+  flex: 1; /* 占满剩余宽度 */
+  min-width: 0; /* 允许横向滚动 */
+  margin: 0 !important; /* 清除默认外边距 */
+  padding: 0 !important; /* 清除默认内边距保证与行号齐平 */
+  border: none !important; /* 清除旧版边框 */
+  background: transparent !important; /* 透明底复用外层卡片色 */
+  overflow-x: auto; /* 默认超长代码横向滚动 */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 等宽字体 */
+  font-size: 13px; /* 与行号完全一致的字号 */
+  line-height: 22px; /* 与行号完全一致的行高 */
+} /* pre 容器结束 */
+
+.lark-codeblock-pre code { /* 代码内容区 */
+  display: block; /* 块级撑满 */
+  background: transparent !important; /* 清除行内代码胶囊底色 */
+  color: var(--text-primary); /* 默认主文字色 */
+  padding: 0 !important; /* 无内边距 */
+  font-family: inherit; /* 继承等宽字体 */
+  font-size: inherit; /* 继承字号 */
+  line-height: inherit; /* 继承行高 */
+  white-space: pre; /* 默认保留空格与换行不折行 */
+} /* 代码内容区结束 */
+
+.lark-codeblock.is-wrap .lark-codeblock-pre code { /* 开启“自动换行”后允许长行折行 */
+  white-space: pre-wrap; /* 保留缩进并自动换行 */
+  word-break: break-word; /* 超长单词/URL 强制折断 */
+} /* 自动换行结束 */
+
+/* 飞书风格浅色模式语法高亮配色（highlight.js / lowlight token） */
+.lark-codeblock .hljs-comment,
+.lark-codeblock .hljs-quote { color: #8f959e; font-style: italic; } /* 注释斜体灰 */
+.lark-codeblock .hljs-keyword,
+.lark-codeblock .hljs-selector-tag,
+.lark-codeblock .hljs-literal { color: #d95f02; font-weight: 500; } /* 关键字暖橙红 */
+.lark-codeblock .hljs-type,
+.lark-codeblock .hljs-built_in,
+.lark-codeblock .hljs-class .hljs-title,
+.lark-codeblock .hljs-title.class_ { color: #c86b00; } /* 类型与接口暖橙色 */
+.lark-codeblock .hljs-title.function_,
+.lark-codeblock .hljs-function .hljs-title { color: #245bdb; } /* 函数名飞书蓝 */
+.lark-codeblock .hljs-string,
+.lark-codeblock .hljs-regexp { color: #008a3b; } /* 字符串翡翠绿 */
+.lark-codeblock .hljs-number,
+.lark-codeblock .hljs-symbol { color: #0969da; } /* 数字深蓝色 */
+.lark-codeblock .hljs-attr,
+.lark-codeblock .hljs-attribute,
+.lark-codeblock .hljs-property { color: #6f42c1; } /* 属性名优雅紫 */
+.lark-codeblock .hljs-variable,
+.lark-codeblock .hljs-params { color: #1f2329; } /* 普通变量与参数 */
+.lark-codeblock .hljs-meta,
+.lark-codeblock .hljs-tag { color: #22863a; } /* 标签与元信息 */
+
+/* 暗黑模式语法高亮配色（柔和 One Dark 色系） */
+[data-theme='dark'] .lark-codeblock .hljs-comment,
+[data-theme='dark'] .lark-codeblock .hljs-quote { color: #7f848e; } /* 暗黑注释灰 */
+[data-theme='dark'] .lark-codeblock .hljs-keyword,
+[data-theme='dark'] .lark-codeblock .hljs-selector-tag,
+[data-theme='dark'] .lark-codeblock .hljs-literal { color: #ff8b5e; } /* 暗黑关键字亮橙 */
+[data-theme='dark'] .lark-codeblock .hljs-type,
+[data-theme='dark'] .lark-codeblock .hljs-built_in,
+[data-theme='dark'] .lark-codeblock .hljs-title.class_ { color: #e5c07b; } /* 暗黑类型暖黄 */
+[data-theme='dark'] .lark-codeblock .hljs-title.function_ { color: #61afef; } /* 暗黑函数天蓝 */
+[data-theme='dark'] .lark-codeblock .hljs-string,
+[data-theme='dark'] .lark-codeblock .hljs-regexp { color: #98c379; } /* 暗黑字符串草绿 */
+[data-theme='dark'] .lark-codeblock .hljs-number { color: #d19a66; } /* 暗黑数字琥珀色 */
+[data-theme='dark'] .lark-codeblock .hljs-attr,
+[data-theme='dark'] .lark-codeblock .hljs-attribute,
+[data-theme='dark'] .lark-codeblock .hljs-property { color: #c678dd; } /* 暗黑属性淡紫 */
+[data-theme='dark'] .lark-codeblock .hljs-variable,
+[data-theme='dark'] .lark-codeblock .hljs-params { color: #e6e8eb; } /* 暗黑变量亮白 */
+
+.lark-prosemirror-content hr { /* 水平分割线 */
+  border: none; /* 清除默认边框 */
+  border-top: 1px solid var(--border-color); /* 单像素细线 */
+  margin: 20px 0; /* 上下留白 */
+} /* 分割线结束 */
+
+.lark-prosemirror-content a { /* 正文超链接样式 */
+  color: var(--brand-primary); /* 飞书蓝 */
+  text-decoration: underline; /* 下划线标识 */
+  text-underline-offset: 2px; /* 下划线微偏移更美观 */
+} /* 超链接结束 */

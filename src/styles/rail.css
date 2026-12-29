@@ -1,0 +1,221 @@
+/* ==================== 一级应用栏与任务模块样式 ==================== */
+.lark-app-rail { /* 最左侧一级应用栏（宽栏 166px，与原型视觉保持一致） */
+  width: 166px; /* 宽栏固定宽度 */
+  flex: none; /* 禁止被主内容区挤压 */
+  height: 100vh; /* 占满视口高度 */
+  background: linear-gradient(155deg, #e3edf7, #dce7fa 60%, #eaeffa); /* 浅蓝渐变区分一级应用区 */
+  border-right: 1px solid rgba(185, 200, 224, 0.55); /* 右侧细分割线 */
+  padding: 14px 8px; /* 内边距 */
+  display: flex; /* 纵向弹性布局 */
+  flex-direction: column; /* 上中下排列 */
+  gap: 5px; /* 按钮间距 */
+  overflow-y: auto; /* 后续应用增多时允许独立滚动 */
+  color: #384454; /* 常规灰蓝文字 */
+  user-select: none; /* 禁止误选文字 */
+}
+[data-theme='dark'] .lark-app-rail { /* 暗黑模式下的一级应用栏底色 */
+  background: linear-gradient(160deg, #171c26, #141923 65%, #191f2c); /* 深蓝灰渐变 */
+  border-right-color: var(--border-color); /* 复用暗黑边框 */
+  color: #c2cad6; /* 柔和浅灰文字 */
+}
+.lark-app-rail.is-compact { /* 68px 窄栏模式 */
+  width: 68px; /* 紧凑宽度 */
+  padding-inline: 5px; /* 收紧左右留白 */
+  align-items: center; /* 图标居中 */
+}
+.rail-btn { /* 应用栏通用导航按钮 */
+  width: 100%; /* 占满栏宽 */
+  border: 1px solid transparent; /* 预留边框位 */
+  background: transparent; /* 默认透明底 */
+  color: inherit; /* 继承栏内文字色 */
+  font: inherit; /* 复用全局字体 */
+  font-size: 13.5px; /* 适中字号 */
+  border-radius: 9px; /* 柔和圆角 */
+  padding: 9px 10px; /* 舒适点击热区 */
+  display: inline-flex; /* 横向对齐图标与文字 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 图标文字间距 */
+  cursor: pointer; /* 指针提示 */
+  white-space: nowrap; /* 防止换行 */
+  transition: background-color 140ms ease, color 140ms ease; /* 柔和过渡 */
+}
+.rail-btn:hover,
+.rail-btn.is-active { /* 悬停与当前激活模块高亮 */
+  background: rgba(255, 255, 255, 0.85); /* 浅白底 */
+  color: #182332; /* 加深文字 */
+}
+[data-theme='dark'] .rail-btn:hover,
+[data-theme='dark'] .rail-btn.is-active { /* 暗黑模式高亮 */
+  background: rgba(255, 255, 255, 0.1); /* 半透明亮底 */
+  color: #ffffff; /* 纯白文字 */
+}
+.rail-btn.is-active { /* 激活态微加重字重 */
+  font-weight: 500; /* 中等字重 */
+}
+.rail-icon { /* 应用栏图标基础样式 */
+  color: #788698; /* 默认灰蓝 */
+  flex: none; /* 防止图标被压扁 */
+}
+.rail-btn.is-active .rail-icon,
+.rail-icon-blue { /* 活动模块与最近文档使用品牌蓝 */
+  color: #306aff; /* 飞书蓝 */
+}
+.rail-icon-purple { /* 我的任务统计快捷入口使用紫色区分 */
+  color: #9265ec; /* 紫罗兰色 */
+}
+.rail-module-list { /* 中间模块入口区域 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 从上到下扩展 */
+  gap: 4px; /* 入口间距 */
+  margin-top: 2px; /* 顶部微留白 */
+}
+.rail-history-section { /* 历史操作栏：固定位于应用栏下方约 2/5 高度处，内部独立滚动 */
+  margin-top: auto; /* 将历史区沉至距底部约 2/5 处 */
+  height: 36vh; /* 加上底部折叠区整体约占视口下方 2/5 高度 */
+  min-height: 140px; /* 小屏保证至少可展示若干条记录 */
+  max-height: 40vh; /* 防止过度上移侵占模块区 */
+  display: flex; /* 纵向弹性布局 */
+  flex-direction: column; /* 分隔线在上、列表在下 */
+  width: 100%; /* 占满栏宽 */
+  flex: none; /* 按视口比例固定高度 */
+}
+.rail-divider-row { /* 分隔线与右侧“↓关闭”操作行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 线条与按钮间距 */
+  padding: 0 6px 8px; /* 留白 */
+}
+.rail-divider-line { /* 水平细分隔线 */
+  flex: 1; /* 撑满左侧 */
+  height: 1px; /* 细线高度 */
+  background: rgba(155, 174, 204, 0.55); /* 柔和灰蓝分隔线 */
+}
+[data-theme='dark'] .rail-divider-line { /* 暗黑模式分隔线 */
+  background: var(--border-color); /* 复用暗黑边框 */
+}
+.rail-clear-all-btn { /* 分隔线右侧“↓关闭”按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: #7c8aa0; /* 柔和辅助灰 */
+  font: inherit; /* 继承字体 */
+  font-size: 11.5px; /* 紧凑字号 */
+  padding: 2px 4px; /* 轻量热区 */
+  border-radius: 5px; /* 圆角 */
+  display: inline-flex; /* 图文并排 */
+  align-items: center; /* 垂直居中 */
+  gap: 2px; /* 箭头与文字间距 */
+  cursor: pointer; /* 指针 */
+  flex: none; /* 不压缩 */
+}
+.rail-clear-all-btn:hover { /* 悬停反馈 */
+  background: rgba(255, 255, 255, 0.65); /* 浅白底 */
+  color: #182332; /* 加深文字 */
+}
+[data-theme='dark'] .rail-clear-all-btn:hover { /* 暗黑模式悬停 */
+  background: rgba(255, 255, 255, 0.1); /* 微亮底 */
+  color: #ffffff; /* 白字 */
+}
+.rail-history-list { /* 已打开文档与统计列表容器 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 3px; /* 项间距 */
+  overflow-y: auto; /* 文档较多时内部滚动 */
+  min-height: 0; /* 允许滚动 */
+  padding-bottom: 6px; /* 底部缓冲 */
+}
+.rail-history-item { /* 单条已打开文档项容器（承载悬浮关闭按钮） */
+  position: relative; /* 定位右侧关闭按钮 */
+  width: 100%; /* 占满宽度 */
+  border-radius: 9px; /* 与按钮同圆角 */
+}
+.rail-history-item:hover .rail-history-btn,
+.rail-history-item.is-current .rail-history-btn { /* 悬浮或当前正在编辑时呈现浅白高亮底 */
+  background: rgba(255, 255, 255, 0.88); /* 浅白卡片底 */
+  color: #182332; /* 加深文字 */
+}
+[data-theme='dark'] .rail-history-item:hover .rail-history-btn,
+[data-theme='dark'] .rail-history-item.is-current .rail-history-btn { /* 暗黑模式悬浮/当前态 */
+  background: rgba(255, 255, 255, 0.1); /* 半透明亮底 */
+  color: #ffffff; /* 白字 */
+}
+.rail-history-item:hover .rail-history-btn { /* 宽栏悬浮时给右侧关闭按钮留出空间 */
+  padding-right: 32px; /* 避免标题文字被关闭按钮遮挡 */
+}
+.rail-item-close-btn { /* 悬浮显示的圆角灰色关闭按钮（复刻截图样式） */
+  position: absolute; /* 绝对定位在条目右侧 */
+  right: 6px; /* 右边距 */
+  top: 50%; /* 垂直居中 */
+  transform: translateY(-50%); /* 精确居中 */
+  width: 22px; /* 宽 */
+  height: 22px; /* 高 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 柔和圆角矩形 */
+  background: #e6e8ec; /* 截图同款浅灰按钮底 */
+  color: #4e5969; /* 深灰叉号 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 指针 */
+  opacity: 0; /* 默认隐藏 */
+  pointer-events: none; /* 隐藏时不拦截点击 */
+  transition: opacity 120ms ease, background-color 120ms ease; /* 柔和淡入 */
+}
+.rail-history-item:hover .rail-item-close-btn,
+.rail-item-close-btn:focus-visible { /* 悬浮在条目上方或键盘聚焦时显示关闭按钮 */
+  opacity: 1; /* 显示 */
+  pointer-events: auto; /* 允许点击 */
+}
+.rail-item-close-btn:hover { /* 关闭按钮自身悬停加深 */
+  background: #d8dce3; /* 加深灰底 */
+  color: #1f2329; /* 加深叉号 */
+}
+[data-theme='dark'] .rail-item-close-btn { /* 暗黑模式关闭按钮 */
+  background: #333842; /* 深灰底 */
+  color: #c9cdd4; /* 浅灰叉号 */
+}
+[data-theme='dark'] .rail-item-close-btn:hover { /* 暗黑模式悬停 */
+  background: #454c59; /* 稍亮灰底 */
+  color: #ffffff; /* 纯白叉号 */
+}
+.rail-bottom-fold { /* 底部宽窄切换固定区域 */
+  margin-top: 0; /* 紧贴历史操作栏下方 */
+  padding-top: 8px; /* 顶部留白 */
+  border-top: 1px solid rgba(185, 200, 224, 0.55); /* 底部分隔线 */
+  width: 100%; /* 占满栏宽 */
+  flex: none; /* 固定高度不压缩 */
+}
+[data-theme='dark'] .rail-bottom-fold { /* 暗黑模式底部分隔线 */
+  border-top-color: var(--border-color); /* 复用暗黑边框 */
+}
+.rail-fold-btn { /* 宽窄切换按钮弱化字号 */
+  font-size: 12px; /* 辅助字号 */
+  color: #556579; /* 柔和灰蓝 */
+  justify-content: center; /* 居中排列 */
+}
+[data-theme='dark'] .rail-fold-btn { /* 暗黑模式折叠按钮文字色 */
+  color: var(--text-secondary); /* 复用次要色 */
+}
+.rail-fold-btn .is-rotated { /* 窄栏模式下翻转箭头指向展开 */
+  transform: rotate(180deg); /* 旋转 180 度 */
+}
+.rail-ellipsis { /* 长文档标题单行省略 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+}
+.lark-app-rail.is-compact .rail-btn { /* 窄栏图标在上、短名称在下 */
+  flex-direction: column; /* 纵向堆叠 */
+  gap: 4px; /* 图文间距 */
+  justify-content: center; /* 居中 */
+  font-size: 11.5px; /* 紧凑字号 */
+  padding: 8px 2px; /* 紧凑内边距 */
+}
+.lark-app-rail.is-compact .rail-history-item:hover .rail-history-btn { /* 窄栏悬浮不额外加右内边距 */
+  padding-right: 2px; /* 保持居中 */
+}
+.lark-app-rail.is-compact .rail-item-close-btn { /* 窄栏模式悬浮关闭按钮置于右上角 */
+  top: 2px; /* 顶边距 */
+  right: 2px; /* 右边距 */
+  transform: none; /* 取消垂直居中偏移 */
+  width: 18px; /* 紧凑尺寸 */
+  height: 18px; /* 紧凑尺寸 */
+}

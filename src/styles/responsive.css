@@ -1,0 +1,33 @@
+/* ==================== 响应式断点适配 ==================== */
+@media (max-width: 1180px) { /* 中屏隐藏开始时间列，优先保留截止、清单与创建时间 */
+  .tasks-table-head,
+  .tasks-row {
+    grid-template-columns: minmax(180px, 2fr) minmax(120px, 1fr) minmax(110px, 1fr) minmax(115px, 1fr) 32px; /* 缩为五列 */
+  }
+  .tasks-table-head > :nth-child(2),
+  .tasks-row > :nth-child(2) {
+    display: none; /* 隐藏开始时间，点击截止时间浮层仍可同时编辑开始时间 */
+  }
+}
+@media (max-width: 860px) { /* 小屏仪表盘双列指标、图表全宽 */
+  .tasks-stats-grid {
+    grid-template-columns: repeat(2, 1fr); /* 指标两列 */
+  }
+  .tasks-chart-card {
+    grid-column: span 2; /* 图表占满整行 */
+  }
+  .tasks-header,
+  .tasks-subtabs,
+  .tasks-panel {
+    padding-inline: 16px; /* 收紧横向留白 */
+  }
+}
+
+
+/* ==================== M06 目录树同级拖拽前插/后插蓝色指示线 ==================== */
+.sidebar-tree-row.is-drop-before { /* 拖拽到节点上方前插蓝色指示线 */
+  box-shadow: inset 0 2px 0 0 var(--brand-primary); /* 顶部 2px 品牌蓝线 */
+}
+.sidebar-tree-row.is-drop-after { /* 拖拽到节点下方后插蓝色指示线 */
+  box-shadow: inset 0 -2px 0 0 var(--brand-primary); /* 底部 2px 品牌蓝线 */
+}

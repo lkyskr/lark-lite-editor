@@ -1,0 +1,100 @@
+/* 统一弹窗控件：仅作用于模态区域，保持编辑器和工具栏的原有密度。 */
+.app-dialog { /* 原生顶层弹窗卡片，承担所有输入、确认和通知。 */
+  width: min(440px, calc(100vw - 32px)); /* 普通输入与确认弹窗收为紧凑宽度，小屏保留安全边距。 */
+  max-height: calc(100dvh - 40px); /* 使用动态视口避免移动端底部按钮被遮挡。 */
+  padding: 24px; /* 缩小卡片留白，使简短确认弹窗更轻巧。 */
+  border: none; /* 以遮罩区分卡片边界。 */
+  border-radius: 12px; /* 复现参考图的柔和卡片轮廓。 */
+  background: var(--bg-surface); /* 沿用应用明暗主题。 */
+  color: var(--text-primary); /* 使用应用正文色。 */
+  box-shadow: var(--shadow-popup); /* 使用已有浮层阴影。 */
+  overflow-y: auto; /* 长说明与小屏下允许整体滚动。 */
+  font-family: inherit; /* 保持中文字体与编辑器一致。 */
+}
+.app-dialog::backdrop { /* 浏览器顶层遮罩与已有业务弹窗一致。 */
+  background: rgba(0, 0, 0, 0.52); /* 采用参考图的中性灰遮罩。 */
+}
+.app-dialog .lark-modal-desc { /* 原生弹窗说明保留调用方段落。 */
+  white-space: pre-wrap; /* 展示删除和恢复确认中的显式换行。 */
+  overflow-wrap: anywhere; /* 长文件名或 URL 不撑破弹窗。 */
+}
+.app-dialog-input,
+.lark-modal-card .trash-restore-select { /* 统一输入框和恢复位置下拉框。 */
+  width: 100%; /* 与标题和正文左边缘对齐。 */
+  height: 36px; /* 收紧输入控件高度，保留足够点击空间。 */
+  padding: 0 12px; /* 与紧凑输入高度匹配的横向留白。 */
+  border: 1px solid var(--border-color); /* 使用细灰色边框。 */
+  border-radius: 8px; /* 输入控件圆角小于卡片圆角。 */
+  background: var(--bg-surface); /* 输入区域与卡片同色。 */
+  color: var(--text-primary); /* 保持输入文字对比度。 */
+  font: inherit; /* 复用全局系统字体。 */
+  font-size: 14px; /* 输入文字与弹窗正文保持一致。 */
+  outline: none; /* 以显式焦点样式替换默认轮廓。 */
+}
+.app-dialog-input::placeholder { /* 弱化输入提示但保持可读。 */
+  color: var(--text-muted); /* 使用项目占位文字色。 */
+}
+.app-dialog-actions { /* 主操作固定在内容下方右侧。 */
+  display: flex; /* 水平排列取消和确认按钮。 */
+  justify-content: flex-end; /* 对齐截图中的右下角操作区。 */
+  flex-wrap: wrap; /* 极窄屏幕下允许按钮换行。 */
+  gap: 10px; /* 缩小操作按钮之间的间距。 */
+  margin-top: 24px; /* 收紧内容与底部操作区之间的距离。 */
+}
+.app-dialog .topbar-action-btn,
+.lark-modal-card .draft-candidate-actions .topbar-action-btn { /* 统一弹窗操作按钮，不影响顶栏按钮。 */
+  min-height: 34px; /* 使用适合桌面弹窗的紧凑按钮高度。 */
+  min-width: 72px; /* 缩小短文案按钮宽度。 */
+  height: auto; /* 长文案换行时允许增高。 */
+  padding: 7px 16px; /* 收紧按钮内边距，长文案仍可自然增高。 */
+  border-radius: 8px; /* 与输入框使用相同圆角。 */
+  font-size: 13px; /* 缩小按钮字号，保持弹窗整体轻巧。 */
+  font-weight: 400; /* 使用参考图中的常规字重。 */
+  line-height: 1.4; /* 多行按钮保持清晰行距。 */
+  justify-content: center; /* 复用按钮弹性布局并居中文字。 */
+}
+.app-dialog-close { /* 右上角轻量关闭按钮。 */
+  width: 28px; /* 紧凑标题栏中保留独立关闭区域。 */
+  height: 28px; /* 与缩小后的标题行垂直对齐。 */
+  flex-shrink: 0; /* 标题较长时不压缩关闭按钮。 */
+  padding: 0; /* 清除默认按钮内边距。 */
+  border: none; /* 关闭按钮不加边框。 */
+  border-radius: 6px; /* 悬停底色保持柔和。 */
+  background: transparent; /* 默认融入卡片表面。 */
+  color: var(--text-secondary); /* 采用参考图的灰色关闭符号。 */
+  font: inherit; /* 避免浏览器默认按钮字体。 */
+  font-size: 26px; /* 缩小关闭符号，与标题比例协调。 */
+  line-height: 1; /* 保持关闭符号居中。 */
+  cursor: pointer; /* 提示可点击关闭。 */
+}
+.app-dialog-close:hover { /* 关闭按钮悬停反馈。 */
+  background: var(--bg-hover); /* 复用已有浅灰悬停色。 */
+}
+.app-dialog .topbar-action-btn.is-primary:hover:not(:disabled),
+.lark-modal-card .topbar-action-btn.is-primary:hover:not(:disabled) { /* 限定弹窗主按钮，避免通用悬浮规则把白字改为蓝字。 */
+  background-color: var(--brand-hover); /* 悬浮时加深蓝色背景，提供明确反馈。 */
+  border-color: var(--brand-hover); /* 边框与悬浮背景保持一致。 */
+  color: #ffffff; /* 悬浮时保留白字，保证确定按钮文字清晰。 */
+}
+.app-dialog-input:focus-visible,
+.lark-modal-card .trash-restore-select:focus-visible,
+.app-dialog button:focus-visible,
+.lark-modal-card button:focus-visible { /* 统一键盘焦点提示。 */
+  outline: 2px solid var(--brand-primary); /* 用品牌蓝清楚标记当前焦点。 */
+  outline-offset: 3px; /* 焦点圈与边框保持距离。 */
+}
+.app-dialog button[hidden] { /* 防止按钮已有 display 样式覆盖原生 hidden。 */
+  display: none; /* 通知弹窗可靠隐藏取消按钮。 */
+}
+.app-dialog .topbar-action-btn:disabled,
+.lark-modal-card .topbar-action-btn:disabled { /* 弹窗禁用按钮采用参考图的实心灰色。 */
+  background: var(--text-muted); /* 复用明暗主题中的中性灰色。 */
+  border-color: transparent; /* 避免禁用状态继续显示品牌色边框。 */
+  color: var(--bg-surface); /* 保持灰底与按钮文字的视觉区分。 */
+  opacity: 0.6; /* 弱化暂不可用的操作。 */
+  cursor: not-allowed; /* 指示当前操作不可点击。 */
+}
+.lark-modal-card .draft-candidate-actions { /* 复杂弹窗操作区适配窄屏。 */
+  flex-wrap: wrap; /* 多个操作按钮不足一行时自然换行。 */
+  gap: 12px; /* 保持按钮之间的舒适间隔。 */
+}

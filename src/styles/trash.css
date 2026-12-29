@@ -1,0 +1,381 @@
+/* ==================== 飞书风格全屏回收站页面 ==================== */
+.trash-page { /* 回收站整页容器 */
+  flex: 1; /* 占满主工作区全部空间 */
+  min-height: 0; /* 允许内部列表独立滚动 */
+  display: flex; /* 纵向弹性布局 */
+  flex-direction: column; /* 上标题、中列表、下批量操作栏 */
+  background-color: var(--bg-page); /* 页面主背景色 */
+  user-select: none; /* 列表操作区域禁止误划选 */
+} /* 整页容器结束 */
+
+.trash-page-header { /* 回收站顶部标题栏 */
+  height: 60px; /* 舒展顶栏高度 */
+  min-height: 60px; /* 固定高度 */
+  padding: 0 28px; /* 左右充裕留白 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+} /* 顶部标题栏结束 */
+
+.trash-header-left,
+.trash-header-right { /* 顶栏左右容器 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 控件间距 */
+} /* 顶栏容器结束 */
+
+.trash-page-title { /* 回收站大标题 */
+  margin: 0; /* 清除默认外边距 */
+  font-size: 20px; /* 醒目标题字号 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-primary); /* 主文字色 */
+  line-height: 1.4; /* 舒适行高 */
+} /* 大标题结束 */
+
+.trash-feedback-bar { /* 恢复或彻底删除后的轻量反馈横幅 */
+  margin: 0 28px 10px; /* 左右与标题对齐 */
+  padding: 8px 14px; /* 内边距 */
+  border-radius: 8px; /* 圆角 */
+  background-color: var(--bg-active); /* 淡蓝提示底色 */
+  color: var(--brand-primary); /* 品牌蓝文字 */
+  font-size: 13px; /* 字号 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 12px; /* 间距 */
+} /* 反馈横幅结束 */
+
+.trash-feedback-close { /* 反馈横幅关闭按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: inherit; /* 继承品牌蓝 */
+  font-size: 12px; /* 小字号 */
+  cursor: pointer; /* 手型指针 */
+  opacity: 0.8; /* 轻微弱化 */
+} /* 关闭按钮结束 */
+
+.trash-feedback-close:hover { /* 关闭按钮悬停 */
+  opacity: 1; /* 完全不透明 */
+} /* 悬停结束 */
+
+.trash-page-body { /* 回收站列表滚动区 */
+  flex: 1; /* 占满中间剩余高度 */
+  min-height: 0; /* 允许内部纵向滚动 */
+  overflow-y: auto; /* 超出滚动 */
+  padding: 4px 20px 24px; /* 左右留白 */
+} /* 列表滚动区结束 */
+
+.trash-empty-state { /* 回收站为空或加载中的居中占位区 */
+  height: 100%; /* 占满容器高度 */
+  min-height: 280px; /* 保证视觉居中高度 */
+  display: flex; /* 纵向居中 */
+  flex-direction: column; /* 垂直排列 */
+  align-items: center; /* 水平居中 */
+  justify-content: center; /* 垂直居中 */
+  gap: 10px; /* 间距 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 空状态结束 */
+
+.trash-empty-icon { /* 空状态回收站图标 */
+  opacity: 0.35; /* 柔和浅灰 */
+} /* 空图标结束 */
+
+.trash-empty-title { /* 空状态主文案 */
+  font-size: 15px; /* 字号 */
+  font-weight: 500; /* 中等字重 */
+  color: var(--text-secondary); /* 次要文字色 */
+} /* 空标题结束 */
+
+.trash-empty-desc { /* 空状态说明文字 */
+  font-size: 12.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 空说明结束 */
+
+.trash-table { /* 回收站表格整体容器 */
+  width: 100%; /* 铺满主体宽度 */
+} /* 表格容器结束 */
+
+.trash-table-header,
+.trash-row { /* 表头与数据行统一列网格对齐 */
+  display: flex; /* 横向弹性布局 */
+  align-items: center; /* 垂直居中 */
+  padding: 0 12px; /* 行内左右留白 */
+} /* 统一列布局结束 */
+
+.trash-table-header { /* 表头行样式 */
+  height: 40px; /* 表头高度 */
+  font-size: 12.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化表头灰字 */
+  border-bottom: 1px solid var(--border-color); /* 表头底部分割线 */
+  margin-bottom: 4px; /* 与首行微距 */
+} /* 表头结束 */
+
+.trash-table-rows { /* 数据行列表容器 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 垂直堆叠 */
+  gap: 2px; /* 行间微距（配合选中态圆角卡片） */
+} /* 数据行容器结束 */
+
+.trash-row { /* 单条回收站记录行 */
+  height: 52px; /* 飞书标准舒适行高 */
+  border-radius: 8px; /* 悬停/选中时呈现圆角高亮块 */
+  border-bottom: 1px solid var(--border-color); /* 默认底部分割线 */
+  font-size: 14px; /* 清晰正文色字号 */
+  color: var(--text-primary); /* 主文字色 */
+  transition: background-color 0.12s, border-color 0.12s; /* 平滑悬停过渡 */
+} /* 数据行结束 */
+
+.trash-row:hover,
+.trash-row.is-selected,
+.trash-row.is-menu-open { /* 悬停、选中或菜单展开时的飞书淡蓝高亮 */
+  background-color: var(--bg-active); /* 飞书淡蓝高亮底 */
+  border-bottom-color: transparent; /* 高亮块隐藏底边线更整洁 */
+} /* 高亮态结束 */
+
+.trash-col-check { /* 最左侧复选框列 */
+  width: 32px; /* 固定列宽 */
+  flex-shrink: 0; /* 禁止压缩 */
+  display: flex; /* 居中容器 */
+  align-items: center; /* 垂直居中 */
+  justify-content: flex-start; /* 靠左对齐 */
+} /* 复选框列结束 */
+
+.trash-col-name { /* 名称列 */
+  flex: 1; /* 占满剩余主宽度 */
+  min-width: 180px; /* 保证名称最小显示宽度 */
+  display: flex; /* 横向排列图标与标题 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 图标与标题间距 */
+  padding-right: 16px; /* 右侧留白 */
+  cursor: pointer; /* 点击名称区域也可便捷勾选 */
+  overflow: hidden; /* 超出裁切 */
+} /* 名称列结束 */
+
+.trash-col-time { /* 删除时间列 */
+  width: 220px; /* 固定列宽 */
+  flex-shrink: 0; /* 禁止压缩 */
+  font-size: 13px; /* 辅助字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+} /* 删除时间列结束 */
+
+.trash-col-remain { /* 剩余时间列 */
+  width: 140px; /* 固定列宽 */
+  flex-shrink: 0; /* 禁止压缩 */
+  font-size: 13px; /* 辅助字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+} /* 剩余时间列结束 */
+
+.trash-col-action { /* 右侧更多操作列 */
+  width: 44px; /* 固定列宽 */
+  flex-shrink: 0; /* 禁止压缩 */
+  display: flex; /* 居中对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: flex-end; /* 靠右对齐 */
+} /* 操作列结束 */
+
+.trash-checkbox { /* 自定义飞书风格圆角复选框 */
+  width: 16px; /* 复选框宽度 */
+  height: 16px; /* 复选框高度 */
+  padding: 0; /* 清除按钮默认内边距 */
+  border-radius: 4px; /* 圆角 */
+  border: 1.5px solid var(--border-color); /* 未选中边框 */
+  background-color: var(--bg-page); /* 白色底 */
+  color: #ffffff; /* 勾选对勾白色 */
+  display: inline-flex; /* 居中对勾 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 手型指针 */
+  transition: opacity 0.12s, background-color 0.12s, border-color 0.12s; /* 平滑过渡 */
+} /* 复选框结束 */
+
+.trash-checkbox:hover { /* 复选框悬停边框变蓝 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+} /* 复选框悬停结束 */
+
+.trash-checkbox.is-checked { /* 复选框选中或半选态 */
+  background-color: var(--brand-primary); /* 品牌蓝实心底 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+} /* 复选框选中结束 */
+
+.trash-table-header .trash-checkbox { /* 表头全选框默认隐藏，有选中或悬停表头时显现 */
+  opacity: 0; /* 默认隐藏 */
+  pointer-events: none; /* 隐藏态不拦截点击 */
+} /* 表头框隐藏结束 */
+
+.trash-table-header:hover .trash-checkbox,
+.trash-table-header .trash-checkbox.is-visible { /* 悬停表头或进入多选态时显现全选框 */
+  opacity: 1; /* 可见 */
+  pointer-events: auto; /* 允许点击 */
+} /* 表头框可见结束 */
+
+.trash-row .trash-checkbox { /* 数据行复选框默认隐藏，悬停行或进入多选态时显现（对齐参考截图） */
+  opacity: 0; /* 默认隐藏 */
+  pointer-events: none; /* 隐藏态不拦截 */
+} /* 行复选框隐藏结束 */
+
+.trash-row:hover .trash-checkbox,
+.trash-row.is-selected .trash-checkbox,
+.trash-row.has-selection .trash-checkbox { /* 悬停、已选或处于批量选择态时显现复选框 */
+  opacity: 1; /* 可见 */
+  pointer-events: auto; /* 允许点击 */
+} /* 行复选框可见结束 */
+
+.trash-item-badge { /* 名称前的文档/文件夹彩色图标徽章 */
+  width: 24px; /* 徽章宽度 */
+  height: 24px; /* 徽章高度 */
+  border-radius: 5px; /* 圆角 */
+  display: inline-flex; /* 居中图标 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  flex-shrink: 0; /* 禁止压缩 */
+  color: #ffffff; /* 白色图标 */
+} /* 徽章结束 */
+
+.trash-item-badge.is-doc { /* 文档图标蓝底（对齐飞书云文档蓝标） */
+  background-color: var(--brand-primary); /* 品牌蓝底 */
+} /* 文档徽章结束 */
+
+.trash-item-badge.is-folder { /* 文件夹图标暖琥珀底 */
+  background-color: #f59e0b; /* 文件夹暖黄色 */
+} /* 文件夹徽章结束 */
+
+.trash-item-title { /* 回收站条目标题 */
+  white-space: nowrap; /* 单行不换行 */
+  overflow: hidden; /* 超出隐藏 */
+  text-overflow: ellipsis; /* 超长显示省略号 */
+  font-weight: 400; /* 常规字重 */
+  color: var(--text-primary); /* 主文字色 */
+} /* 条目标题结束 */
+
+.trash-item-tag { /* 文件夹包含子项数量标签 */
+  font-size: 11.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  background-color: var(--bg-hover); /* 浅灰胶囊底 */
+  padding: 1px 7px; /* 内边距 */
+  border-radius: 999px; /* 胶囊圆角 */
+  flex-shrink: 0; /* 禁止压缩 */
+} /* 子项标签结束 */
+
+.trash-more-btn { /* 行尾“...”更多操作按钮 */
+  width: 28px; /* 宽度 */
+  height: 28px; /* 高度 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要图标色 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s, color 0.12s; /* 过渡 */
+} /* 更多按钮结束 */
+
+.trash-more-btn:hover { /* 更多按钮悬停 */
+  background-color: rgba(51, 112, 255, 0.12); /* 淡蓝悬停底 */
+  color: var(--brand-primary); /* 图标变蓝 */
+} /* 悬停结束 */
+
+.trash-action-menu { /* 点击“...”弹出的悬浮操作菜单（参考截图 2） */
+  position: fixed; /* 视口固定定位防止被滚动容器裁切 */
+  z-index: 600; /* 高层级浮层 */
+  min-width: 136px; /* 紧凑菜单宽度 */
+  padding: 6px; /* 内边距 */
+  background-color: var(--bg-surface); /* 白色卡片底 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 8px; /* 圆角 */
+  box-shadow: var(--shadow-popup); /* 立体柔和阴影 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 上下项 */
+  gap: 2px; /* 项间距 */
+} /* 悬浮菜单结束 */
+
+.trash-action-menu-item { /* 菜单内单个操作按钮（恢复 / 彻底删除） */
+  width: 100%; /* 铺满宽度 */
+  height: 36px; /* 舒适高度 */
+  padding: 0 10px; /* 左右内边距 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 13.5px; /* 字号 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 图标与文字间距 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s, color 0.12s; /* 过渡 */
+} /* 菜单项结束 */
+
+.trash-action-menu-item:hover:not(:disabled) { /* 菜单项悬停 */
+  background-color: var(--bg-hover); /* 浅灰悬停底 */
+} /* 菜单项悬停结束 */
+
+.trash-action-menu-item.is-danger:hover:not(:disabled) { /* 彻底删除悬停警示红 */
+  background-color: rgba(245, 74, 69, 0.1); /* 淡红底色 */
+  color: var(--danger-color); /* 警示红文字 */
+} /* 危险悬停结束 */
+
+.trash-bottom-bar { /* 多选时出现在页面底部的批量操作栏（参考截图 3） */
+  height: 58px; /* 底部栏高度 */
+  min-height: 58px; /* 固定高度 */
+  padding: 0 32px; /* 与表格左边缘对齐 */
+  border-top: 1px solid var(--border-color); /* 顶部分割线 */
+  background-color: var(--bg-page); /* 白色底 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 14px; /* 控件间距 */
+} /* 底部操作栏结束 */
+
+.trash-batch-btn { /* 底部批量操作按钮通用样式 */
+  height: 32px; /* 按钮高度 */
+  min-width: 76px; /* 舒适最小宽度 */
+  padding: 0 16px; /* 左右内边距 */
+  border-radius: 6px; /* 圆角 */
+  background-color: var(--bg-page); /* 白色底 */
+  font-size: 13px; /* 字号 */
+  font-weight: 500; /* 中等字重 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s; /* 过渡 */
+} /* 批量按钮通用结束 */
+
+.trash-batch-btn:disabled { /* 忙碌禁用态 */
+  opacity: 0.5; /* 半透明 */
+  cursor: not-allowed; /* 禁用指针 */
+} /* 禁用态结束 */
+
+.trash-batch-btn.is-restore { /* 批量恢复按钮（蓝框蓝字） */
+  border: 1px solid rgba(51, 112, 255, 0.55); /* 品牌蓝边框 */
+  color: var(--brand-primary); /* 品牌蓝文字 */
+} /* 批量恢复按钮结束 */
+
+.trash-batch-btn.is-restore:hover:not(:disabled) { /* 批量恢复悬停 */
+  background-color: var(--bg-active); /* 淡蓝底色 */
+  border-color: var(--brand-primary); /* 加深蓝边框 */
+} /* 批量恢复悬停结束 */
+
+.trash-batch-btn.is-purge { /* 批量彻底删除按钮（红框红字） */
+  border: 1px solid rgba(245, 74, 69, 0.55); /* 警示红边框 */
+  color: var(--danger-color); /* 警示红文字 */
+} /* 批量删除按钮结束 */
+
+.trash-batch-btn.is-purge:hover:not(:disabled) { /* 批量彻底删除悬停 */
+  background-color: rgba(245, 74, 69, 0.08); /* 淡红底色 */
+  border-color: var(--danger-color); /* 加深红边框 */
+} /* 批量删除悬停结束 */
+
+.trash-batch-count { /* 底部栏已选数量辅助提示 */
+  margin-left: auto; /* 推至右侧 */
+  font-size: 12.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 已选计数结束 */
+
+.trash-restore-select { /* 原父目录缺失时恢复目标下拉选择框 */
+  width: 100%; /* 铺满弹窗宽度 */
+  height: 36px; /* 输入高度 */
+  padding: 0 10px; /* 左右内边距 */
+  border-radius: 6px; /* 圆角 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  background-color: var(--bg-page); /* 背景色 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 13.5px; /* 字号 */
+  outline: none; /* 去除默认外框 */
+} /* 选择框结束 */

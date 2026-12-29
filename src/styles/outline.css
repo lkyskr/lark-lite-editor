@@ -1,0 +1,277 @@
+/* 右侧实时文档大纲面板 */
+.lark-outline-panel { /* 右侧大纲主容器 */
+  width: 224px; /* 固定大纲宽度 */
+  min-width: 224px; /* 禁止压缩 */
+  border-left: 1px solid var(--border-color); /* 左侧细分割线 */
+  padding: 16px 12px; /* 内边距 */
+  overflow-y: auto; /* 超长目录可滚动 */
+  user-select: none; /* 禁止误选 */
+} /* 大纲容器结束 */
+
+.outline-header { /* 大纲顶部标题栏 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  font-size: 12px; /* 字号 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-secondary); /* 次要文字色 */
+  margin-bottom: 12px; /* 下间距 */
+  padding-left: 6px; /* 微调左对齐 */
+} /* 大纲头结束 */
+
+.outline-empty { /* 无标题引导文案 */
+  font-size: 12px; /* 小字号 */
+  line-height: 1.6; /* 舒适行距 */
+  color: var(--text-muted); /* 弱化灰字 */
+  padding: 4px 6px; /* 内边距 */
+} /* 空引导结束 */
+
+.outline-list { /* 目录条目纵向列表 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 垂直方向 */
+  gap: 2px; /* 条目间距 */
+} /* 目录列表结束 */
+
+.outline-item { /* 单条目录跳转按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  border-radius: 5px; /* 圆角 */
+  padding: 5px 8px; /* 内边距 */
+  text-align: left; /* 左对齐 */
+  font-size: 12.5px; /* 字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+  white-space: nowrap; /* 单行不换行 */
+  overflow: hidden; /* 超出隐藏 */
+  text-overflow: ellipsis; /* 省略号 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s, color 0.12s; /* 过渡动画 */
+} /* 目录项结束 */
+
+.outline-item:hover { /* 目录项悬停 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+  color: var(--brand-primary); /* 变飞书蓝 */
+} /* 目录悬停结束 */
+
+.outline-item.level-1 { font-weight: 600; color: var(--text-primary); } /* H1 顶级加粗 */
+.outline-item.level-2 { padding-left: 18px; } /* H2 二级缩进 */
+.outline-item.level-3 { padding-left: 30px; font-size: 12px; } /* H3 三级缩进 */
+
+.sidebar-brand-actions { /* 顶部新建文件夹与新建文档按钮组 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 2px; /* 紧凑间距 */
+} /* 按钮组结束 */
+
+/* 多层级目录树行样式 */
+.sidebar-tree-row { /* 单条文件夹或文档树节点行 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  gap: 5px; /* 元素间距 */
+  height: 32px; /* 紧凑飞书知识库行高 */
+  padding-right: 6px; /* 右侧内边距 */
+  border-radius: 6px; /* 圆角 */
+  cursor: pointer; /* 手型指针 */
+  margin-bottom: 1px; /* 微小行距 */
+  border: 1px solid transparent; /* 透明边框占位供拖拽高亮 */
+  transition: background-color 0.12s, border-color 0.12s; /* 平滑过渡 */
+} /* 树节点行结束 */
+
+.sidebar-tree-row:hover { /* 节点行悬停 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+} /* 悬停结束 */
+
+.sidebar-tree-row.is-active { /* 当前选中文档高亮 */
+  background-color: var(--bg-active); /* 飞书淡蓝激活底 */
+} /* 激活结束 */
+
+.sidebar-tree-row.is-drag-over { /* 拖拽悬停在目标文件夹上时的蓝框提示 */
+  background-color: var(--bg-active); /* 淡蓝底 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+} /* 拖拽目标高亮结束 */
+
+.sidebar-tree-row.is-dragging { /* 正在被拖拽的源节点半透明提示 */
+  opacity: 0.45; /* 半透明 */
+} /* 拖拽源样式结束 */
+
+.sidebar-tree-row:hover .doc-item-actions,
+.sidebar-tree-row.is-active .doc-item-actions { /* 悬停或选中时显示右侧快捷按钮组 */
+  opacity: 1; /* 完全可见 */
+} /* 操作组可见结束 */
+
+.tree-chevron,
+.tree-chevron-placeholder { /* 文件夹折叠箭头与文档左侧对齐占位 */
+  width: 14px; /* 固定宽度保证对齐 */
+  height: 14px; /* 固定高度 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  color: var(--text-muted); /* 弱化灰箭头 */
+  flex-shrink: 0; /* 禁止压缩 */
+} /* 折叠箭头结束 */
+
+.tree-folder-icon { /* 文件夹暖黄色/品牌色图标 */
+  color: #f59e0b; /* 温暖醒目的文件夹琥珀黄 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  flex-shrink: 0; /* 固定宽度 */
+} /* 文件夹图标结束 */
+
+.tree-row-content { /* 标题或重命名输入框容器 */
+  flex: 1; /* 占满剩余宽度 */
+  min-width: 0; /* 允许文本省略 */
+  display: flex; /* 居中对齐 */
+  align-items: center; /* 垂直居中 */
+} /* 内容容器结束 */
+
+.tree-row-title { /* 树节点标题文本 */
+  font-size: 13px; /* 字号 */
+  color: var(--text-primary); /* 主文字色 */
+  white-space: nowrap; /* 单行不换行 */
+  overflow: hidden; /* 超出隐藏 */
+  text-overflow: ellipsis; /* 省略号 */
+} /* 节点标题结束 */
+
+.tree-row-title.is-folder { /* 文件夹名称略加粗增强层级辨识度 */
+  font-weight: 500; /* 半粗体 */
+} /* 文件夹标题结束 */
+
+.sidebar-tree-row.is-active .tree-row-title { /* 激活文档标题变飞书蓝 */
+  color: var(--brand-primary); /* 飞书蓝 */
+  font-weight: 500; /* 半粗体 */
+} /* 激活标题结束 */
+
+.tree-rename-input { /* 文件夹内联重命名输入框 */
+  width: 100%; /* 撑满宽度 */
+  height: 22px; /* 紧凑高度 */
+  padding: 0 6px; /* 左右内边距 */
+  border: 1px solid var(--brand-primary); /* 飞书蓝焦点边框 */
+  border-radius: 4px; /* 圆角 */
+  background-color: var(--bg-page); /* 白色/暗黑底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 12.5px; /* 字号 */
+  outline: none; /* 去除默认外框 */
+} /* 重命名输入结束 */
+
+.tree-empty-folder { /* 空文件夹展开时的轻量提示 */
+  font-size: 11.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  padding-top: 3px; /* 上内边距 */
+  padding-bottom: 4px; /* 下内边距 */
+  font-style: italic; /* 斜体区分普通文档 */
+} /* 空文件夹提示结束 */
+
+.sidebar-section-label.is-root-drop-active { /* 拖拽节点悬停在顶部根目录释放区时高亮 */
+  color: var(--brand-primary); /* 飞书蓝提示文字 */
+  background-color: var(--bg-active); /* 淡蓝底 */
+  border-radius: 6px; /* 圆角 */
+  margin: 0 8px 4px; /* 左右微缩 */
+} /* 根目录释放高亮结束 */
+
+.breadcrumb-folder { /* 顶栏面包屑中的祖先文件夹名称 */
+  color: var(--text-secondary); /* 次要文字色 */
+  font-weight: 400; /* 常规字重 */
+  white-space: nowrap; /* 不换行 */
+} /* 面包屑文件夹结束 */
+
+.breadcrumb-sep { /* 顶栏面包屑层级分隔箭头 */
+  color: var(--text-muted); /* 弱化灰箭头 */
+  flex-shrink: 0; /* 禁止压缩 */
+} /* 分隔箭头结束 */
+
+/* SQLite 连接加载与异常提示全屏状态页 */
+.lark-status-screen { /* 全屏居中状态页 */
+  height: 100vh; /* 满屏高度 */
+  width: 100vw; /* 满屏宽度 */
+  display: flex; /* 弹性居中 */
+  flex-direction: column; /* 纵向排列图标与文字 */
+  align-items: center; /* 水平居中 */
+  justify-content: center; /* 垂直居中 */
+  gap: 12px; /* 元素间距 */
+  color: var(--text-secondary); /* 次要文字色 */
+  font-size: 14px; /* 字号 */
+} /* 状态页结束 */
+
+.lark-status-screen.is-error { /* 连接失败状态微调 */
+  color: var(--danger-color); /* 提示红 */
+} /* 错误态结束 */
+
+/* 全局飞书风格右键菜单（ContextMenu） */
+.lark-context-menu { /* 右键菜单悬浮卡片 */
+  position: fixed; /* 相对视口固定定位 */
+  z-index: 1200; /* 高于所有弹窗与工具栏 */
+  min-width: 196px; /* 飞书风格优雅最小宽度 */
+  max-width: 260px; /* 防止过宽 */
+  padding: 5px; /* 内边距 */
+  border-radius: 8px; /* 圆角 */
+  background-color: var(--bg-surface); /* 纯白/暗黑卡片背景 */
+  border: 1px solid var(--border-color); /* 细腻边框 */
+  box-shadow: var(--shadow-popup); /* 柔和立体阴影 */
+  user-select: none; /* 禁止选中文字 */
+} /* 右键卡片结束 */
+
+.context-menu-item { /* 单条右键操作按钮 */
+  width: 100%; /* 铺满宽度 */
+  height: 31px; /* 舒适紧凑行高 */
+  padding: 0 8px; /* 左右内边距 */
+  border: none; /* 无边框 */
+  border-radius: 5px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 13px; /* 字号 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 图标与文字间距 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.1s, color 0.1s; /* 悬停过渡 */
+} /* 操作按钮结束 */
+
+.context-menu-item:hover:not(:disabled) { /* 悬停高亮 */
+  background-color: var(--bg-hover); /* 浅灰悬停底 */
+} /* 悬停结束 */
+
+.context-menu-item:disabled { /* 禁用态置灰 */
+  opacity: 0.38; /* 半透明 */
+  cursor: not-allowed; /* 禁用指针 */
+} /* 禁用态结束 */
+
+.context-menu-item.is-danger { /* 删除等危险项警示红 */
+  color: var(--danger-color); /* 红色文字 */
+} /* 危险项结束 */
+
+.context-menu-item.is-danger:hover:not(:disabled) { /* 危险项悬停淡红底 */
+  background-color: rgba(245, 74, 69, 0.1); /* 淡红底色 */
+} /* 危险悬停结束 */
+
+.context-menu-icon { /* 左侧图标容器 */
+  width: 16px; /* 固定宽度保证文字左对齐 */
+  height: 16px; /* 固定高度 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  color: var(--text-secondary); /* 次要图标色 */
+  flex-shrink: 0; /* 禁止压缩 */
+} /* 图标容器结束 */
+
+.context-menu-item.is-danger .context-menu-icon { /* 危险项图标同步变红 */
+  color: var(--danger-color); /* 警示红 */
+} /* 危险图标结束 */
+
+.context-menu-label { /* 菜单中文标签 */
+  flex: 1; /* 占满中间宽度 */
+  text-align: left; /* 左对齐 */
+  white-space: nowrap; /* 单行不换行 */
+  overflow: hidden; /* 超出隐藏 */
+  text-overflow: ellipsis; /* 省略号 */
+} /* 标签结束 */
+
+.context-menu-shortcut { /* 右侧快捷键辅助提示 */
+  font-size: 11px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  margin-left: 8px; /* 左侧间距 */
+} /* 快捷键结束 */
+
+.context-menu-divider { /* 菜单分组水平分割线 */
+  height: 1px; /* 单像素线 */
+  background-color: var(--border-color); /* 边框色 */
+  margin: 4px 2px; /* 上下外边距 */
+} /* 分割线结束 */

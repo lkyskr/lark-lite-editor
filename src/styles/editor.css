@@ -1,0 +1,219 @@
+/* 中间文档画布与右侧大纲横向舞台 */
+.lark-content-stage { /* 内容舞台容器 */
+  flex: 1; /* 占满剩余高度 */
+  min-height: 0; /* 允许子滚动容器生效 */
+  display: flex; /* 横向布局 */
+  overflow: hidden; /* 内部各自独立滚动 */
+} /* 舞台结束 */
+
+.lark-editor-scroll-area { /* 文档画布纵向滚动容器 */
+  flex: 1; /* 占满中央区域 */
+  overflow-y: auto; /* 纵向流畅滚动 */
+  padding: 36px 48px 120px; /* 飞书风格充裕留白与底部滚动余量 */
+} /* 滚动区结束 */
+
+.lark-editor-paper { /* 居中最佳阅读宽度的文档纸张区 */
+  max-width: 820px; /* 飞书经典阅读宽度 */
+  margin: 0 auto; /* 水平居中 */
+  padding-left: 36px; /* 为左侧块句柄预留优雅操作通道 */
+} /* 文档纸张结束 */
+
+/* 文档顶部图标与大标题区域 */
+.lark-doc-header { /* 文档头部区域 */
+  margin-bottom: 24px; /* 与正文间距 */
+} /* 头部结束 */
+
+.doc-emoji-picker-anchor { /* 图标选择浮层定位锚点 */
+  position: relative; /* 相对定位 */
+  display: inline-block; /* 包裹按钮 */
+  margin-bottom: 10px; /* 与大标题间距 */
+} /* 锚点结束 */
+
+.doc-header-emoji-btn { /* 顶部大号文档图标按钮 */
+  font-size: 38px; /* 醒目大图标 */
+  line-height: 1; /* 紧凑行高 */
+  padding: 6px; /* 内边距 */
+  border: none; /* 无边框 */
+  border-radius: 10px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s; /* 悬停过渡 */
+} /* 大图标结束 */
+
+.doc-header-emoji-btn:hover { /* 图标悬停 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+} /* 悬停结束 */
+
+.doc-emoji-popover { /* Emoji 选择浮层卡片 */
+  position: absolute; /* 绝对定位 */
+  top: 100%; /* 紧贴图标下方 */
+  left: 0; /* 左对齐 */
+  z-index: 40; /* 保证高于正文 */
+  margin-top: 6px; /* 顶部间距 */
+  padding: 8px; /* 内边距 */
+  border-radius: 10px; /* 圆角 */
+  background-color: var(--bg-surface); /* 卡片背景 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  box-shadow: var(--shadow-popup); /* 立体阴影 */
+  display: grid; /* 网格布局 */
+  grid-template-columns: repeat(6, 32px); /* 每行 6 个图标 */
+  gap: 4px; /* 网格间距 */
+} /* 浮层结束 */
+
+.emoji-option-btn { /* 单个可选 Emoji 按钮 */
+  width: 32px; /* 宽度 */
+  height: 32px; /* 高度 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  font-size: 18px; /* 图标字号 */
+  cursor: pointer; /* 手型指针 */
+} /* 选项结束 */
+
+.emoji-option-btn:hover { /* Emoji 悬停 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+} /* 悬停结束 */
+
+.lark-doc-title-input { /* 飞书超大文档标题输入框 */
+  width: 100%; /* 撑满宽度 */
+  border: none; /* 无边框 */
+  outline: none; /* 无焦点外框 */
+  background: transparent; /* 透明背景 */
+  font-size: 32px; /* 大标题字号 */
+  font-weight: 700; /* 粗体 */
+  line-height: 1.35; /* 舒适行高 */
+  color: var(--text-primary); /* 主文字色 */
+  padding: 4px 0; /* 上下内边距 */
+} /* 大标题结束 */
+
+.lark-doc-title-input::placeholder { /* 大标题占位色 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 占位色结束 */
+
+.lark-doc-subtitle { /* 标题下方轻量操作提示 */
+  margin-top: 8px; /* 上边距 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 间距 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 副标题提示结束 */
+
+.lark-doc-subtitle code { /* 提示中的快捷键微标 */
+  background-color: var(--bg-code); /* 代码底色 */
+  padding: 1px 5px; /* 内边距 */
+  border-radius: 4px; /* 圆角 */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 等宽字体 */
+} /* 快捷键微标结束 */
+
+/* 编辑器正文容器与左侧块句柄定位域 */
+.lark-editor-body { /* 正文外层相对定位容器 */
+  position: relative; /* 供左侧块句柄绝对定位 */
+  min-height: 460px; /* 保证空白页有充足点击编辑区 */
+  padding-left: 56px; /* 内置左侧句柄交互通道，确保鼠标左移不离开容器 */
+  margin-left: -56px; /* 抵消左侧内边距，保持正文与标题精确左对齐 */
+} /* 正文容器结束 */
+
+.lark-editor-trailing-space { /* 文档末尾下方的空白点击热区，点击可聚焦或新增段落行 */
+  min-height: 160px; /* 保证长文档滚到底部时仍有充裕的可点击空白区 */
+  cursor: text; /* 提示用户点击此处即可继续输入新行 */
+} /* 末尾空白热区结束 */
+
+/* ProseMirror 核心排版样式 */
+.lark-prosemirror-content { /* 编辑器根内容区 */
+  outline: none; /* 去除默认蓝框 */
+  font-size: 15px; /* 飞书舒适阅读正文字号 */
+  line-height: 1.75; /* 舒展行距 */
+  color: var(--text-primary); /* 主文字色 */
+} /* 根内容区结束 */
+
+.lark-prosemirror-content p { /* 普通段落间距 */
+  margin: 6px 0; /* 上下段落间距 */
+} /* 段落结束 */
+
+.lark-prosemirror-content h1 { /* 一级标题样式 */
+  font-size: 24px; /* 字号 */
+  font-weight: 700; /* 粗体 */
+  line-height: 1.4; /* 行高 */
+  margin: 22px 0 10px; /* 上下间距 */
+} /* H1 结束 */
+
+.lark-prosemirror-content h2 { /* 二级标题样式 */
+  font-size: 20px; /* 字号 */
+  font-weight: 600; /* 半粗体 */
+  line-height: 1.45; /* 行高 */
+  margin: 18px 0 8px; /* 上下间距 */
+} /* H2 结束 */
+
+.lark-prosemirror-content h3 { /* 三级标题样式 */
+  font-size: 17px; /* 字号 */
+  font-weight: 600; /* 半粗体 */
+  line-height: 1.5; /* 行高 */
+  margin: 14px 0 6px; /* 上下间距 */
+} /* H3 结束 */
+
+.lark-prosemirror-content p.is-editor-empty:first-child::before,
+.lark-prosemirror-content .is-empty::before { /* TipTap 占位提示文案样式 */
+  content: attr(data-placeholder); /* 读取占位属性 */
+  float: left; /* 左浮动不占光标位 */
+  color: var(--text-muted); /* 弱化灰字 */
+  pointer-events: none; /* 禁止拦截鼠标点击 */
+  height: 0; /* 不撑开行高 */
+} /* 占位提示结束 */
+
+.lark-prosemirror-content ul,
+.lark-prosemirror-content ol { /* 列表基础缩进 */
+  padding-left: 22px; /* 左侧缩进 */
+  margin: 6px 0; /* 上下间距 */
+} /* 列表结束 */
+
+.lark-prosemirror-content ul[data-type='taskList'] { /* 待办清单移除默认圆点 */
+  list-style: none; /* 取消项目符号 */
+  padding-left: 2px; /* 贴齐左边界 */
+} /* 待办清单结束 */
+
+.lark-prosemirror-content ul[data-type='taskList'] li { /* 单个待办项横向对齐 */
+  display: flex; /* 弹性布局 */
+  align-items: flex-start; /* 顶部对齐复选框 */
+  gap: 8px; /* 复选框与文字间距 */
+  margin: 4px 0; /* 项间距 */
+} /* 待办项结束 */
+
+.lark-prosemirror-content ul[data-type='taskList'] li > label { /* 复选框包裹标签 */
+  margin-top: 4px; /* 光学对齐首行文字 */
+  user-select: none; /* 禁止选中 */
+} /* 复选框标签结束 */
+
+.lark-prosemirror-content ul[data-type='taskList'] li > label input[type='checkbox'] { /* 复选框视觉微调 */
+  width: 15px; /* 宽度 */
+  height: 15px; /* 高度 */
+  accent-color: var(--brand-primary); /* 使用飞书蓝作为勾选色 */
+  cursor: pointer; /* 手型指针 */
+} /* 复选框结束 */
+
+.lark-prosemirror-content ul[data-type='taskList'] li[data-checked='true'] > div { /* 已完成待办项删除线弱化 */
+  text-decoration: line-through; /* 中划线 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 已完成待办结束 */
+
+.lark-prosemirror-content blockquote { /* 飞书风格左侧蓝灰竖线引用块 */
+  margin: 10px 0; /* 上下外边距 */
+  padding: 6px 14px; /* 内边距 */
+  border-left: 3px solid var(--brand-primary); /* 左侧强调竖线 */
+  background-color: var(--bg-sidebar); /* 柔和底色 */
+  border-radius: 0 6px 6px 0; /* 右侧圆角 */
+  color: var(--text-secondary); /* 次要文字色 */
+} /* 引用块结束 */
+
+.lark-prosemirror-content code { /* 行内代码胶囊样式 */
+  background-color: var(--bg-code); /* 浅灰底色 */
+  color: #d6336c; /* 醒目代码红 */
+  padding: 2px 6px; /* 内边距 */
+  border-radius: 4px; /* 圆角 */
+  font-size: 0.9em; /* 略小于正文 */
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; /* 等宽字体 */
+} /* 行内代码结束 */
+
+[data-theme='dark'] .lark-prosemirror-content code { /* 暗黑模式下行内代码配色 */
+  color: #ff7b9c; /* 柔和亮粉色 */
+} /* 暗黑行内代码结束 */

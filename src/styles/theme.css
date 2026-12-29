@@ -1,0 +1,98 @@
+/* 飞书风格浅色主题全局 CSS 变量 */
+:root { /* 默认浅色模式变量作用域 */
+  --action-height: 30px; /* 常规操作按钮高度，弹窗可覆盖。 */
+  --action-padding: 10px; /* 按钮左右留白。 */
+  --action-radius: 6px; /* 控件圆角。 */
+  --action-font-size: 12px; /* 紧凑工具栏字号。 */
+  --bg-page: #ffffff; /* 主文档画布背景色 */
+  --bg-sidebar: #f5f6f7; /* 左侧文档目录栏背景色 */
+  --bg-hover: #eff0f1; /* 列表项与按钮悬停背景色 */
+  --bg-active: #e8f0ff; /* 选中文档与激活按钮淡蓝底色 */
+  --bg-surface: #ffffff; /* 浮层菜单与弹窗表面背景色 */
+  --bg-code: #f5f6f7; /* 行内代码与代码块背景色 */
+  --text-primary: #1f2329; /* 主正文文字颜色 */
+  --text-secondary: #646a73; /* 次要辅助文字颜色 */
+  --text-muted: #8f959e; /* 占位符与时间戳弱化文字颜色 */
+  --border-color: #dee0e3; /* 全局分割线与细边框颜色 */
+  --brand-primary: #3370ff; /* 飞书经典品牌主蓝色 */
+  --brand-hover: #245bdb; /* 品牌蓝悬停加深色 */
+  --danger-color: #f54a45; /* 删除等危险操作红色 */
+  --shadow-popup: 0 8px 24px rgba(31, 35, 41, 0.12), 0 1px 4px rgba(31, 35, 41, 0.06); /* 浮层菜单柔和阴影 */
+  --scrollbar-thumb: rgba(31, 35, 41, 0.16); /* 浅色模式细滚动条滑块默认色 */
+  --scrollbar-thumb-hover: rgba(31, 35, 41, 0.34); /* 浅色模式细滚动条滑块悬停色 */
+  --scrollbar-thumb-active: rgba(31, 35, 41, 0.48); /* 浅色模式细滚动条滑块拖动色 */
+} /* 浅色变量结束 */
+
+/* 暗黑模式 CSS 变量覆盖 */
+[data-theme='dark'] { /* 暗黑主题变量作用域 */
+  --bg-page: #191b1f; /* 暗黑主画布背景色 */
+  --bg-sidebar: #14161a; /* 暗黑侧边栏背景色 */
+  --bg-hover: #262a31; /* 暗黑悬停底色 */
+  --bg-active: rgba(51, 112, 255, 0.2); /* 暗黑激活淡蓝底色 */
+  --bg-surface: #23262d; /* 暗黑弹窗卡片背景色 */
+  --bg-code: #23272f; /* 暗黑代码块背景色 */
+  --text-primary: #e6e8eb; /* 暗黑主文字色 */
+  --text-secondary: #a6aab3; /* 暗黑次要文字色 */
+  --text-muted: #6c727f; /* 暗黑弱化文字色 */
+  --border-color: #2e323a; /* 暗黑细边框色 */
+  --shadow-popup: 0 10px 28px rgba(0, 0, 0, 0.45); /* 暗黑浮层阴影 */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16); /* 暗黑模式细滚动条滑块默认色 */
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32); /* 暗黑模式细滚动条滑块悬停色 */
+  --scrollbar-thumb-active: rgba(255, 255, 255, 0.46); /* 暗黑模式细滚动条滑块拖动色 */
+} /* 暗黑变量结束 */
+
+/* 全局飞书/macOS 风格细圆角无箭头滚动条 */
+*::-webkit-scrollbar { /* 统一滚动条槽宽与高 */
+  width: 6px; /* 纵向细滚动条 */
+  height: 6px; /* 横向细滚动条 */
+}
+*::-webkit-scrollbar-button { /* 彻底隐藏 Windows 原生上下左右箭头按钮 */
+  display: none; /* 隐藏箭头 */
+  width: 0; /* 占宽归零 */
+  height: 0; /* 占高归零 */
+}
+*::-webkit-scrollbar-track { /* 轨道完全透明，融入容器底色 */
+  background: transparent; /* 透明轨道 */
+}
+*::-webkit-scrollbar-corner { /* 纵横滚动条交汇角透明 */
+  background: transparent; /* 透明交角 */
+}
+*::-webkit-scrollbar-thumb { /* 圆角半透明胶囊滑块 */
+  background-color: var(--scrollbar-thumb); /* 跟随明暗主题 */
+  border-radius: 999px; /* 全圆角胶囊 */
+}
+*::-webkit-scrollbar-thumb:hover { /* 鼠标悬停时适度加深便于抓取 */
+  background-color: var(--scrollbar-thumb-hover); /* 悬停加深 */
+}
+*::-webkit-scrollbar-thumb:active { /* 拖动时清晰高亮 */
+  background-color: var(--scrollbar-thumb-active); /* 拖动加深 */
+}
+@supports not selector(::-webkit-scrollbar) { /* Firefox 等非 WebKit 引擎降级为细滚动条 */
+  * {
+    scrollbar-width: thin; /* 细滚动条 */
+    scrollbar-color: var(--scrollbar-thumb) transparent; /* 滑块色与透明轨道 */
+  }
+}
+
+* { /* 全局盒模型重置 */
+  box-sizing: border-box; /* 统一采用边框盒模型计算宽高 */
+} /* 重置结束 */
+
+html, body, #root { /* 根容器满屏铺开 */
+  margin: 0; /* 清除默认外边距 */
+  padding: 0; /* 清除默认内边距 */
+  height: 100%; /* 占满视口高度 */
+  width: 100%; /* 占满视口宽度 */
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif; /* 飞书同款系统无衬线字体栈 */
+  background-color: var(--bg-page); /* 应用页面背景色 */
+  color: var(--text-primary); /* 应用主文字色 */
+  -webkit-font-smoothing: antialiased; /* 开启字体抗锯齿 */
+} /* 根容器结束 */
+
+/* 主应用三栏弹性布局壳 */
+.lark-app-shell { /* 最外层左右结构容器 */
+  display: flex; /* 横向弹性布局 */
+  height: 100vh; /* 锁定全屏高度 */
+  width: 100vw; /* 锁定全屏宽度 */
+  overflow: hidden; /* 禁止最外层出现滚动条 */
+} /* 应用壳结束 */

@@ -1,0 +1,218 @@
+/* ==================== 单元格内联悬浮选择器（日历 / 清单 / 创建时间） ==================== */
+.task-inline-popover { /* 悬浮卡片公共样式 */
+  position: fixed; /* 视口固定定位防滚动裁剪 */
+  z-index: 1300; /* 位于表格与侧栏之上 */
+  background: var(--bg-surface); /* 表面底色 */
+  color: var(--text-primary); /* 主文字色 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 10px; /* 圆角 */
+  box-shadow: var(--shadow-popup); /* 浮层阴影 */
+}
+.task-schedule-popover { /* 日历 + 具体时间 + 提醒浮层 */
+  width: 286px; /* 紧凑日历宽度 */
+  padding: 14px; /* 内边距 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 堆叠 */
+  gap: 10px; /* 间距 */
+}
+.task-pop-cal-head { /* 年月标题与左右翻月 */
+  display: flex; /* 两端对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+}
+.task-pop-cal-title { /* 年月文字 */
+  font-size: 14px; /* 字号 */
+  font-weight: 600; /* 半粗 */
+}
+.task-pop-cal-navs { /* 翻月按钮组 */
+  display: inline-flex; /* 横向对齐 */
+  gap: 2px; /* 间距 */
+}
+.task-pop-inputs { /* 开始与截止输入框组 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 上下排布 */
+  gap: 8px; /* 间距 */
+}
+.task-pop-input-row { /* 单个日期+时刻输入行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  padding: 4px 8px; /* 内边距 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 7px; /* 圆角 */
+  background: var(--bg-surface); /* 表面底 */
+}
+.task-pop-input-row.is-focused { /* 聚焦字段蓝框高亮 */
+  border-color: var(--brand-primary); /* 品牌蓝 */
+}
+.task-pop-date-input { /* 日期文本输入框 */
+  flex: 1; /* 占满左侧 */
+  min-width: 0; /* 防溢出 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.task-pop-time-input { /* 具体时刻输入 */
+  width: 84px; /* 固定宽 */
+  border: none; /* 无边框 */
+  border-left: 1px solid var(--border-color); /* 分隔线 */
+  padding-left: 6px; /* 留白 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.task-pop-checkbox { /* 具体时间勾选行 */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 7px; /* 间距 */
+  font-size: 13px; /* 字号 */
+  color: var(--text-primary); /* 主色 */
+  cursor: pointer; /* 指针 */
+}
+.task-pop-reminder-row { /* 到期提醒下拉行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 7px; /* 间距 */
+  padding-top: 8px; /* 上留白 */
+  border-top: 1px solid var(--border-color); /* 分隔线 */
+  font-size: 13px; /* 字号 */
+}
+.task-pop-bell { /* 提醒图标 */
+  color: var(--text-secondary); /* 次要色 */
+  flex: none; /* 不压缩 */
+}
+.task-pop-reminder-label { /* 提醒标题 */
+  color: var(--text-secondary); /* 次要色 */
+  flex: none; /* 不压缩 */
+}
+.task-pop-reminder-select-wrap { /* 提醒浮层内全局下拉框容器 */
+  flex: 1; /* 占满剩余空间 */
+  min-width: 0; /* 防溢出 */
+}
+.task-pop-reminder-select-wrap .lark-select-trigger.is-field { /* 紧凑高度适配日历浮层 */
+  height: 30px; /* 紧凑高度 */
+  font-size: 12.5px; /* 紧凑字号 */
+  padding: 0 8px; /* 紧凑留白 */
+}
+.task-pop-hint { /* 提醒预览或错误提示 */
+  margin: 0; /* 清边距 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.task-pop-hint.is-error { /* 校验报错红字 */
+  color: var(--danger-color); /* 危险红 */
+}
+.task-pop-footer { /* 底部全部清除与确定按钮行 */
+  display: flex; /* 两端分布 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右对齐 */
+  padding-top: 8px; /* 顶部留白 */
+  border-top: 1px solid var(--border-color); /* 分隔线 */
+}
+.task-pop-clear-btn { /* 全部清除按钮 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要色 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 字号 */
+  padding: 4px 8px; /* 热区 */
+  border-radius: 6px; /* 圆角 */
+  cursor: pointer; /* 指针 */
+}
+.task-pop-clear-btn:hover { /* 悬停加深 */
+  background: var(--bg-hover); /* 灰底 */
+  color: var(--text-primary); /* 主色 */
+}
+.task-pop-confirm-btn { /* 确定保存按钮 */
+  border: none; /* 无边框 */
+  background: #205df1; /* 品牌蓝 */
+  color: #ffffff; /* 白字 */
+  font: inherit; /* 继承字体 */
+  font-size: 12.5px; /* 字号 */
+  padding: 5px 14px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  cursor: pointer; /* 指针 */
+}
+.task-pop-confirm-btn:hover { /* 悬停加深 */
+  background: #194fd4; /* 加深蓝 */
+}
+.task-list-popover { /* 所属清单搜索/新建浮层 */
+  padding: 10px; /* 内边距 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 8px; /* 间距 */
+}
+.task-list-pop-input { /* 搜索或新建清单输入框 */
+  width: 100%; /* 占满宽度 */
+  height: 34px; /* 高度 */
+  padding: 0 10px; /* 内边距 */
+  border: 1.5px solid var(--brand-primary); /* 蓝色焦点框 */
+  border-radius: 7px; /* 圆角 */
+  background: var(--bg-surface); /* 表面底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.task-list-pop-options { /* 清单选项滚动容器 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 2px; /* 间距 */
+  max-height: 210px; /* 防过高 */
+  overflow-y: auto; /* 滚动 */
+}
+.task-list-pop-option { /* 单个清单选项 */
+  width: 100%; /* 整行可点 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  padding: 7px 8px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+}
+.task-list-pop-option:hover { /* 悬停高亮 */
+  background: var(--bg-hover); /* 浅灰底 */
+}
+.task-list-pop-option.is-create { /* 新建清单选项蓝字 */
+  color: var(--brand-primary); /* 品牌蓝 */
+}
+.task-list-pop-name { /* 清单名称省略 */
+  flex: 1; /* 占满空间 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.task-list-pop-check { /* 当前选中蓝对勾 */
+  color: #205df1; /* 品牌蓝 */
+  flex: none; /* 不压缩 */
+}
+.task-created-popover { /* 创建时间详情浮层 */
+  padding: 10px 14px; /* 内边距 */
+  min-width: 240px; /* 最小宽度 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 6px; /* 间距 */
+  font-size: 12.5px; /* 字号 */
+}
+.task-created-row { /* 创建/更新时间单行 */
+  display: flex; /* 两端对齐 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 14px; /* 间距 */
+  color: var(--text-secondary); /* 次要色 */
+}
+.task-created-row strong { /* 时间值加粗 */
+  font-weight: 500; /* 中等字重 */
+  color: var(--text-primary); /* 主色 */
+}

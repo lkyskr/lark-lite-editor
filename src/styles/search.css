@@ -1,0 +1,289 @@
+/* 左上角侧边栏搜索触发按钮样式 */
+.sidebar-search-trigger { /* 按钮化搜索框 */
+  width: calc(100% - 24px); /* 与原搜索框等宽 */
+  cursor: pointer; /* 手型指针 */
+  text-align: left; /* 左对齐 */
+  transition: border-color 0.15s, background-color 0.15s; /* 悬停过渡 */
+} /* 按钮化搜索框结束 */
+
+.sidebar-search-trigger:hover { /* 悬停高亮边框 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+} /* 悬停结束 */
+
+.sidebar-search-placeholder { /* 占位提示文字 */
+  flex: 1; /* 撑满中间宽度 */
+  font-size: 13px; /* 字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 占位结束 */
+
+.sidebar-search-kbd { /* 快捷键提示胶囊 */
+  font-size: 10.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+  padding: 1px 5px; /* 内边距 */
+  border-radius: 4px; /* 圆角 */
+} /* 快捷键提示结束 */
+
+/* 飞书风格全局搜索文档居中弹窗 */
+.global-search-backdrop { /* 半透明遮罩 */
+  position: fixed; /* 固定定位 */
+  inset: 0; /* 铺满视口 */
+  z-index: 520; /* 高层级遮罩 */
+  background-color: rgba(0, 0, 0, 0.52); /* 与其他弹窗采用一致的中性灰遮罩。 */
+  display: flex; /* 居中容器 */
+  align-items: flex-start; /* 顶部偏上对齐（符合飞书搜索框习惯） */
+  justify-content: center; /* 水平居中 */
+  padding-top: 72px; /* 距顶部 72px */
+} /* 遮罩结束 */
+
+.global-search-modal { /* 居中搜索主卡片 */
+  width: 680px; /* 飞书同款宽敞宽度 */
+  max-width: calc(100vw - 32px); /* 窄屏适配 */
+  max-height: 76vh; /* 限制最大高度 */
+  background-color: var(--bg-surface); /* 白色/暗黑表面底色 */
+  border: none; /* 与参考图一样以表面和遮罩区分边界。 */
+  border-radius: 12px; /* 大圆角 */
+  box-shadow: var(--shadow-popup); /* 统一弹窗阴影，避免搜索面板过重。 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 上输入中结果下提示 */
+  overflow: hidden; /* 圆角裁切 */
+} /* 主卡片结束 */
+
+.global-search-header { /* 顶部大搜索栏 */
+  min-height: 72px; /* 放宽搜索栏高度，与其他弹窗的留白节奏一致。 */
+  padding: 0 28px; /* 扩大左右留白，避免输入紧贴卡片边缘。 */
+  border-bottom: 1px solid var(--border-color); /* 底部分割线 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 间距 */
+} /* 搜索栏结束 */
+
+.global-search-icon { /* 顶部放大镜图标 */
+  color: var(--text-muted); /* 柔和灰 */
+  flex-shrink: 0; /* 防压缩 */
+} /* 放大镜结束 */
+
+.global-search-input { /* 无边框大搜索输入框 */
+  flex: 1; /* 撑满宽度 */
+  min-width: 0; /* 防溢出 */
+  border: none; /* 无边框 */
+  outline: none; /* 去焦点框 */
+  background: transparent; /* 透明底 */
+  font-size: 15.5px; /* 大号清晰字体 */
+  color: var(--text-primary); /* 主文字色 */
+} /* 输入框结束 */
+
+.global-search-filter-bar { /* 筛选范围展开条 */
+  padding: 8px 18px; /* 内边距 */
+  border-bottom: 1px solid var(--border-color); /* 底线 */
+  background-color: var(--bg-sidebar); /* 浅灰底 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 按钮间距 */
+} /* 筛选条结束 */
+
+.filter-bar-label { /* 筛选文字标签 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 标签结束 */
+
+.filter-chip-btn { /* 筛选胶囊按钮 */
+  border: 1px solid var(--border-color); /* 边框 */
+  background-color: var(--bg-page); /* 白底 */
+  color: var(--text-secondary); /* 次要文字 */
+  font-size: 12px; /* 字号 */
+  padding: 3px 10px; /* 内边距 */
+  border-radius: 999px; /* 胶囊圆角 */
+  cursor: pointer; /* 手型 */
+} /* 胶囊按钮结束 */
+
+.filter-chip-btn.is-active { /* 激活态胶囊 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+  background-color: var(--bg-active); /* 淡蓝底 */
+  color: var(--brand-primary); /* 品牌蓝文字 */
+  font-weight: 500; /* 半粗体 */
+} /* 激活态结束 */
+
+.global-search-body { /* 中间结果滚动区 */
+  flex: 1; /* 占满剩余空间 */
+  overflow-y: auto; /* 独立滚动 */
+  padding: 10px 10px 14px; /* 内边距 */
+} /* 结果区结束 */
+
+.global-search-advanced-row { /* 蓝色圆形搜索图标“高级搜索”入口行（还原截图） */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 10px; /* 间距 */
+  padding: 8px 10px; /* 内边距 */
+  border-radius: 8px; /* 圆角 */
+  font-size: 14px; /* 字号 */
+  color: var(--text-primary); /* 主文字色 */
+  cursor: pointer; /* 手型 */
+} /* 高级搜索行结束 */
+
+.global-search-advanced-row:hover { /* 悬停高亮 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+} /* 悬停结束 */
+
+.global-search-advanced-icon { /* 飞书蓝圆形放大镜徽标 */
+  width: 28px; /* 直径 */
+  height: 28px; /* 直径 */
+  border-radius: 50%; /* 正圆 */
+  background-color: var(--brand-primary); /* 飞书蓝 */
+  color: #ffffff; /* 白色图标 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+} /* 蓝色徽标结束 */
+
+.global-search-section-title { /* “最近浏览”/“全局搜索结果”分组小标题 */
+  padding: 10px 12px 6px; /* 内边距 */
+  font-size: 12.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 分组标题结束 */
+
+.global-search-list { /* 列表容器 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 垂直排列 */
+  gap: 2px; /* 行间距 */
+} /* 列表结束 */
+
+.global-search-row { /* 单条文档项（还原截图） */
+  display: flex; /* 横向布局 */
+  align-items: flex-start; /* 顶部对齐 */
+  gap: 12px; /* 图标与内容间距 */
+  padding: 10px 12px; /* 内边距 */
+  border-radius: 8px; /* 圆角 */
+  cursor: pointer; /* 手型 */
+  transition: background-color 0.1s; /* 过渡 */
+} /* 文档项结束 */
+
+.global-search-row.is-active,
+.global-search-row:hover { /* 键盘选中或鼠标悬停高亮 */
+  background-color: var(--bg-hover); /* 悬停浅灰 */
+} /* 高亮结束 */
+
+.global-search-doc-badge { /* 左侧文档图标块 */
+  width: 30px; /* 宽度 */
+  height: 30px; /* 高度 */
+  border-radius: 6px; /* 圆角 */
+  background-color: rgba(51, 112, 255, 0.1); /* 淡蓝底色 */
+  color: var(--brand-primary); /* 飞书蓝图标 */
+  font-size: 17px; /* Emoji 大小 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  flex-shrink: 0; /* 防压缩 */
+  margin-top: 2px; /* 微调对齐标题 */
+} /* 图标块结束 */
+
+.global-search-row-main { /* 右侧标题、摘要与元信息纵向区 */
+  flex: 1; /* 撑满剩余宽度 */
+  min-width: 0; /* 允许文本省略 */
+} /* 右侧区结束 */
+
+.global-search-row-title { /* 加粗文档标题 */
+  font-size: 14.5px; /* 标题字号 */
+  font-weight: 600; /* 半粗体 */
+  color: var(--text-primary); /* 主文字色 */
+  white-space: nowrap; /* 单行 */
+  overflow: hidden; /* 超出隐藏 */
+  text-overflow: ellipsis; /* 省略号 */
+  margin-bottom: 3px; /* 下间距 */
+} /* 标题结束 */
+
+.global-search-row-snippet { /* 正文命中摘要 */
+  font-size: 12.5px; /* 字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+  line-height: 1.45; /* 行高 */
+  margin-bottom: 4px; /* 下间距 */
+  display: -webkit-box; /* 截断容器 */
+  -webkit-line-clamp: 2; /* 最多两行 */
+  -webkit-box-orient: vertical; /* 纵向 */
+  overflow: hidden; /* 隐藏超出 */
+} /* 摘要结束 */
+
+.global-search-row-meta { /* 底部路径、打开时间与修改时间灰字元信息 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  flex-wrap: wrap; /* 窄屏换行 */
+  gap: 5px; /* 间距 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 元信息结束 */
+
+.global-search-mark { /* 搜索命中关键词高亮 */
+  background-color: rgba(51, 112, 255, 0.16); /* 淡蓝高亮底 */
+  color: var(--brand-primary); /* 品牌蓝高亮字 */
+  border-radius: 3px; /* 微圆角 */
+  padding: 0 2px; /* 微距 */
+} /* 高亮结束 */
+
+.global-search-empty { /* 空状态提示 */
+  padding: 40px 16px; /* 留白 */
+  text-align: center; /* 居中 */
+  font-size: 13px; /* 字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+} /* 空状态结束 */
+
+.global-search-footer { /* 底部快捷键提示栏（还原截图） */
+  height: 42px; /* 固定高度 */
+  padding: 0 18px; /* 左右留白 */
+  border-top: 1px solid var(--border-color); /* 顶部分割线 */
+  background-color: var(--bg-page); /* 底色 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 图标与文字间距 */
+  font-size: 12.5px; /* 字号 */
+  color: var(--text-secondary); /* 次要文字色 */
+} /* 底部提示栏结束 */
+
+.topbar-word-count { /* 字数统计标签 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  padding: 0 6px; /* 左右微距 */
+} /* 字数统计结束 */
+
+.topbar-icon-btn { /* 顶栏纯图标按钮 */
+  width: 30px; /* 宽度 */
+  height: 30px; /* 高度 */
+  border: none; /* 无边框 */
+  border-radius: 6px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-secondary); /* 次要图标色 */
+  display: inline-flex; /* 居中 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  cursor: pointer; /* 手型指针 */
+  transition: background-color 0.12s, color 0.12s; /* 过渡动画 */
+} /* 顶栏图标按钮结束 */
+
+.topbar-icon-btn:hover { /* 悬停高亮 */
+  background-color: var(--bg-hover); /* 浅灰底 */
+  color: var(--text-primary); /* 图标变深 */
+} /* 悬停结束 */
+
+.topbar-icon-btn.is-active { /* 展开态图标按钮高亮 */
+  background-color: var(--bg-active); /* 淡蓝底 */
+  color: var(--brand-primary); /* 品牌蓝 */
+} /* 激活结束 */
+
+.topbar-action-btn { /* 导入/导出 MD 按钮 */
+  height: var(--action-height); /* 固定高度 */
+  padding: 0 var(--action-padding); /* 左右内边距 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: var(--action-radius); /* 圆角 */
+  background-color: var(--bg-page); /* 白色底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: var(--action-font-size); /* 小字号 */
+  display: inline-flex; /* 行内弹性 */
+  align-items: center; /* 垂直居中 */
+  gap: 5px; /* 图标与文字间距 */
+  cursor: pointer; /* 手型指针 */
+  transition: border-color 0.12s, background-color 0.12s, color 0.12s; /* 过渡 */
+} /* 操作按钮结束 */
+
+.topbar-action-btn:hover { /* 操作按钮悬停 */
+  border-color: var(--brand-primary); /* 边框变飞书蓝 */
+  color: var(--brand-primary); /* 文字变飞书蓝 */
+} /* 操作悬停结束 */

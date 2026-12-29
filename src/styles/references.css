@@ -1,0 +1,171 @@
+/* ==================== M09 内部文档与标题引用样式 ==================== */
+.lark-prosemirror-content a[href^='lark-doc://'] { /* 正文内文档/章节引用胶囊链接样式 */
+  display: inline-block; /* 行内胶囊 */
+  padding: 1px 7px; /* 紧凑内边距 */
+  margin: 0 2px; /* 左右微间距 */
+  border-radius: 5px; /* 柔和圆角 */
+  background: var(--bg-active); /* 淡蓝底色 */
+  color: var(--brand-primary); /* 品牌蓝字 */
+  text-decoration: none; /* 去掉默认下划线 */
+  font-weight: 500; /* 轻微加粗 */
+  cursor: pointer; /* 可点击跳转 */
+  transition: background-color 140ms ease; /* 悬停过渡 */
+}
+.lark-prosemirror-content a[href^='lark-doc://']:hover { /* 悬停加深反馈 */
+  background: rgba(51, 112, 255, 0.22); /* 加深淡蓝底 */
+  text-decoration: underline; /* 悬停下划线提示可跳转 */
+}
+.doc-ref-modal { /* 文档与标题引用选择弹窗宽度 */
+  width: min(520px, calc(100vw - 32px)); /* 适中宽度 */
+}
+.doc-ref-search-wrap { /* 弹窗搜索栏 */
+  margin: 12px 0; /* 上下留白 */
+  padding: 0 10px; /* 内边距 */
+  height: 36px; /* 高度 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 8px; /* 圆角 */
+  background: var(--bg-sidebar); /* 浅灰底 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 间距 */
+}
+.doc-ref-search-wrap:focus-within { /* 聚焦蓝框 */
+  border-color: var(--brand-primary); /* 品牌蓝 */
+  background: var(--bg-surface); /* 表面白底 */
+}
+.doc-ref-search-icon { /* 搜索图标 */
+  color: var(--text-muted); /* 弱化灰 */
+  flex: none; /* 不压缩 */
+}
+.doc-ref-search-input { /* 搜索输入框 */
+  flex: 1; /* 占满宽度 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13.5px; /* 字号 */
+  outline: none; /* 无外框 */
+}
+.doc-ref-list { /* 文档与章节滚动列表 */
+  max-height: 340px; /* 限制高度 */
+  overflow-y: auto; /* 内部滚动 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 4px; /* 项间距 */
+}
+.doc-ref-empty,
+.doc-ref-heading-empty { /* 空状态文案 */
+  padding: 14px 10px; /* 留白 */
+  font-size: 13px; /* 字号 */
+  color: var(--text-muted); /* 弱化色 */
+  text-align: center; /* 居中 */
+}
+.doc-ref-row { /* 单篇文档行 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+}
+.doc-ref-doc-btn { /* 点击插入整篇文档按钮 */
+  flex: 1; /* 占满左侧 */
+  min-width: 0; /* 允许省略 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  padding: 8px 10px; /* 内边距 */
+  border-radius: 7px; /* 圆角 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 9px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+}
+.doc-ref-doc-btn:hover { /* 悬停高亮 */
+  background: var(--bg-hover); /* 悬停灰 */
+}
+.doc-ref-emoji { /* 文档图标 */
+  font-size: 16px; /* 图标字号 */
+  flex: none; /* 不压缩 */
+}
+.doc-ref-doc-info { /* 标题与路径纵向排列 */
+  min-width: 0; /* 允许省略 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+}
+.doc-ref-doc-title { /* 文档标题 */
+  font-size: 13.5px; /* 字号 */
+  font-weight: 500; /* 半粗 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.doc-ref-doc-path { /* 所在目录路径 */
+  font-size: 11.5px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
+.doc-ref-expand-btn { /* 展开章节列表按钮 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  background: var(--bg-surface); /* 表面底 */
+  color: var(--text-secondary); /* 次要色 */
+  font: inherit; /* 继承字体 */
+  font-size: 12px; /* 小字号 */
+  padding: 5px 8px; /* 紧凑内边距 */
+  border-radius: 6px; /* 圆角 */
+  display: inline-flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 3px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  flex: none; /* 不压缩 */
+}
+.doc-ref-expand-btn:hover,
+.doc-ref-expand-btn.is-expanded { /* 展开或悬停高亮 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+  color: var(--brand-primary); /* 品牌蓝字 */
+  background: var(--bg-active); /* 淡蓝底 */
+}
+.doc-ref-chevron { /* 展开箭头旋转 */
+  transition: transform 140ms ease; /* 柔和旋转 */
+}
+.doc-ref-expand-btn.is-expanded .doc-ref-chevron { /* 展开态朝下 */
+  transform: rotate(90deg); /* 旋转 90 度 */
+}
+.doc-ref-headings { /* 展开的章节标题列表 */
+  margin: 2px 0 6px 22px; /* 缩进层级 */
+  padding-left: 8px; /* 左内边距 */
+  border-left: 2px solid var(--border-color); /* 左侧层级竖线 */
+  display: flex; /* 纵向排列 */
+  flex-direction: column; /* 堆叠 */
+  gap: 2px; /* 项间距 */
+}
+.doc-ref-heading-btn { /* 单条章节引用按钮 */
+  width: 100%; /* 整行可点 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主色 */
+  font: inherit; /* 继承字体 */
+  font-size: 13px; /* 字号 */
+  padding: 6px 10px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  display: flex; /* 横向对齐 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  cursor: pointer; /* 指针 */
+  text-align: left; /* 左对齐 */
+}
+.doc-ref-heading-btn:hover { /* 悬停高亮 */
+  background: var(--bg-hover); /* 悬停灰 */
+  color: var(--brand-primary); /* 品牌蓝 */
+}
+.doc-ref-heading-level { /* H1/H2/H3 级别标签 */
+  font-size: 11px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰 */
+  flex: none; /* 不压缩 */
+}
+.doc-ref-heading-text { /* 章节文本单行省略 */
+  overflow: hidden; /* 隐藏溢出 */
+  text-overflow: ellipsis; /* 省略号 */
+  white-space: nowrap; /* 单行 */
+}
