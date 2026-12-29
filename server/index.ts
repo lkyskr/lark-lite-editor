@@ -1,0 +1,152 @@
+import fs from 'node:fs'; // 引入文件系统模块用于保存上传图片
+import path from 'node:path'; // 引入路径模块
+import crypto from 'node:crypto'; // 引入加密模块生成随机唯一文件名
+import express, { type Request, type Response } from 'express'; // 引入 Express 框架与请求响应类型
+import {
+  createDocument, // 新建文档
+  DB_FILE_PATH, // 数据库路径常量
+  deleteDocument, // 删除文档
+  importDocumentsBatch, // 批量迁移文档
+  initDatabase, // 异步初始化 SQLite 数据库
+  listDocuments, // 查询文档列表
+  updateDocument, // 更新文档
+  UPLOADS_DIR, // 本地图片存储目录
+  type DbDocument, // 文档类型
+} from './db'; // 从 SQLite 数据访问层导入函数
+
+const app = express(); // 创建 Express 应用实例
+const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
+
+app.use(express.json({ limit: '25mb' })); // 启用 JSON 请求体解析，支持最大 25MB 图文或图片上传
+app.use('/uploads', express.static(UPLOADS_DIR)); // 将 data/uploads 目录挂载为静态图片访问路由
+
+/**
+ * 健康检查接口，返回当前 SQLite 数据库物理路径
+ */
+app.get('/api/health', (_req: Request, res: Response) => { // 注册健康检查路由
+  res.json({ ok: true, dbPath: DB_FILE_PATH }); // 返回运行状态与数据库文件位置
+}); // 健康检查路由结束
+
+/**
+ * 获取全部文档列表接口
+ */
+app.get('/api/docs', (_req: Request, res: Response) => { // 注册获取文档列表路由
+  try { // 捕获数据库异常
+    const docs = listDocuments(); // 从 SQLite 查询全部文档
+    res.json({ docs }); // 返回文档数组
+  } catch (err) { // 异常处理
+    console.error('查询文档失败:', err); // 打印错误日志
+    res.status(500).json({ error: '读取文档列表失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 列表路由结束
+
+/**
+ * 新建空白或导入文档接口
+ */
+app.post('/api/docs', (req: Request, res: Response) => { // 注册新建文档路由
+  try { // 捕获异常
+    const body = req.body as Partial<DbDocument>; // 解析请求体参数
+    const doc = createDocument(body); // 写入 SQLite 并获得新文档
+    res.status(201).json({ doc }); // 返回 201 状态与新文档
+  } catch (err) { // 异常处理
+    console.error('新建文档失败:', err); // 打印日志
+    res.status(500).json({ error: '新建文档失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 新建路由结束
+
+/**
+ * 更新指定文档（标题、图标、正文或置顶状态）接口
+ */
+app.put('/api/docs/:id', (req: Request, res: Response) => { // 注册更新文档路由
+  try { // 捕获异常
+    const docId = String(req.params.id); // 读取路径中的文档 ID
+    const patch = req.body as Partial<DbDocument>; // 读取更新字段
+    const updated = updateDocument(docId, patch); // 更新 SQLite 记录
+    if (!updated) { // 文档不存在时返回 404
+      res.status(404).json({ error: '文档不存在' }); // 返回未找到响应
+      return; // 终止处理
+    } // 判空结束
+    res.json({ doc: updated }); // 返回更新后的文档
+  } catch (err) { // 异常处理（包含非法循环移动校验错误）
+    console.error('更新文档失败:', err); // 打印错误日志
+    const message = err instanceof Error ? err.message : '保存文档失败'; // 提取友好错误文案
+    res.status(400).json({ error: message }); // 返回错误状态与原因
+  } // 异常捕获结束
+}); // 更新路由结束
+
+/**
+ * 删除指定文档或文件夹（文件夹会自动级联删除全部子节点）接口
+ */
+app.delete('/api/docs/:id', (req: Request, res: Response) => { // 注册删除路由
+  try { // 捕获异常
+    const docId = String(req.params.id); // 提取目标节点 ID
+    const deletedIds = deleteDocument(docId); // 从 SQLite 级联删除记录
+    res.json({ ok: true, deletedIds }); // 返回全部被删 ID 列表
+  } catch (err) { // 异常处理
+    console.error('删除文档失败:', err); // 打印错误日志
+    res.status(500).json({ error: '删除文档失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 删除路由结束
+
+/**
+ * 批量迁移旧版 localStorage 文档接口
+ */
+app.post('/api/docs/import-batch', (req: Request, res: Response) => { // 注册批量迁移路由
+  try { // 捕获异常
+    const items = (req.body as { docs?: DbDocument[] })?.docs; // 读取待迁移文档数组
+    if (!Array.isArray(items)) { // 校验数组格式
+      res.status(400).json({ error: '参数 docs 必须是数组' }); // 返回参数错误
+      return; // 结束处理
+    } // 校验结束
+    const importedCount = importDocumentsBatch(items); // 事务写入 SQLite
+    res.json({ importedCount, docs: listDocuments() }); // 返回新增数与最新完整列表
+  } catch (err) { // 异常处理
+    console.error('批量迁移文档失败:', err); // 打印错误日志
+    res.status(500).json({ error: '批量迁移失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 批量迁移路由结束
+
+/**
+ * 本地图片落盘接口：接收 Base64 DataURL，写入 data/uploads/ 并返回轻量访问路径
+ */
+app.post('/api/upload', (req: Request, res: Response) => { // 注册图片上传路由
+  try { // 捕获异常
+    const { dataUrl } = req.body as { dataUrl?: string }; // 解析上传的图片 DataURL
+    if (!dataUrl || typeof dataUrl !== 'string') { // 校验必填参数
+      res.status(400).json({ error: '缺少图片数据' }); // 返回 400 错误
+      return; // 终止处理
+    } // 校验结束
+
+    const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/); // 解析 MIME 类型与 Base64 载荷
+    if (!match) { // 格式不合法时拒绝
+      res.status(400).json({ error: '不支持的图片格式' }); // 返回格式错误
+      return; // 终止处理
+    } // 匹配结束
+
+    const rawExt = match[1].toLowerCase().replace('jpeg', 'jpg').replace('svg+xml', 'svg'); // 标准化文件扩展名
+    const allowedExts = new Set(['png', 'jpg', 'gif', 'webp', 'svg', 'bmp']); // 允许落盘的安全扩展名白名单
+    const ext = allowedExts.has(rawExt) ? rawExt : 'png'; // 兜底为 png
+    const buffer = Buffer.from(match[2], 'base64'); // 解码为原始二进制图片数据
+    const filename = `${Date.now()}_${crypto.randomBytes(6).toString('hex')}.${ext}`; // 生成防冲突随机文件名
+    const filePath = path.join(UPLOADS_DIR, filename); // 拼接硬盘物理路径
+
+    fs.writeFileSync(filePath, buffer); // 将图片二进制流写入硬盘 data/uploads/
+    res.status(201).json({ url: `/uploads/${filename}` }); // 返回前端可直接展示的轻量路径
+  } catch (err) { // 异常处理
+    console.error('图片保存失败:', err); // 打印日志
+    res.status(500).json({ error: '图片保存到本地硬盘失败' }); // 返回 500 错误
+  } // 异常捕获结束
+}); // 上传路由结束
+
+/**
+ * 先初始化 SQLite 数据库引擎，再启动 Express 本地监听服务
+ */
+async function startServer(): Promise<void> { // 定义异步启动函数
+  await initDatabase(); // 加载并初始化 SQLite 3 数据库与表结构
+  app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
+    console.log(`[LarkLite SQLite API] 服务已启动: http://127.0.0.1:${PORT}`); // 输出启动地址日志
+    console.log(`[LarkLite SQLite API] 数据库位置: ${DB_FILE_PATH}`); // 输出 SQLite 物理文件路径
+  }); // 服务监听结束
+} // 启动函数结束
+
+void startServer(); // 执行服务端启动流程

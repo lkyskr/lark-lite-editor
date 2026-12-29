@@ -1,0 +1,44 @@
+import type { Editor, Range } from '@tiptap/core'; // 引入 TipTap 编辑器与选区范围类型
+
+/**
+ * 单个文档的完整数据结构定义
+ */
+export interface DocItem { // 导出文档/文件夹节点接口
+  id: string; // 节点全局唯一标识
+  title: string; // 文档大标题或文件夹名称
+  icon: string; // 文档顶部显示的 Emoji 图标
+  content: string; // 文档正文的 HTML 持久化内容（文件夹为空串）
+  pinned: boolean; // 是否置顶收藏在同级顶部
+  isFolder: boolean; // 是否为目录文件夹（true 表示文件夹，false 表示文档）
+  parentId: string | null; // 所属父文件夹 ID（null 表示根目录）
+  createdAt: number; // 节点创建时间戳（毫秒）
+  updatedAt: number; // 节点最后更新时间戳（毫秒）
+} // 节点接口结束
+
+/**
+ * 右侧文档大纲中的标题节点结构
+ */
+export interface OutlineHeading { // 导出大纲标题项接口
+  id: string; // 标题节点唯一标识（用于定位与 React Key）
+  level: number; // 标题级别（1 对应 H1，2 对应 H2，3 对应 H3）
+  text: string; // 标题纯文本内容
+  pos: number; // 标题在 ProseMirror 文档中的字符位置索引
+} // 大纲标题项接口结束
+
+/**
+ * 斜杠菜单（/）中的单条命令配置结构
+ */
+export interface SlashCommandItem { // 导出斜杠命令项接口
+  id: string; // 命令唯一标识
+  title: string; // 菜单主标题（中文）
+  description: string; // 菜单副标题简要说明
+  keywords: string[]; // 支持中英文模糊搜索的关键词列表
+  group: string; // 所属分组名称（如基础文本、列表与任务、高级块）
+  iconName: string; // 对应的图标名称标识
+  action: (params: { editor: Editor; range: Range }) => void; // 选中该命令后执行的编辑器插入逻辑
+} // 斜杠命令项接口结束
+
+/**
+ * 高亮块（Callout）支持的主题色类型
+ */
+export type CalloutTheme = 'blue' | 'yellow' | 'green' | 'red' | 'gray'; // 导出高亮块五种语义主题联合类型

@@ -1,0 +1,349 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
+import { useEditor, EditorContent, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 钩子与编辑容器
+import type { Editor as CoreEditor } from '@tiptap/core'; // 引入内核编辑器类型供辅助函数复用
+import StarterKit from '@tiptap/starter-kit'; // 引入基础富文本套件
+import Placeholder from '@tiptap/extension-placeholder'; // 引入占位提示扩展
+import Underline from '@tiptap/extension-underline'; // 引入下划线扩展
+import TextStyle from '@tiptap/extension-text-style'; // 引入文字样式基础扩展
+import Color from '@tiptap/extension-color'; // 引入字体颜色扩展
+import Highlight from '@tiptap/extension-highlight'; // 引入背景高亮扩展
+import Link from '@tiptap/extension-link'; // 引入超链接扩展
+import TaskList from '@tiptap/extension-task-list'; // 引入待办任务列表扩展
+import TaskItem from '@tiptap/extension-task-item'; // 引入待办复选框扩展
+import Table from '@tiptap/extension-table'; // 引入表格核心扩展
+import TableRow from '@tiptap/extension-table-row'; // 引入表格行扩展
+import TableCell from '@tiptap/extension-table-cell'; // 引入普通单元格扩展
+import TableHeader from '@tiptap/extension-table-header'; // 引入表头单元格扩展
+import { CalloutExtension } from '../extensions/Callout'; // 引入飞书高亮块扩展
+import { ImageNodeExtension } from '../extensions/ImageNode'; // 引入本地图片扩展
+import { LarkCodeBlockExtension } from '../extensions/LarkCodeBlock'; // 引入多语言高亮代码块扩展
+import { SlashCommandExtension } from '../extensions/SlashCommand'; // 引入斜杠命令扩展
+import FloatingBubbleMenu from './FloatingBubbleMenu.vue'; // 引入划词悬浮格式工具栏
+import TableToolbar from './TableToolbar.vue'; // 引入表格悬浮工具栏
+import BlockHandle from './BlockHandle.vue'; // 引入左侧常驻块句柄与飞书插入面板
+import ContextMenu, { type ContextMenuEntry } from './ContextMenu.vue'; // 引入通用右键菜单组件
+import {
+  Copy, // 复制图标
+  Scissors, // 剪切图标
+  ClipboardPaste, // 粘贴图标
+  Pilcrow, // 正文图标
+  Heading1, // 一级标题图标
+  Heading2, // 二级标题图标
+  CheckSquare, // 待办列表图标
+  Lightbulb, // 高亮块图标
+  Code2, // 代码块图标
+  Table as TableIcon, // 表格图标
+  Minus, // 分割线图标
+  RemoveFormatting, // 清除格式图标
+  Rows3, // 插入行图标
+  Columns3, // 插入列图标
+  PanelTop, // 切换表头图标
+  TableCellsMerge, // 合并单元格图标
+  TableCellsSplit, // 拆分单元格图标
+  Trash2, // 删除图标
+  CheckCheck, // 全选图标
+} from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
+import { uploadImageApi } from '../utils/api'; // 引入图片落盘上传接口
+import type { DocItem, OutlineHeading } from '../types/document'; // 引入文档与大纲类型
+
+const props = defineProps<{ // 定义核心编辑器画布 Props
+  doc: DocItem; // 当前激活文档
+}>(); // Props 结束
+
+const emit = defineEmits<{ // 定义向 App 派发的编辑器事件
+  (e: 'change-title', title: string): void; // 标题变更
+  (e: 'change-icon', icon: string): void; // 图标变更
+  (e: 'change-content', html: string): void; // 正文 HTML 变更
+  (e: 'outline-change', headings: OutlineHeading[]): void; // 大纲变更
+  (e: 'word-count-change', count: number): void; // 字数变更
+  (e: 'editor-ready', editor: Editor | null): void; // 实例就绪
+}>(); // Emits 结束
+
+const DOC_EMOJI_OPTIONS = ['📘', '📝', '🚀', '💡', '📌', '📊', '🧠', '🎯', '🛠️', '🌿', '🔥', '📚']; // 文档顶部 Emoji 图标池
+
+const emojiPickerOpen = ref(false); // 控制顶部文档图标选择浮层开关
+const editorContainerRef = ref<HTMLDivElement | null>(null); // 持有编辑正文容器 DOM 引用
+const editorContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 正文右键菜单状态
+const isSyncingDoc = ref(false); // 切换文档灌入内容期间的静默锁
+
+/**
+ * 从 ProseMirror 文档树提取全部 H1~H3 标题生成大纲
+ */
+function extractHeadings(instance: CoreEditor): OutlineHeading[] { // 定义标题提取函数
+  const list: OutlineHeading[] = []; // 结果数组
+  instance.state.doc.descendants((node, pos) => { // 遍历文档节点树
+    if (node.type.name === 'heading' && node.attrs.level <= 3) { // 仅收集一至三级标题
+      list.push({ // 推入大纲项
+        id: `heading_${pos}_${node.attrs.level}`, // 唯一 Key
+        level: Number(node.attrs.level), // 标题级别
+        text: node.textContent.trim(), // 标题纯文本
+        pos, // 文档位置
+      }); // 推入结束
+    } // 标题判断结束
+  }); // 遍历结束
+  return list; // 返回大纲数组
+} // 提取函数结束
+
+/**
+ * 统计文档正文非空白字符数
+ */
+function countCharacters(instance: CoreEditor): number { // 定义字数统计函数
+  return instance.state.doc.textContent.replace(/\s+/g, '').length; // 过滤空白符计数
+} // 统计函数结束
+
+const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
+  extensions: [ // 注册全套类飞书扩展
+    StarterKit.configure({ // 基础套件
+      heading: { levels: [1, 2, 3] }, // 支持 H1~H3
+      codeBlock: false, // 关闭默认代码块，改用多语言高亮代码块
+    }), // StarterKit 结束
+    Placeholder.configure({ // 占位提示（禁止在表格单元格内显示）
+      includeChildren: false, // 仅限顶层块显示
+      placeholder: ({ node }) => { // 按节点类型提示
+        if (node.type.name === 'heading') return '请输入标题...'; // 标题提示
+        return '输入“/”快速插入内容'; // 飞书同款空行提示
+      }, // 函数结束
+    }), // Placeholder 结束
+    Underline, // 下划线
+    TextStyle, // 文字样式
+    Color, // 字体颜色
+    Highlight.configure({ multicolor: true }), // 多色背景高亮
+    Link.configure({ openOnClick: true, autolink: true }), // 超链接
+    TaskList, // 待办清单容器
+    TaskItem.configure({ nested: true }), // 嵌套待办项
+    Table.configure({ resizable: true }), // 可调列宽表格
+    TableRow, // 表格行
+    TableHeader, // 表头单元格
+    TableCell, // 普通单元格
+    CalloutExtension, // 飞书五色高亮块
+    ImageNodeExtension, // 本地图片节点
+    LarkCodeBlockExtension, // 多语言高亮代码块
+    SlashCommandExtension, // 斜杠命令 / 菜单
+  ], // 扩展数组结束
+  content: props.doc.content, // 加载初始文档 HTML
+  editorProps: { // 配置底层 ProseMirror 属性
+    attributes: { class: 'lark-prosemirror-content' }, // 绑定排版样式类
+    handlePaste: (view, event) => { // 支持 Ctrl+V 直接粘贴剪贴板图片并自动落盘到 data/uploads/
+      const items = event.clipboardData?.items; // 读取剪贴板数据项
+      if (!items) return false; // 空内容放行
+      for (const item of Array.from(items)) { // 遍历数据项
+        if (item.type.startsWith('image/')) { // 匹配到图片
+          const file = item.getAsFile(); // 提取图片文件
+          if (!file) continue; // 无效跳过
+          event.preventDefault(); // 拦截默认粘贴
+          const reader = new FileReader(); // 创建读取器
+          reader.onload = async () => { // 读取完成上传落盘
+            const rawDataUrl = typeof reader.result === 'string' ? reader.result : ''; // 提取 DataURL
+            if (!rawDataUrl) return; // 判空退出
+            const savedUrl = await uploadImageApi(rawDataUrl); // 落盘到 data/uploads/ 获取轻量 URL
+            const node = view.state.schema.nodes.customImage?.create({ src: savedUrl, alt: '粘贴的图片' }); // 创建图片节点
+            if (node) view.dispatch(view.state.tr.replaceSelectionWith(node)); // 插入图片
+          }; // onload 结束
+          reader.readAsDataURL(file); // 转为 DataURL
+          return true; // 已消费粘贴事件
+        } // 图片判断结束
+      } // 遍历结束
+      return false; // 非图片放行
+    }, // handlePaste 结束
+  }, // editorProps 结束
+  onUpdate: ({ editor: current }) => { // 正文变更同步上层防抖保存与大纲/字数
+    if (isSyncingDoc.value) return; // 切换文档期间静默
+    emit('change-content', current.getHTML()); // 同步 HTML
+    emit('outline-change', extractHeadings(current)); // 更新大纲
+    emit('word-count-change', countCharacters(current)); // 更新字数
+  }, // onUpdate 结束
+}); // useEditor 初始化结束
+
+watch( // 编辑器实例就绪时通知父组件并初始化大纲与字数
+  editor, // 监听编辑器 Ref
+  (instance) => { // 实例变化回调
+    emit('editor-ready', instance ?? null); // 回传实例
+    if (instance) { // 存在实例时同步大纲与字数
+      emit('outline-change', extractHeadings(instance)); // 初始大纲
+      emit('word-count-change', countCharacters(instance)); // 初始字数
+    } // 判空结束
+  }, // 回调结束
+  { immediate: true }, // 立即触发一次
+); // watch 结束
+
+watch( // 切换左侧文档时静默加载目标文档正文
+  () => props.doc.id, // 监听当前文档 ID 变化
+  () => { // 切换回调
+    const instance = editor.value; // 取出编辑器实例
+    if (!instance) return; // 未就绪退出
+    isSyncingDoc.value = true; // 开启静默同步锁
+    instance.commands.setContent(props.doc.content || '<p></p>', false); // 替换正文
+    emit('outline-change', extractHeadings(instance)); // 刷新大纲
+    emit('word-count-change', countCharacters(instance)); // 刷新字数
+    isSyncingDoc.value = false; // 释放锁
+  }, // 回调结束
+); // watch 结束
+
+onBeforeUnmount(() => { // 卸载时销毁 TipTap 实例释放内存
+  editor.value?.destroy(); // 销毁编辑器
+}); // 生命周期结束
+
+/**
+ * 选中顶部新文档图标并关闭浮层
+ */
+function handleSelectDocEmoji(emoji: string): void { // 定义图标选择函数
+  emit('change-icon', emoji); // 通知更新图标
+  emojiPickerOpen.value = false; // 关闭浮层
+} // 函数结束
+
+/**
+ * 大标题栏按回车平滑聚焦到正文开头
+ */
+function handleTitleEnter(): void { // 定义标题回车函数
+  editor.value?.commands.focus('start'); // 聚焦正文开头
+} // 函数结束
+
+/**
+ * 正文编辑区智能右键菜单（自动区分表格单元格内与普通正文块）
+ */
+function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右键处理函数
+  const instance = editor.value; // 读取编辑器实例
+  if (!instance) return; // 未就绪退出
+  event.preventDefault(); // 阻止浏览器默认菜单
+
+  const { from, to } = instance.state.selection; // 读取选区起止位置
+  const hasSelection = from !== to; // 是否有划选文字
+  const selectedText = hasSelection ? instance.state.doc.textBetween(from, to, '\n') : ''; // 选中文本
+  const inTable = instance.isActive('table'); // 是否位于表格单元格内
+
+  const items: ContextMenuEntry[] = []; // 初始化菜单项数组
+
+  if (inTable) { // 表格内优先展示飞书表格专属快捷操作
+    items.push(
+      { id: 'tbl-add-row-before', label: '在上方插入行', icon: Rows3, onClick: () => instance.chain().focus().addRowBefore().run() }, // 上方插行
+      { id: 'tbl-add-row-after', label: '在下方插入行', icon: Rows3, onClick: () => instance.chain().focus().addRowAfter().run() }, // 下方插行
+      { id: 'tbl-add-col-before', label: '在左侧插入列', icon: Columns3, onClick: () => instance.chain().focus().addColumnBefore().run() }, // 左侧插列
+      { id: 'tbl-add-col-after', label: '在右侧插入列', icon: Columns3, onClick: () => instance.chain().focus().addColumnAfter().run() }, // 右侧插列
+      { type: 'divider', id: 'div-t1' }, // 分割线
+      { id: 'tbl-header', label: '切换表头行底色', icon: PanelTop, onClick: () => instance.chain().focus().toggleHeaderRow().run() }, // 表头切换
+      { id: 'tbl-merge', label: '合并选中单元格', icon: TableCellsMerge, disabled: !instance.can().mergeCells(), onClick: () => instance.chain().focus().mergeCells().run() }, // 合并
+      { id: 'tbl-split', label: '拆分单元格', icon: TableCellsSplit, disabled: !instance.can().splitCell(), onClick: () => instance.chain().focus().splitCell().run() }, // 拆分
+      { type: 'divider', id: 'div-t2' }, // 分割线
+      { id: 'tbl-del-row', label: '删除当前行', icon: Trash2, danger: true, onClick: () => instance.chain().focus().deleteRow().run() }, // 删行
+      { id: 'tbl-del-col', label: '删除当前列', icon: Trash2, danger: true, onClick: () => instance.chain().focus().deleteColumn().run() }, // 删列
+      { id: 'tbl-del-all', label: '删除整个表格', icon: Trash2, danger: true, onClick: () => instance.chain().focus().deleteTable().run() }, // 删表
+      { type: 'divider', id: 'div-t3' }, // 分割线
+    ); // 表格操作结束
+  } // 表格分支结束
+
+  items.push( // 通用剪贴板操作
+    { id: 'ed-copy', label: '复制', shortcut: 'Ctrl+C', icon: Copy, disabled: !hasSelection, onClick: () => { void navigator.clipboard?.writeText(selectedText); } }, // 复制
+    {
+      id: 'ed-cut', // 剪切
+      label: '剪切', // 文案
+      shortcut: 'Ctrl+X', // 快捷键
+      icon: Scissors, // 图标
+      disabled: !hasSelection, // 无选区禁用
+      onClick: () => { void navigator.clipboard?.writeText(selectedText); instance.chain().focus().deleteSelection().run(); }, // 复制并删除选区
+    },
+    {
+      id: 'ed-paste', // 粘贴纯文本
+      label: '粘贴纯文本', // 文案
+      shortcut: 'Ctrl+V', // 快捷键
+      icon: ClipboardPaste, // 图标
+      onClick: async () => { // 读取剪贴板
+        try { // 捕获权限异常
+          const clipText = await navigator.clipboard.readText(); // 读取纯文本
+          if (clipText) instance.chain().focus().insertContent(clipText).run(); // 插入正文
+        } catch { // 降级提示
+          window.alert('浏览器限制了脚本读取剪贴板，请直接使用 Ctrl+V 粘贴。'); // 提示用户
+        } // 捕获结束
+      }, // 粘贴结束
+    },
+  ); // 剪贴板结束
+
+  if (!inTable) { // 非表格区提供常用块转换与快捷插入
+    items.push(
+      { type: 'divider', id: 'div-e1' }, // 分割线
+      { id: 'turn-p', label: '转为正文段落', icon: Pilcrow, onClick: () => instance.chain().focus().setParagraph().run() }, // 正文
+      { id: 'turn-h1', label: '转为一级标题', icon: Heading1, onClick: () => instance.chain().focus().setHeading({ level: 1 }).run() }, // H1
+      { id: 'turn-h2', label: '转为二级标题', icon: Heading2, onClick: () => instance.chain().focus().setHeading({ level: 2 }).run() }, // H2
+      { id: 'turn-task', label: '待办清单', icon: CheckSquare, onClick: () => instance.chain().focus().toggleTaskList().run() }, // 待办
+      { id: 'insert-callout', label: '插入高亮块', icon: Lightbulb, onClick: () => instance.chain().focus().insertCallout({ theme: 'blue', emoji: '💡' }).run() }, // 高亮块
+      { id: 'insert-code', label: '插入代码块', icon: Code2, onClick: () => instance.chain().focus().toggleCodeBlock().run() }, // 代码块
+      { id: 'insert-table', label: '插入表格 (3×4)', icon: TableIcon, onClick: () => instance.chain().focus().insertTable({ rows: 3, cols: 4, withHeaderRow: false }).run() }, // 表格
+      { id: 'insert-hr', label: '插入分割线', icon: Minus, onClick: () => instance.chain().focus().setHorizontalRule().run() }, // 分割线
+    ); // 块操作结束
+  } // 非表格判断结束
+
+  items.push({ type: 'divider', id: 'div-e2' }); // 分割线
+  if (hasSelection) { // 划选文字时显示清除格式
+    items.push({ id: 'clear-format', label: '清除文字格式', icon: RemoveFormatting, onClick: () => instance.chain().focus().unsetAllMarks().run() }); // 清除格式
+  } // 选区判断结束
+  items.push({ id: 'select-all', label: '全选正文', shortcut: 'Ctrl+A', icon: CheckCheck, onClick: () => instance.chain().focus().selectAll().run() }); // 全选
+
+  editorContextMenu.value = { x: event.clientX, y: event.clientY, items }; // 弹出菜单
+} // 编辑区右键结束
+</script>
+
+<template>
+  <main class="lark-editor-scroll-area">
+    <article class="lark-editor-paper">
+      <header class="lark-doc-header">
+        <div class="doc-emoji-picker-anchor">
+          <button
+            type="button"
+            class="doc-header-emoji-btn"
+            title="更换文档图标"
+            @click="emojiPickerOpen = !emojiPickerOpen"
+          >
+            {{ doc.icon || '📄' }}
+          </button>
+          <div v-if="emojiPickerOpen" class="doc-emoji-popover">
+            <button
+              v-for="emoji in DOC_EMOJI_OPTIONS"
+              :key="emoji"
+              type="button"
+              class="emoji-option-btn"
+              @click="handleSelectDocEmoji(emoji)"
+            >
+              {{ emoji }}
+            </button>
+          </div>
+        </div>
+
+        <input
+          type="text"
+          class="lark-doc-title-input"
+          placeholder="请输入文档标题..."
+          :value="doc.title"
+          @input="emit('change-title', ($event.target as HTMLInputElement).value)"
+          @keydown.enter.prevent="handleTitleEnter"
+        />
+
+        <div class="lark-doc-subtitle">
+          <span>SQLite 自动保存</span>
+          <span>·</span>
+          <span>按 <code>/</code> 或点击左侧 <code>+</code> 插入内容</span>
+        </div>
+      </header>
+
+      <div ref="editorContainerRef" class="lark-editor-body" @contextmenu="handleEditorContextMenu">
+        <div class="lark-block-handle-slot">
+          <BlockHandle v-if="editor" :editor="editor" :container-el="editorContainerRef" />
+        </div>
+        <div class="lark-bubble-menu-slot">
+          <FloatingBubbleMenu v-if="editor" :editor="editor" />
+        </div>
+        <div class="lark-table-toolbar-slot">
+          <TableToolbar v-if="editor" :editor="editor" />
+        </div>
+        <EditorContent v-if="editor" :editor="editor" />
+
+        <ContextMenu
+          v-if="editorContextMenu"
+          :x="editorContextMenu.x"
+          :y="editorContextMenu.y"
+          :items="editorContextMenu.items"
+          @close="editorContextMenu = null"
+        />
+      </div>
+    </article>
+  </main>
+</template>

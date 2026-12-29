@@ -1,0 +1,91 @@
+import type { DocItem } from '../types/document'; // 引入文档/文件夹节点接口类型
+
+/**
+ * 从本地 SQLite 后端拉取全部文件夹与文档节点列表
+ */
+export async function fetchDocumentsApi(): Promise<DocItem[]> { // 导出拉取节点列表接口
+  const res = await fetch('/api/docs'); // 发起 GET 请求
+  if (!res.ok) throw new Error('拉取文档列表失败'); // 状态码异常时抛出错误
+  const data = (await res.json()) as { docs: DocItem[] }; // 解析 JSON 响应体
+  return data.docs; // 返回节点数组
+} // 拉取列表结束
+
+/**
+ * 在 SQLite 中新建一个文件夹或文档节点（支持指定父文件夹 parentId）
+ */
+export async function createDocumentApi(
+  input?: Partial<Pick<DocItem, 'title' | 'icon' | 'content' | 'pinned' | 'isFolder' | 'parentId'>>, // 节点初始字段
+): Promise<DocItem> { // 导出新建节点接口
+  const res = await fetch('/api/docs', { // 发起 POST 请求
+    method: 'POST', // 请求方法
+    headers: { 'Content-Type': 'application/json' }, // 指定 JSON 请求头
+    body: JSON.stringify(input ?? {}), // 序列化初始字段
+  }); // 请求结束
+  if (!res.ok) throw new Error('新建节点失败'); // 校验响应状态
+  const data = (await res.json()) as { doc: DocItem }; // 解析新建节点对象
+  return data.doc; // 返回新建节点
+} // 新建接口结束
+
+/**
+ * 局部更新 SQLite 中指定节点的字段（含重命名、移动父目录、正文与置顶）
+ */
+export async function updateDocumentApi(
+  id: string, // 目标节点 ID
+  patch: Partial<Pick<DocItem, 'title' | 'icon' | 'content' | 'pinned' | 'parentId'>>, // 局部更新字段
+): Promise<DocItem> { // 导出更新节点接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(id)}`, { // 发起 PUT 请求
+    method: 'PUT', // 请求方法
+    headers: { 'Content-Type': 'application/json' }, // 指定 JSON 请求头
+    body: JSON.stringify(patch), // 序列化更新内容
+  }); // 请求结束
+  if (!res.ok) { // 状态异常时提取后端错误说明
+    const errBody = (await res.json().catch(() => ({}))) as { error?: string }; // 尝试读取错误信息
+    throw new Error(errBody.error || '保存失败'); // 抛出明确错误
+  } // 错误判断结束
+  const data = (await res.json()) as { doc: DocItem }; // 解析更新后的节点
+  return data.doc; // 返回结果
+} // 更新接口结束
+
+/**
+ * 从 SQLite 中删除指定文档或文件夹（文件夹会级联删除所有后代并返回被删 ID 列表）
+ */
+export async function deleteDocumentApi(id: string): Promise<string[]> { // 导出删除节点接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(id)}`, { // 发起 DELETE 请求
+    method: 'DELETE', // 请求方法
+  }); // 请求结束
+  if (!res.ok) throw new Error('删除失败'); // 校验状态
+  const data = (await res.json()) as { deletedIds?: string[] }; // 解析被删 ID 数组
+  return data.deletedIds ?? [id]; // 返回被删 ID 列表
+} // 删除接口结束
+
+/**
+ * 将旧版 localStorage 文档一次性批量迁移至 SQLite
+ */
+export async function migrateLocalDocsApi(docs: DocItem[]): Promise<DocItem[]> { // 导出批量迁移接口
+  const res = await fetch('/api/docs/import-batch', { // 发起批量导入请求
+    method: 'POST', // 请求方法
+    headers: { 'Content-Type': 'application/json' }, // JSON 请求头
+    body: JSON.stringify({ docs }), // 传入旧文档数组
+  }); // 请求结束
+  if (!res.ok) throw new Error('迁移旧文档失败'); // 校验状态
+  const data = (await res.json()) as { docs: DocItem[] }; // 解析迁移后完整列表
+  return data.docs; // 返回最新列表
+} // 批量迁移结束
+
+/**
+ * 上传图片 DataURL 到本地硬盘 data/uploads/ 并返回轻量访问路径（失败时自动回退 DataURL）
+ */
+export async function uploadImageApi(dataUrl: string): Promise<string> { // 导出图片上传接口
+  try { // 优先调用后端落盘接口
+    const res = await fetch('/api/upload', { // 发起图片上传请求
+      method: 'POST', // 请求方法
+      headers: { 'Content-Type': 'application/json' }, // JSON 请求头
+      body: JSON.stringify({ dataUrl }), // 发送图片 DataURL
+    }); // 请求结束
+    if (!res.ok) return dataUrl; // 上传失败时静默降级为内联 DataURL
+    const data = (await res.json()) as { url?: string }; // 解析返回的静态路径
+    return data.url || dataUrl; // 返回轻量路径
+  } catch { // 网络异常兜底
+    return dataUrl; // 降级返回原 DataURL 保证不丢图
+  } // 异常捕获结束
+} // 图片上传结束
