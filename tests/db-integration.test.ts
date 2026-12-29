@@ -17,6 +17,7 @@ import {
   listTrashDocuments, // 查询回收站（M01）
   purgeFromTrash, // 彻底永久删除（M02）
   restoreFromTrash, // 从回收站恢复（M01）
+  searchDocuments, // 全文搜索（M04）
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
 import {
@@ -271,3 +272,31 @@ test('Q04/M01/M02: 整棵子树移入回收站、恢复至原位置/新位置与
     ctx.cleanup(); // 清理
   } // finally 结束
 }); // 用例 6 结束
+
+test('Q04/M04: 全文搜索支持中文短语与命中摘要，排除 HTML 标签与回收站内容', async () => { // 用例 7：M04
+  const ctx = createTempDbPath('lark-q04-m04-'); // 创建隔离目录
+  try { // 执行全文搜索测试
+    await initDatabase(ctx.dbPath); // 初始化
+    const activeDoc = createDocument({ // 创建含中文短语与复杂 HTML 标签的文档
+      title: '架构设计记录', // 标题
+      content: '<div data-callout="true"><p>本次重点讨论<strong>本地优先存储架构</strong>与增量同步策略。</p></div>', // 含标签正文
+    }); // 创建结束
+    const trashedDoc = createDocument({ // 创建稍后移入回收站的文档
+      title: '废弃方案', // 标题
+      content: '<p>这里也提到了本地优先存储架构，但已被移入回收站。</p>', // 正文
+    }); // 创建结束
+    deleteDocument(trashedDoc.id); // 移入回收站
+
+    const phraseHits = searchDocuments('本地优先存储架构'); // 搜索中文短语
+    assert.equal(phraseHits.length, 1); // 仅命中未删除文档，自动排除回收站内容
+    assert.equal(phraseHits[0].id, activeDoc.id); // 命中目标正确
+    assert.equal(phraseHits[0].matchedInContent, true); // 标记正文命中
+    assert.ok(phraseHits[0].snippet.includes('本地优先存储架构')); // 摘要包含命中短语
+    assert.equal(phraseHits[0].snippet.includes('<strong'), false); // 摘要不含 HTML 标签
+
+    const htmlTagHits = searchDocuments('data-callout'); // 搜索 HTML 属性名不应误命中
+    assert.equal(htmlTagHits.length, 0); // 成功排除 HTML 标签与属性
+  } finally { // 清理资源
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 7 结束

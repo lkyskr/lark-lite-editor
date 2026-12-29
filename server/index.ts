@@ -16,6 +16,7 @@ import {
   listTrashDocuments, // 查询回收站列表（M01）
   purgeFromTrash, // 彻底永久删除（M02）
   restoreFromTrash, // 从回收站恢复（M01）
+  searchDocuments, // 标题与正文全文检索（M04）
   updateDocument, // 更新文档
   UPLOADS_DIR, // 本地图片存储目录
   type DbDocument, // 文档类型
@@ -52,6 +53,20 @@ app.get('/api/docs', (_req: Request, res: Response) => { // 注册获取文档�
     res.status(500).json({ error: '读取文档列表失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 列表路由结束
+
+/**
+ * 全文搜索接口：支持中文短语、正文摘要与排除 HTML 标签和回收站内容（M04）
+ */
+app.get('/api/search', (req: Request, res: Response) => { // 注册全文搜索路由
+  try { // 捕获异常
+    const q = typeof req.query.q === 'string' ? req.query.q : ''; // 提取查询参数 q
+    const hits = searchDocuments(q); // 执行全文搜索
+    res.json({ query: q, hits }); // 返回命中列表
+  } catch (err) { // 异常处理
+    console.error('全文搜索失败:', err); // 打印日志
+    res.status(500).json({ error: '全文搜索失败' }); // 返回 500
+  } // 捕获结束
+}); // 全文搜索路由结束
 
 /**
  * 新建空白或导入文档接口

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'; // 引入 Vue 响应式 API
+import { computed, ref, watch } from 'vue'; // 引入 Vue 响应式与监听 API
 import {
   FilePlus2, // 新建文档图标
   FolderPlus, // 新建文件夹图标
@@ -19,6 +19,7 @@ import {
 import SidebarTreeNode from './SidebarTreeNode.vue'; // 引入递归树节点组件
 import ContextMenu, { type ContextMenuEntry } from './ContextMenu.vue'; // 引入通用右键菜单组件
 import type { DocItem } from '../types/document'; // 引入节点类型
+import { searchDocumentsApi, type SearchHitItem } from '../utils/api'; // 引入全文搜索接口（M04）
 
 const COLLAPSED_FOLDERS_KEY = 'lark_lite_collapsed_folders_v1'; // 本地记忆折叠文件夹状态的键名
 
@@ -30,6 +31,7 @@ const props = defineProps<{ // 声明侧边栏接收的属性
 
 const emit = defineEmits<{ // 声明向 App 派发的目录树管理事件
   (e: 'select-doc', id: string): void; // 选中文档
+  (e: 'select-search-hit', payload: { id: string; keyword: string }): void; // 点击全文搜索结果并定位命中文本（M04）
   (e: 'create-doc', parentId: string | null): void; // 新建文档
   (e: 'create-folder', parentId: string | null): void; // 新建文件夹
   (e: 'rename-node', payload: { id: string; title: string }): void; // 重命名节点
@@ -73,6 +75,10 @@ function sortSiblingNodes(nodes: DocItem[]): DocItem[] { // 定义同级排序�
 } // 排序函数结束
 
 const searchQuery = ref(''); // 搜索关键词
+const remoteSearchHits = ref<SearchHitItem[] | null>(null); // 后端全文搜索命中列表（M04）
+const isSearching = ref(false); // 全文搜索请求中状态
+let searchTimer: number | null = null; // 全文搜索防抖计时器
+let searchSeq = 0; // 防旧搜索响应覆盖新关键词的递增序号
 const collapsedIds = ref<Set<string>>(loadCollapsedFolderIds()); // 折叠文件夹 ID 集合
 const draggingId = ref<string | null>(null); // 当前拖拽源 ID
 const dragOverTargetId = ref<string | null>(null); // 当前拖拽悬停目标 ID
@@ -101,11 +107,63 @@ const childrenMap = computed(() => { // 按 parentId 构建树形邻接表
 const rootNodes = computed(() => childrenMap.value.get('__ROOT__') ?? []); // 根目录顶层节点列表
 const docCount = computed(() => props.documents.filter((d) => !d.isFolder).length); // 普通文档总数
 
-const searchResults = computed(() => { // 搜索关键词存在时返回扁平匹配结果
-  const kw = searchQuery.value.trim().toLowerCase(); // 标准化搜索词
-  if (!kw) return null; // 无搜索词返回 null 使用树形视图
-  return sortSiblingNodes(props.documents.filter((item) => item.title.toLowerCase().includes(kw))); // 过滤排序
-}); // searchResults 结束
+watch( // 监听搜索关键词变化并防抖调用后端全文检索（M04）
+  searchQuery, // 监听关键词
+  (raw) => { // 变化回调
+    if (searchTimer !== null) { // 清除旧定时器
+      window.clearTimeout(searchTimer); // 取消旧防抖
+      searchTimer = null; // 置空
+    } // 清理结束
+    const trimmed = raw.trim(); // 去除首尾空白
+    if (!trimmed) { // 空关键词恢复目录树视图
+      searchSeq += 1; // 作废在途旧搜索
+      remoteSearchHits.value = null; // 清空搜索结果
+      isSearching.value = false; // 关闭加载态
+      return; // 退出
+    } // 空词判断结束
+    const currentSeq = ++searchSeq; // 分配本次请求序号
+    isSearching.value = true; // 开启搜索态
+    searchTimer = window.setTimeout(async () => { // 180ms 防抖发起请求
+      try { // 请求后端全文检索
+        const hits = await searchDocumentsApi(trimmed); // 获取命中结果
+        if (currentSeq !== searchSeq) return; // 忽略过期旧响应
+        remoteSearchHits.value = hits; // 更新结果列表
+      } catch (err) { // 异常处理
+        console.error('全文搜索失败:', err); // 打印日志
+        if (currentSeq === searchSeq) remoteSearchHits.value = []; // 兜底空结果
+      } finally { // 结束搜索态
+        if (currentSeq === searchSeq) isSearching.value = false; // 关闭加载态
+      } // finally 结束
+    }, 180); // 180ms 延迟
+  }, // 回调结束
+); // watch 结束
+
+/**
+ * 展开指定节点的全部祖先文件夹（用于搜索结果点击定位目录 M04/M07）
+ */
+function expandAncestors(nodeId: string): void { // 定义展开祖先链函数
+  const target = nodeMap.value.get(nodeId); // 查找节点
+  if (!target) return; // 不存在退出
+  let cursor = target.parentId; // 从父目录开始上行
+  while (cursor) { // 沿祖先链展开
+    ensureFolderExpanded(cursor); // 展开祖先目录
+    cursor = nodeMap.value.get(cursor)?.parentId ?? null; // 上移一层
+  } // 循环结束
+} // 展开祖先链结束
+
+/**
+ * 点击全文搜索结果项：文件夹则展开并清词，文档则展开祖先目录并跳转定位命中词（M04）
+ */
+function handleSearchHitClick(hit: SearchHitItem): void { // 定义点击搜索结果函数
+  if (hit.isFolder) { // 文件夹展开并退出搜索态
+    expandAncestors(hit.id); // 展开其祖先
+    ensureFolderExpanded(hit.id); // 展开自身
+    searchQuery.value = ''; // 退出搜索态展示目录
+    return; // 结束
+  } // 文件夹分支结束
+  expandAncestors(hit.id); // 展开文档所在目录链
+  emit('select-search-hit', { id: hit.id, keyword: searchQuery.value.trim() }); // 派发打开与正文定位事件
+} // 搜索点击结束
 
 /**
  * 切换指定文件夹的展开/折叠状态
@@ -268,18 +326,6 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     ], // 数组结束
   }; // 状态更新结束
 } // 空白区右键结束
-
-/**
- * 点击搜索结果项：文档直接打开，文件夹展开并退回目录树
- */
-function handleSearchItemClick(node: DocItem): void { // 定义搜索命中点击函数
-  if (node.isFolder) { // 命中文件夹
-    ensureFolderExpanded(node.id); // 展开该文件夹
-    searchQuery.value = ''; // 清空搜索词
-  } else { // 命中文档
-    emit('select-doc', node.id); // 打开文档
-  } // 判断结束
-} // 函数结束
 </script>
 
 <template>
@@ -305,7 +351,7 @@ function handleSearchItemClick(node: DocItem): void { // 定义搜索命中点�
         v-model="searchQuery"
         type="text"
         class="sidebar-search-input"
-        placeholder="搜索文件夹或文档..."
+        placeholder="搜索标题或正文内容..."
       />
     </div>
 
@@ -323,23 +369,24 @@ function handleSearchItemClick(node: DocItem): void { // 定义搜索命中点�
       @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"
       @drop.prevent="handleDropIntoTarget(null)"
     >
-      <template v-if="searchResults">
-        <div v-if="searchResults.length === 0" class="sidebar-empty">没有找到匹配的文件夹或文档</div>
+      <template v-if="remoteSearchHits !== null || isSearching">
+        <div v-if="isSearching && !remoteSearchHits" class="sidebar-empty">正在检索标题与正文...</div>
+        <div v-else-if="!remoteSearchHits || remoteSearchHits.length === 0" class="sidebar-empty">没有找到匹配的文件夹或文档</div>
         <div
-          v-for="node in searchResults"
+          v-for="hit in remoteSearchHits"
           v-else
-          :key="node.id"
-          :class="['sidebar-doc-item', { 'is-active': !node.isFolder && node.id === activeDocId }]"
-          @click="handleSearchItemClick(node)"
-          @contextmenu="handleNodeContextMenu({ event: $event, node })"
+          :key="hit.id"
+          :class="['sidebar-doc-item', { 'is-active': !hit.isFolder && hit.id === activeDocId }]"
+          @click="handleSearchHitClick(hit)"
         >
           <span class="doc-item-emoji">
-            <Folder v-if="node.isFolder" :size="15" class="tree-folder-icon" />
-            <template v-else>{{ node.icon || '📄' }}</template>
+            <Folder v-if="hit.isFolder" :size="15" class="tree-folder-icon" />
+            <template v-else>{{ hit.icon || '📄' }}</template>
           </span>
           <div class="doc-item-meta">
-            <div class="doc-item-title">{{ node.title || '未命名' }}</div>
-            <div class="doc-item-time">{{ getParentPathLabel(node) }}</div>
+            <div class="doc-item-title">{{ hit.title || '未命名' }}</div>
+            <div v-if="hit.snippet" class="doc-item-snippet">{{ hit.snippet }}</div>
+            <div class="doc-item-time">{{ getParentPathLabel({ id: hit.id, title: hit.title, icon: hit.icon, content: '', pinned: false, isFolder: hit.isFolder, parentId: hit.parentId, createdAt: 0, updatedAt: hit.updatedAt }) }}</div>
           </div>
         </div>
       </template>

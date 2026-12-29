@@ -624,6 +624,47 @@ function handleJumpToHeading(pos: number): void { // 定义大纲跳转函数
 } // 跳转结束
 
 /**
+ * 在当前编辑器文档中查找并定位选中指定关键词的首次命中位置（M04）
+ */
+function locateKeywordInEditor(keyword: string): void { // 定义正文关键词定位函数
+  const instance = editorRef.value; // 获取编辑器实例
+  const kw = keyword.trim().toLowerCase(); // 标准化关键词
+  if (!instance || !kw) return; // 未就绪或空词退出
+
+  let foundFrom = -1; // 记录首个命中起始位置
+  let foundTo = -1; // 记录首个命中结束位置
+  instance.state.doc.descendants((node, pos) => { // 遍历 ProseMirror 文本节点
+    if (foundFrom >= 0) return false; // 已找到首个命中后停止遍历
+    if (!node.isText || !node.text) return true; // 仅扫描文本节点
+    const idx = node.text.toLowerCase().indexOf(kw); // 大小写不敏感查找短语
+    if (idx >= 0) { // 命中目标短语
+      foundFrom = pos + idx; // 计算文档起始偏移
+      foundTo = foundFrom + kw.length; // 计算文档结束偏移
+      return false; // 结束遍历
+    } // 命中判断结束
+    return true; // 继续遍历
+  }); // 遍历结束
+
+  if (foundFrom >= 0) { // 命中时选中并滚动至视口中央
+    instance.chain().focus().setTextSelection({ from: foundFrom, to: foundTo }).run(); // 选中命中短语
+    const domResult = instance.view.domAtPos(foundFrom); // 定位真实 DOM 节点
+    const targetEl = domResult.node instanceof HTMLElement ? domResult.node : domResult.node.parentElement; // 获取可滚动元素
+    targetEl?.scrollIntoView({ behavior: 'smooth', block: 'center' }); // 平滑滚动居中
+  } // 选中定位结束
+} // 关键词定位函数结束
+
+/**
+ * 响应侧边栏全文搜索结果点击：切换文档并定位至命中正文位置（M04）
+ */
+function handleSelectSearchHit(payload: { id: string; keyword: string }): void { // 定义搜索命中打开函数
+  handleSelectDoc(payload.id); // 切换打开目标文档
+  if (!payload.keyword) return; // 无关键词退出
+  window.setTimeout(() => { // 等待编辑器同步文档内容后执行定位
+    locateKeywordInEditor(payload.keyword); // 滚动并选中命中文本
+  }, 80); // 80ms 延迟确保 setContent 完成
+} // 搜索命中打开结束
+
+/**
  * 刷新重连本地 SQLite 服务
  */
 function handleReloadPage(): void { // 定义重连刷新函数
@@ -779,6 +820,7 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
       :active-doc-id="activeDoc.id"
       :is-open="sidebarOpen"
       @select-doc="handleSelectDoc"
+      @select-search-hit="handleSelectSearchHit"
       @create-doc="handleCreateDoc"
       @create-folder="handleCreateFolder"
       @rename-node="handleRenameNode"

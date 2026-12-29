@@ -240,3 +240,30 @@ export async function purgeTrashApi(id: string): Promise<{ trash: DocItem[]; pur
   if (!res.ok) throw new Error('彻底删除失败'); // 校验状态
   return (await res.json()) as { trash: DocItem[]; purgedIds: string[] }; // 返回剩余回收站
 } // 彻底删除结束
+
+/**
+ * 全文搜索命中结果接口（M04）
+ */
+export interface SearchHitItem { // 导出搜索命中项类型
+  id: string; // 节点 ID
+  title: string; // 标题
+  icon: string; // 图标
+  isFolder: boolean; // 是否为文件夹
+  parentId: string | null; // 父目录 ID
+  updatedAt: number; // 更新时间
+  matchedInTitle: boolean; // 标题命中
+  matchedInContent: boolean; // 正文命中
+  snippet: string; // 正文纯文本摘要
+} // 搜索命中项类型结束
+
+/**
+ * 调用后端全文搜索接口检索标题与正文（排除 HTML 标签与回收站 M04）
+ */
+export async function searchDocumentsApi(query: string): Promise<SearchHitItem[]> { // 导出全文搜索客户端接口
+  const trimmed = query.trim(); // 去除首尾空白
+  if (!trimmed) return []; // 空词不发请求
+  const res = await fetch(`/api/search?q=${encodeURIComponent(trimmed)}`); // 发起 GET 请求
+  if (!res.ok) throw new Error('全文搜索失败'); // 校验状态
+  const data = (await res.json()) as { hits: SearchHitItem[] }; // 解析命中结果
+  return data.hits; // 返回命中数组
+} // 全文搜索接口结束
