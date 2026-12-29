@@ -94,13 +94,13 @@ import {
   type BackupInspectItem, // 备份校验结果类型
 } from './utils/api'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './utils/markdown'; // 引入 Markdown 转换工具
-import { DocumentSaveManager, type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
+import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
+import { type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
 import {
   detectDraftRecoveryCandidates, // 启动时检测可恢复草稿
   extractPlainTextPreview, // 提取正文纯文本预览摘要
   loadAllDrafts, // 读取本地全部草稿
   removeLocalDraft, // 清除单篇草稿
-  saveLocalDraft, // 保存单篇草稿
   type DraftRecoveryCandidate, // 草稿恢复候选类型
 } from './utils/draftStorage'; // 引入异常退出草稿存储工具（S04）
 import { runLegacyMigration, type LegacyMigrationResult } from './utils/legacyMigration'; // 引入安全旧数据迁移工具（S05）
@@ -112,8 +112,7 @@ import {
   type RecentDocEntry, // 最近访问记录类型
 } from './utils/recentDocs'; // 引入最近访问记录工具（M08）
 
-const documents = ref<DocItem[]>([]); // 全量文件夹与文档节点数组
-const activeDocId = ref(''); // 当前激活文档 ID
+const { documents, activeDocId, saveSnapshots, draftCandidates, conflictModalDocId, serverUpdatedAtMap, loadedContentIds, syncServerVersions, saveManager } = useDocuments(); // 每个工作区共享一个文档队列。
 const isLoading = ref(true); // 首屏连接 SQLite 加载状态
 const loadError = ref<string | null>(null); // 连接错误提示
 
@@ -123,13 +122,10 @@ const outlineOpen = ref(true); // 右侧大纲面板展开状态
 const theme = ref<'light' | 'dark'>(loadTheme()); // 浅色/暗黑主题状态
 const headings = ref<OutlineHeading[]>([]); // 当前文档大纲标题列表
 const wordCount = ref(0); // 当前文档字数统计
-const saveSnapshots = ref<Record<string, DocSaveSnapshot>>({}); // 按文档 ID 存储的保存状态快照映射（S03/S07）
 const failedPopoverOpen = ref(false); // 控制其他失败文档定位浮层开关（S07）
-const draftCandidates = ref<DraftRecoveryCandidate[]>([]); // 启动时检测到的可恢复本地草稿候选列表（S04）
 const draftModalOpen = ref(false); // 控制草稿预览与恢复弹窗开关（S04）
 const migrationIssue = ref<Extract<LegacyMigrationResult, { status: 'parse-error' | 'request-error' }> | null>(null); // 旧数据迁移异常提示（S05）
 const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05）
-const conflictModalDocId = ref<string | null>(null); // 当前正在展示冲突处理弹窗的文档 ID（S08）
 const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B03）
 const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
 const scheduleStatus = ref(''); // 打开或刷新备份窗口时获取的定时任务结果。
@@ -214,51 +210,11 @@ const historyOpen = ref(false); // 控制全屏历史记录视图开关（M03）
 const historyVersions = ref<DocVersionItem[]>([]); // 当前文档的历史版本列表（M03）
 const historyLoading = ref(false); // 历史记录加载态
 const historyRestoring = ref(false); // 历史版本还原执行态
-const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
-const loadedContentIds = new Set<string>(); // 记录已加载完整正文的文档 ID 集合（M05 按需加载）
 let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新文档的递增请求序号（M05）
 
 const editorRef = shallowRef<Editor | null>(null); // 编辑器实例浅引用（避免深度 Proxy 包装并保持类型一致）
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏 Markdown 文件选择器引用
 
-/**
- * 同步更新本地记录的服务端文档版本号映射表
- */
-function syncServerVersions(docs: DocItem[]): void { // 定义服务端版本号同步函数
-  for (const doc of docs) { // 遍历文档
-    serverUpdatedAtMap.set(doc.id, doc.updatedAt); // 记录服务端时间戳
-  } // 遍历结束
-} // 同步函数结束
-
-/**
- * 实例化按文档隔离的串行保存队列管理器（S01/S02/S03/S04/S06/S07）
- */
-const saveManager = new DocumentSaveManager({ // 创建保存管理器实例
-  debounceMs: 600, // 保持 600ms 防抖间隔
-  persist: (docId, patch, options) => updateDocumentApi(docId, patch, options), // 绑定 SQLite PUT 更新接口并透传乐观锁参数（S08）
-  getExpectedUpdatedAt: (docId) => serverUpdatedAtMap.get(docId), // 提供本地已知的服务端最新版本号（S08）
-  onSaved: (docId, savedDoc) => { // 服务端保存成功时同步更新本地元数据时间戳
-    serverUpdatedAtMap.set(docId, savedDoc.updatedAt); // 更新已知服务端版本号
-    documents.value = documents.value.map((item) => // 仅同步服务端时间戳，避免覆盖期间新输入的本地文本
-      item.id === docId ? { ...item, updatedAt: savedDoc.updatedAt } : item, // 更新 updatedAt
-    ); // 映射结束
-  }, // onSaved 结束
-  onStateChange: (snapshots) => { // 任意文档保存状态变化时刷新响应式快照
-    saveSnapshots.value = snapshots; // 更新全量快照字典
-    const currentId = activeDocId.value; // 读取当前文档 ID
-    if (currentId && snapshots[currentId]?.isConflict) { // 当前文档触发多窗口冲突时自动弹出冲突处理窗（S08）
-      conflictModalDocId.value = currentId; // 锁定待处理冲突文档 ID
-    } // 冲突检测结束
-  }, // onStateChange 结束
-  onDraftChange: (docId, mergedPatch) => { // 本地存在未落盘脏数据时即时写入草稿防异常退出丢失（S04）
-    const baseUpdatedAt = serverUpdatedAtMap.get(docId) ?? Date.now(); // 读取编辑基线时间戳
-    saveLocalDraft(docId, mergedPatch, baseUpdatedAt); // 按文档落盘草稿
-  }, // onDraftChange 结束
-  onDraftClear: (docId) => { // 全部落盘或文档删除时清理本地草稿（S04）
-    removeLocalDraft(docId); // 移除草稿记录
-    draftCandidates.value = draftCandidates.value.filter((c) => c.docId !== docId); // 同步移除恢复候选
-  }, // onDraftClear 结束
-}); // 保存管理器实例化结束
 
 const activeDoc = computed<DocItem | undefined>(() => { // 计算当前打开的普通文档对象
   const onlyDocs = documents.value.filter((item) => !item.isFolder); // 排除文件夹
@@ -834,7 +790,11 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
   if (!(await showConfirm(confirmMsg))) return; // 取消退出
 
   const subtreeIds = collectSubtreeIds(id); // 预先收集将要被级联删除的全部节点 ID
-  saveManager.markDeleted(subtreeIds); // S06：删除前先取消这些节点的待发定时器并屏蔽在途保存响应
+  await Promise.all(subtreeIds.map((key) => saveManager.flush(key))); // 删除前先等待子树落盘，失败仍可编辑。
+  if (subtreeIds.some((key) => saveManager.getSnapshot(key).hasPendingChanges)) {
+    showMessage('仍有修改未保存，请重试保存后再删除', 'error'); // 保留草稿供重试。
+    return;
+  }
 
   let deleted = false; // 记录本次服务端删除是否完成，区分删除失败和后续列表更新失败。
   try { // 执行级联删除
@@ -1113,8 +1073,19 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
     const confirmMsg = `确定要从备份「${backupId}」恢复吗？\n校验通过：文档 ${check.manifest.documentCount} 篇、文件夹 ${check.manifest.folderCount} 个。${missingText}\n\n恢复前系统会自动为当前数据创建一份安全备份。`; // 二次确认文案
     if (!(await showConfirm(confirmMsg))) return; // 取消恢复
 
+    await saveManager.flushAll(); // 等待在途写入，避免覆盖恢复结果。
+    if (saveManager.hasAnyUnsavedChanges()) {
+      showMessage('请先处理保存失败或版本冲突', 'error'); // 保留待提交内容。
+      return;
+    }
+    isLoading.value = true; // 暂时卸载编辑器以阻止新输入。
+    activeContentLoadSeq += 1; // 旧正文请求失效。
     const res = await restoreBackupApi(backupId); // 执行安全恢复
-    syncServerVersions(res.docs); // 同步恢复后的文档版本号
+    saveManager.revive(res.docs.map((item) => item.id)); // 恢复同名节点的保存能力。
+    loadedContentIds.clear(); // 重建完整正文缓存与服务端版本。
+    serverUpdatedAtMap.clear();
+    for (const item of res.docs) if (!item.isFolder) loadedContentIds.add(item.id); // 整库恢复返回完整正文。
+    syncServerVersions(res.docs);
     documents.value = res.docs; // 替换文档列表
     const editable = res.docs.filter((d) => !d.isFolder); // 筛选可编辑文档
     if (editable.length > 0) activeDocId.value = editable[0].id; // 切换到首篇文档
@@ -1125,6 +1096,7 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
     showMessage(err instanceof Error ? err.message : '恢复备份失败', 'error'); // 展示错误
   } finally { // 结束忙碌态
     backupBusy.value = false; // 关闭忙碌态
+    isLoading.value = false; // 恢复结束后重新显示工作区。
   } // finally 结束
 } // 备份恢复结束
 
@@ -1164,6 +1136,7 @@ async function handleRestoreTrashItems(payload: { entries: TrashTopEntry[]; targ
       syncServerVersions(res.docs); // 同步恢复后的文档版本号
       documents.value = res.docs; // 刷新正常文档树
       trashItems.value = res.trash; // 刷新回收站列表
+      saveManager.revive(res.restoredIds); // 解除已恢复节点的删除标记。
       totalRestored += res.restoredIds.length; // 累加恢复项数
     } // 遍历结束
     if (payload.entries.length === 1) { // 单条恢复提示文案
@@ -1582,7 +1555,7 @@ function markReminderReadLocal(taskId: string, planVersion?: number): void { // 
       : entry, // 保持不变
   ); // 映射结束
   if (planVersion !== undefined) { // 通知服务端记录 read_at
-    void markTaskReminderReadApi(taskId, planVersion); // 异步上报已读
+    void markTaskReminderReadApi(taskId, planVersion).catch(() => showMessage('同步提醒已读状态失败', 'error')); // 异步上报已读
   } // 上报结束
 } // 已读标记结束
 

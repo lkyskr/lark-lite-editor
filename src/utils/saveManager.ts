@@ -418,6 +418,14 @@ export class DocumentSaveManager { // 导出文档保存队列管理器类
     return false; // 全部已安全同步
   } // 全局检查结束
 
+  /** 移除 docIds 中已恢复节点的墓碑，下一次编辑创建新队列，无返回值。 */
+  public revive(docIds: string[]): void {
+    for (const id of docIds) { // 保留其他节点的待保存记录。
+      if (this.records.get(id)?.deleted) this.records.delete(id);
+    }
+    this.emitStateChange(); // 同步最新保存状态。
+  }
+
   /**
    * 销毁管理器并清理全部活动定时器
    */
