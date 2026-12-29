@@ -36,7 +36,7 @@ export async function createTaskListApi(input: { name: string; color?: string })
  */
 export async function updateTaskListApi(
   id: string, // 清单 ID
-  patch: Partial<Pick<TaskListItem, 'name' | 'color' | 'sortOrder'>>, // 补丁字段
+  patch: Partial<Pick<TaskListItem, 'name' | 'color' | 'sortOrder' | 'archived'>>, // 补丁字段
 ): Promise<TaskListItem> { // 导出更新清单函数
   const res = await fetch(`/api/task-lists/${encodeURIComponent(id)}`, { // 发起 PUT 请求
     method: 'PUT', // 请求方法

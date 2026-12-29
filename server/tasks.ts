@@ -10,6 +10,7 @@ export interface DbTaskList { // 导出任务清单接口
   color: string; // 清单色点十六进制颜色值
   sortOrder: number; // 清单排序序号（越小越靠前）
   isDefault: boolean; // 是否为默认清单（删除其他清单时任务迁入此处）
+  archived: boolean; // 是否已归档（归档后收起至已归档清单区）
   createdAt: number; // 创建时间戳（UTC 毫秒）
   updatedAt: number; // 更新时间戳（UTC 毫秒）
 } // 任务清单接口结束
@@ -167,6 +168,7 @@ function mapTaskListRow(row: Record<string, unknown>): DbTaskList { // 定义清
     color: String(row.color ?? '#4177f7'), // 清单颜色
     sortOrder: Number(row.sort_order ?? 0), // 排序序号
     isDefault: Number(row.is_default ?? 0) === 1, // 是否默认清单
+    archived: Number(row.archived ?? 0) === 1, // 是否已归档
     createdAt: Number(row.created_at ?? Date.now()), // 创建时间
     updatedAt: Number(row.updated_at ?? Date.now()), // 更新时间
   }; // 映射结束
@@ -228,6 +230,7 @@ export function migrateTaskSchema(db: DatabaseSync): void { // 导出任务表�
       color TEXT NOT NULL DEFAULT '#4177f7',
       sort_order INTEGER NOT NULL DEFAULT 0,
       is_default INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -264,6 +267,10 @@ export function migrateTaskSchema(db: DatabaseSync): void { // 导出任务表�
     );
     CREATE INDEX IF NOT EXISTS idx_task_reminders_due ON task_reminders (status, next_trigger_at);
   `); // 建表与索引创建结束
+  const listCols = db.prepare('PRAGMA table_info(task_lists)').all() as Array<Record<string, unknown>>; // 检查旧版任务清单表字段
+  if (!listCols.some((c) => String(c.name ?? '') === 'archived')) { // 缺失 archived 列时自动补齐
+    db.exec('ALTER TABLE task_lists ADD COLUMN archived INTEGER NOT NULL DEFAULT 0'); // 增量添加归档列
+  } // 字段检查结束
 } // 表结构迁移结束
 
 /**
@@ -290,19 +297,19 @@ export function seedDefaultTaskListsIfEmpty(): void { // 导出默认清单种�
  */
 function resolveDefaultTaskList(db: DatabaseSync): DbTaskList { // 定义默认清单解析函数
   const defaultRow = db.prepare( // 优先查找标记为默认的清单
-    'SELECT id, name, color, sort_order, is_default, created_at, updated_at FROM task_lists WHERE is_default = 1 ORDER BY sort_order ASC, created_at ASC LIMIT 1',
+    'SELECT id, name, color, sort_order, is_default, archived, created_at, updated_at FROM task_lists WHERE is_default = 1 ORDER BY sort_order ASC, created_at ASC LIMIT 1',
   ).get() as Record<string, unknown> | undefined; // 查询默认清单
   if (defaultRow) return mapTaskListRow(defaultRow); // 命中直接返回
 
   const firstRow = db.prepare( // 兜底查找排序最靠前的清单
-    'SELECT id, name, color, sort_order, is_default, created_at, updated_at FROM task_lists ORDER BY sort_order ASC, created_at ASC LIMIT 1',
+    'SELECT id, name, color, sort_order, is_default, archived, created_at, updated_at FROM task_lists ORDER BY sort_order ASC, created_at ASC LIMIT 1',
   ).get() as Record<string, unknown> | undefined; // 查询首条清单
   if (firstRow) return mapTaskListRow(firstRow); // 存在则返回
 
   const now = Date.now(); // 若清单表意外为空则重建默认清单
   const fallback = DEFAULT_SEED_LISTS[0]; // 读取默认模板
   db.prepare( // 写入兜底默认清单
-    'INSERT INTO task_lists (id, name, color, sort_order, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO task_lists (id, name, color, sort_order, is_default, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)',
   ).run(fallback.id, fallback.name, fallback.color, 0, 1, now, now); // 执行插入
   return { // 返回新建兜底清单
     id: fallback.id, // ID
@@ -310,6 +317,7 @@ function resolveDefaultTaskList(db: DatabaseSync): DbTaskList { // 定义默认�
     color: fallback.color, // 颜色
     sortOrder: 0, // 排序
     isDefault: true, // 默认标记
+    archived: false, // 未归档
     createdAt: now, // 创建时间
     updatedAt: now, // 更新时间
   }; // 返回结束
@@ -321,7 +329,7 @@ function resolveDefaultTaskList(db: DatabaseSync): DbTaskList { // 定义默认�
 export function listTaskLists(): DbTaskList[] { // 导出查询清单列表函数
   const db = getDb(); // 获取复用连接
   const rows = db.prepare( // 执行排序查询
-    'SELECT id, name, color, sort_order, is_default, created_at, updated_at FROM task_lists ORDER BY sort_order ASC, created_at ASC',
+    'SELECT id, name, color, sort_order, is_default, archived, created_at, updated_at FROM task_lists ORDER BY sort_order ASC, created_at ASC',
   ).all() as Array<Record<string, unknown>>; // 读取全部行
   return rows.map(mapTaskListRow); // 映射返回
 } // 查询清单结束
@@ -345,26 +353,27 @@ export function createTaskList(input: { name: string; color?: string }): DbTaskL
       color, // 标记颜色
       sortOrder: nextOrder, // 排序序号
       isDefault: false, // 新建清单为普通清单
+      archived: false, // 默认未归档
       createdAt: now, // 创建时间
       updatedAt: now, // 更新时间
     }; // 对象结束
     db.prepare( // 执行插入
-      'INSERT INTO task_lists (id, name, color, sort_order, is_default, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO task_lists (id, name, color, sort_order, is_default, archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)',
     ).run(list.id, list.name, list.color, list.sortOrder, 0, list.createdAt, list.updatedAt); // 插入结束
     return list; // 返回新建清单
   }); // 事务结束
 } // 新建清单结束
 
 /**
- * 更新指定任务清单的名称、颜色或排序
+ * 更新指定任务清单的名称、颜色、排序或归档状态
  */
 export function updateTaskList(
   id: string, // 目标清单 ID
-  patch: Partial<Pick<DbTaskList, 'name' | 'color' | 'sortOrder'>>, // 待更新字段
+  patch: Partial<Pick<DbTaskList, 'name' | 'color' | 'sortOrder' | 'archived'>>, // 待更新字段
 ): DbTaskList | null { // 导出更新清单函数
   const db = getDb(); // 获取连接
   const row = db.prepare( // 查询原记录
-    'SELECT id, name, color, sort_order, is_default, created_at, updated_at FROM task_lists WHERE id = ?',
+    'SELECT id, name, color, sort_order, is_default, archived, created_at, updated_at FROM task_lists WHERE id = ?',
   ).get(id) as Record<string, unknown> | undefined; // 执行查询
   if (!row) return null; // 不存在返回 null
 
@@ -374,16 +383,18 @@ export function updateTaskList(
   if (nextName.length > 40) throw new Error('清单名称不能超过 40 个字符'); // 限制长度
   const nextColor = patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color) ? patch.color : existing.color; // 校验颜色
   const nextOrder = typeof patch.sortOrder === 'number' && Number.isFinite(patch.sortOrder) ? patch.sortOrder : existing.sortOrder; // 校验排序
+  const nextArchived = patch.archived !== undefined ? Boolean(patch.archived) : existing.archived; // 归档标记
   const updatedAt = Math.max(Date.now(), existing.updatedAt + 1); // 严格递增更新时间
 
-  db.prepare('UPDATE task_lists SET name = ?, color = ?, sort_order = ?, updated_at = ? WHERE id = ?').run(
+  db.prepare('UPDATE task_lists SET name = ?, color = ?, sort_order = ?, archived = ?, updated_at = ? WHERE id = ?').run(
     nextName, // 名称
     nextColor, // 颜色
     nextOrder, // 排序
+    nextArchived ? 1 : 0, // 归档状态
     updatedAt, // 更新时间
     id, // 清单 ID
   ); // 执行更新
-  return { ...existing, name: nextName, color: nextColor, sortOrder: nextOrder, updatedAt }; // 返回最新清单
+  return { ...existing, name: nextName, color: nextColor, sortOrder: nextOrder, archived: nextArchived, updatedAt }; // 返回最新清单
 } // 更新清单结束
 
 /**

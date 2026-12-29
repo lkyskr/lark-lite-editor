@@ -479,7 +479,7 @@ app.post('/api/task-lists', (req: Request, res: Response) => { // 注册新建�
 app.put('/api/task-lists/:id', (req: Request, res: Response) => { // 注册更新任务清单路由
   try { // 捕获异常
     const id = String(req.params.id); // 读取清单 ID
-    const body = (req.body ?? {}) as { name?: string; color?: string; sortOrder?: number }; // 读取补丁字段
+    const body = (req.body ?? {}) as { name?: string; color?: string; sortOrder?: number; archived?: boolean }; // 读取补丁字段
     const list = updateTaskList(id, body); // 执行更新
     if (!list) { // 未找到返回 404
       res.status(404).json({ error: '任务清单不存在' }); // 返回 404

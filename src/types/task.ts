@@ -7,6 +7,7 @@ export interface TaskListItem { // 导出任务清单接口
   color: string; // 十六进制色点值
   sortOrder: number; // 排序序号
   isDefault: boolean; // 是否为默认清单
+  archived?: boolean; // 是否已归档
   createdAt: number; // 创建时间戳（毫秒）
   updatedAt: number; // 更新时间戳（毫秒）
 } // 清单接口结束
