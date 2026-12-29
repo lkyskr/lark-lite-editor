@@ -52,6 +52,35 @@ function createTempDbPath(prefix: string): { dir: string; dbPath: string; cleanu
   }; // 返回结束
 } // 工厂函数结束
 
+/** 在临时库中阻断历史插入，返回重开后核对文档、版本基线和事务释放情况的异步任务。 */
+test('A02: 快照写入失败时新建和更新均回滚，重启后可用原版本继续保存', async () => {
+  const temporary = createTempDbPath('lark-atomic-history-'); // 隔离数据库与临时触发器。
+  try {
+    await initDatabase(temporary.dbPath); // 打开本用例独占的数据库文件。
+    const original = createDocument({ title: '原始标题', content: '<p>原文</p>' }); // 保存成功的对照记录。
+    const versions = listDocumentVersions(original.id); // 记录失败前的完整快照，便于重启后逐字段对比。
+    // 仅本连接拒绝插入版本，让主表写入成功后的第二步失败，关闭连接时触发器自动释放。
+    getDb().exec(`
+      CREATE TEMP TRIGGER reject_history BEFORE INSERT ON document_versions
+      BEGIN SELECT RAISE(ABORT, 'history unavailable'); END;
+    `);
+    // 创建基线失败时，固定 ID 的新文档也必须撤销。
+    assert.throws(() => createDocument({ id: 'failed-create' }), /history unavailable/);
+    // 改标题强制走新快照分支，避免小幅正文变化触发合并。
+    assert.throws(() => updateDocument(original.id, { title: '修改标题', content: '<p>修改</p>' }), /history unavailable/);
+    assert.equal(getDocumentById('failed-create'), null); // 在连接关闭前就应完成回滚。
+    assert.deepEqual(getDocumentById(original.id), original); // 验证正文、标题和更新时间均未变化。
+    closeDatabase(); // 丢弃当前连接，避免读取同一事务内的临时状态。
+    await initDatabase(temporary.dbPath); // 使用相同文件模拟服务重启。
+    assert.equal(getDocumentById('failed-create'), null); // 确认没有半完成的新增记录。
+    assert.deepEqual(listDocumentVersions(original.id), versions); // 失败操作不污染版本时间轴。
+    const saved = updateDocument(original.id, { title: '重试成功' }, { expectedUpdatedAt: original.updatedAt }); // 沿用原乐观锁版本。
+    assert.equal(saved?.title, '重试成功'); // 验证重开后仍能正常提交。
+  } finally {
+    temporary.cleanup(); // 即使断言失败也先关闭连接再移除临时目录。
+  }
+});
+
 test('Q04/D02/D06: 空库初始化、WAL/FULL/5s 参数验证、重开不重复写入与损坏文件不覆盖保护', async () => { // 用例 1
   const ctx = createTempDbPath('lark-q04-d02-'); // 创建隔离目录
   try { // 执行测试

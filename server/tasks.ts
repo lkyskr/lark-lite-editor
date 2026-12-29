@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 连接类型
-import { getDb, runInTransaction } from './db'; // 引入复用连接访问器与原子事务包装器
+import { getDb, runInTransaction } from './db/connection'; // 直接依赖连接层，避免任务迁移反向加载数据库入口。
 
 /**
  * 任务清单数据库记录模型
