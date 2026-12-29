@@ -27,6 +27,7 @@ const props = defineProps<{ // 声明侧边栏接收的属性
   documents: DocItem[]; // 全量文件夹与文档节点数组
   activeDocId: string; // 当前激活文档 ID
   isOpen: boolean; // 侧边栏是否展开
+  isTrashActive: boolean; // 当前是否正处于回收站页面
 }>(); // Props 结束
 
 const emit = defineEmits<{ // 声明向 App 派发的目录树管理事件
@@ -40,6 +41,7 @@ const emit = defineEmits<{ // 声明向 App 派发的目录树管理事件
   (e: 'move-node', payload: { id: string; targetParentId: string | null }): void; // 拖拽移动节点
   (e: 'delete-doc', id: string): void; // 删除文档或级联删除文件夹
   (e: 'toggle-pin', id: string): void; // 切换置顶
+  (e: 'open-trash'): void; // 切换到回收站页面
 }>(); // Emits 结束
 
 /**
@@ -424,7 +426,16 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     </div>
 
     <div class="sidebar-footer">
-      <span>SQLite 本地库 · data/lark_lite.db</span>
+      <span class="sidebar-db-info" title="SQLite 本地库 · data/lark_lite.db">SQLite 本地库</span>
+      <button
+        type="button"
+        :class="['sidebar-trash-btn', { 'is-active': isTrashActive }]"
+        title="回收站"
+        @click="emit('open-trash')"
+      >
+        <Trash2 :size="15" />
+        <span>回收站</span>
+      </button>
     </div>
 
     <ContextMenu

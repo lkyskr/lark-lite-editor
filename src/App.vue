@@ -17,20 +17,27 @@ import {
   HardDrive, // 备份与恢复图标
   Trash2, // 回收站图标
   Search, // 文档内查找替换图标
+  History, // 历史记录图标
+  BookmarkPlus, // 另存为版本图标
+  MoreHorizontal, // 飞书同款顶部更多菜单图标
   ChevronRight, // 面包屑层级分隔箭头
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
 import OutlinePanel from './components/OutlinePanel.vue'; // 引入右侧大纲面板
 import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画布
 import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
-import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
+import TrashPage, { type TrashTopEntry } from './components/TrashPage.vue'; // 引入全屏回收站页面组件
+import HistoryViewer from './components/HistoryViewer.vue'; // 引入飞书风格全屏历史记录视图（M03）
+import type { DocItem, DocVersionItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/storage'; // 引入界面偏好工具
 import {
   createBackupApi, // 一键完整备份（B02）
   createDocumentApi, // SQLite 新建文件夹/文档
+  createManualVersionApi, // 手动另存为命名版本（M03）
   deleteDocumentApi, // SQLite 级联软删除移入回收站（M01）
   fetchDocumentByIdApi, // 按需拉取单篇文档完整正文（M05）
   fetchDocumentsApi, // SQLite 加载目录元数据或全量节点
+  fetchDocVersionsApi, // 拉取文档历史记录列表（M03）
   fetchTrashApi, // 加载回收站列表（M01）
   fetchTrashImpactApi, // 查询彻底删除影响数（M02）
   inspectBackupApi, // 恢复前校验备份（B03）
@@ -38,6 +45,7 @@ import {
   migrateLocalDocsApi, // 旧版 localStorage 自动迁移
   purgeTrashApi, // 彻底永久删除（M02）
   restoreBackupApi, // 执行备份恢复（B03）
+  restoreDocVersionApi, // 还原指定历史版本（M03）
   restoreTrashApi, // 从回收站恢复（M01）
   updateDocumentApi, // SQLite 更新节点
   type BackupInspectItem, // 备份校验结果类型
@@ -75,13 +83,17 @@ const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B
 const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
 const backupBusy = ref(false); // 备份或恢复执行中状态
 const backupFeedback = ref<string | null>(null); // 备份/恢复操作结果反馈
-const trashModalOpen = ref(false); // 控制回收站弹窗开关（M01/M02）
+const activeView = ref<'editor' | 'trash'>('editor'); // 主工作区当前视图模式（editor 文档编辑页 / trash 回收站页）
 const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表（M01）
 const trashBusy = ref(false); // 回收站操作执行中状态
 const trashFeedback = ref<string | null>(null); // 回收站操作提示
-const restoreTargetMap = ref<Record<string, string>>({}); // 原父目录缺失时用户选中的新目标文件夹映射（'' 表示根目录）
 const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
+const moreMenuOpen = ref(false); // 控制顶栏右侧“...”更多菜单开关（M03）
+const historyOpen = ref(false); // 控制全屏历史记录视图开关（M03）
+const historyVersions = ref<DocVersionItem[]>([]); // 当前文档的历史版本列表（M03）
+const historyLoading = ref(false); // 历史记录加载态
+const historyRestoring = ref(false); // 历史版本还原执行态
 const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
 const loadedContentIds = new Set<string>(); // 记录已加载完整正文的文档 ID 集合（M05 按需加载）
 let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新文档的递增请求序号（M05）
@@ -297,6 +309,7 @@ async function ensureDocContentLoaded(docId: string, options?: { forActiveSwitch
  * 全局快捷键监听：Ctrl+F 打开查找、Ctrl+H 打开替换、Ctrl+S 立即保存（E01）
  */
 function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷键处理函数
+  if (activeView.value === 'trash') return; // 回收站页面下不触发编辑器快捷键
   const isMod = event.ctrlKey || event.metaKey; // 兼容 Windows Ctrl 与 macOS Cmd
   if (!isMod) return; // 非组合键忽略
   const key = event.key.toLowerCase(); // 标准化按键名
@@ -375,9 +388,11 @@ onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
  * 切换当前打开文档（独立冲刷上一篇文档并按需拉取目标文档正文，快速切换防旧响应覆盖 S03/M05）
  */
 function handleSelectDoc(nextId: string): void { // 定义切换文档函数
-  if (nextId === activeDocId.value) return; // 相同文档忽略
+  const wasInTrash = activeView.value === 'trash'; // 记录切换前是否处于回收站页面
+  activeView.value = 'editor'; // 切回文档编辑视图
+  if (nextId === activeDocId.value && !wasInTrash) return; // 已在编辑该文档则忽略
   const prevId = activeDocId.value; // 记录切换前文档 ID
-  if (prevId) void saveManager.flush(prevId); // 独立冲刷上一篇文档，失败不会影响新文档
+  if (prevId && prevId !== nextId) void saveManager.flush(prevId); // 独立冲刷上一篇文档，失败不会影响新文档
   activeDocId.value = nextId; // 立即切换激活 ID
   failedPopoverOpen.value = false; // 关闭问题文档浮层
   void ensureDocContentLoaded(nextId, { forActiveSwitch: true }); // M05：按需加载目标正文并防旧响应覆盖
@@ -423,6 +438,7 @@ function handleRestoreDraft(candidate: DraftRecoveryCandidate): void { // 定义
   documents.value = documents.value.map((item) => // 将草稿字段应用到内存文档
     item.id === candidate.docId ? { ...item, ...candidate.draft.patch } : item, // 合并草稿字段
   ); // 映射结束
+  activeView.value = 'editor'; // 切回文档编辑视图
   activeDocId.value = candidate.docId; // 切换打开该文档
   saveManager.markLocalDraft(candidate.docId, candidate.draft.patch); // 标记为“仅存本地草稿”状态（S07）
   draftCandidates.value = draftCandidates.value.filter((c) => c.docId !== candidate.docId); // 移出待决策候选
@@ -528,6 +544,7 @@ async function handleCreateDoc(parentId: string | null = null): Promise<void> { 
     loadedContentIds.add(created.id); // 新建文档已含完整正文
     serverUpdatedAtMap.set(created.id, created.updatedAt); // 记录新建文档基线版本号
     documents.value = [created, ...documents.value]; // 插入列表
+    activeView.value = 'editor'; // 切回文档编辑视图
     activeDocId.value = created.id; // 立即打开
   } catch (err) { // 异常处理
     console.error('新建文档失败:', err); // 打印日志
@@ -576,6 +593,7 @@ async function handleDuplicateDoc(source: DocItem): Promise<void> { // 定义创
     loadedContentIds.add(copy.id); // 副本已含完整正文
     documents.value = [copy, ...documents.value]; // 加入列表
     serverUpdatedAtMap.set(copy.id, copy.updatedAt); // 记录副本基线版本号
+    activeView.value = 'editor'; // 切回文档编辑视图
     activeDocId.value = copy.id; // 立即打开副本
   } catch (err) { // 异常处理
     console.error('复制文档副本失败:', err); // 打印日志
@@ -622,6 +640,9 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
       documents.value = remaining; // 更新列表
       if (deletedSet.has(activeDocId.value)) activeDocId.value = remainingDocs[0].id; // 自动切换
     } // 判断结束
+    if (activeView.value === 'trash') { // 若当前正处于回收站页面，实时刷新列表展示新移入条目
+      trashItems.value = await fetchTrashApi(); // 拉取最新回收站数据
+    } // 实时刷新结束
   } catch (err) { // 异常处理
     console.error('删除失败:', err); // 打印日志
   } // 捕获结束
@@ -815,10 +836,15 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
 } // 备份恢复结束
 
 /**
- * 打开回收站弹窗并拉取最新已删除节点列表（M01）
+ * 切换到回收站页面并拉取最新已删除节点列表（M01）
  */
-async function handleOpenTrashModal(): Promise<void> { // 定义打开回收站函数
-  trashModalOpen.value = true; // 显示弹窗
+async function handleOpenTrashPage(): Promise<void> { // 定义切换回收站页面函数
+  if (activeView.value === 'editor' && activeDoc.value) { // 离开编辑页前先冲刷当前文档未落盘变更
+    void saveManager.flush(activeDoc.value.id); // 触发冲刷保存
+  } // 冲刷结束
+  activeView.value = 'trash'; // 切换到回收站页面视图
+  findBarOpen.value = false; // 关闭编辑器查找替换条
+  failedPopoverOpen.value = false; // 关闭问题文档浮层
   trashFeedback.value = null; // 清除旧提示
   trashBusy.value = true; // 开启加载态
   try { // 拉取回收站数据
@@ -828,24 +854,33 @@ async function handleOpenTrashModal(): Promise<void> { // 定义打开回收站�
   } finally { // 结束加载态
     trashBusy.value = false; // 关闭加载态
   } // finally 结束
-} // 打开回收站结束
+} // 切换回收站页面结束
 
 /**
- * 从回收站恢复指定节点及整棵子树（原父目录不存在时使用用户选定的目标目录 M01）
+ * 从回收站恢复单个或多个条目及整棵子树（支持原父目录缺失时指定新目标目录 M01）
  */
-async function handleRestoreTrashItem(entry: { item: DocItem; originalParentExists: boolean }): Promise<void> { // 定义恢复函数
-  if (trashBusy.value) return; // 防重入
+async function handleRestoreTrashItems(payload: { entries: TrashTopEntry[]; targetParentId?: string | null }): Promise<void> { // 定义批量/单条恢复函数
+  if (trashBusy.value || payload.entries.length === 0) return; // 防重入与空校验
   trashBusy.value = true; // 开启忙碌态
   trashFeedback.value = null; // 清除旧提示
-  try { // 执行恢复
-    const targetParentId = entry.originalParentExists // 决定恢复目标父目录
-      ? undefined // 原父目录存在时直接恢复至原位置
-      : (restoreTargetMap.value[entry.item.id] || null); // 原父目录缺失时采用用户所选目录（空串代表根目录）
-    const res = await restoreTrashApi(entry.item.id, targetParentId); // 请求后端原子恢复
-    syncServerVersions(res.docs); // 同步恢复后的文档版本号
-    documents.value = res.docs; // 刷新正常文档树
-    trashItems.value = res.trash; // 刷新回收站列表
-    trashFeedback.value = `已恢复「${entry.item.title || '无标题文档'}」（共恢复 ${res.restoredIds.length} 项）`; // 成功提示
+  try { // 逐项执行恢复
+    let totalRestored = 0; // 累计恢复节点总数
+    for (const entry of payload.entries) { // 遍历待恢复条目
+      const targetParentId = entry.originalParentExists // 决定恢复目标父目录
+        ? undefined // 原父目录存在时直接恢复至原位置
+        : (payload.targetParentId ?? null); // 原父目录缺失时采用用户所选目录（null 表示根目录）
+      const res = await restoreTrashApi(entry.item.id, targetParentId); // 请求后端原子恢复
+      syncServerVersions(res.docs); // 同步恢复后的文档版本号
+      documents.value = res.docs; // 刷新正常文档树
+      trashItems.value = res.trash; // 刷新回收站列表
+      totalRestored += res.restoredIds.length; // 累加恢复项数
+    } // 遍历结束
+    if (payload.entries.length === 1) { // 单条恢复提示文案
+      const firstTitle = payload.entries[0].item.title || '未命名文档'; // 标题兜底
+      trashFeedback.value = `已恢复「${firstTitle}」（共恢复 ${totalRestored} 项）`; // 单条成功提示
+    } else { // 批量恢复提示文案
+      trashFeedback.value = `已批量恢复 ${payload.entries.length} 个条目（共恢复 ${totalRestored} 项）`; // 批量成功提示
+    } // 提示分支结束
   } catch (err) { // 异常处理
     trashFeedback.value = err instanceof Error ? err.message : '恢复失败'; // 错误提示
   } finally { // 结束忙碌态
@@ -854,20 +889,97 @@ async function handleRestoreTrashItem(entry: { item: DocItem; originalParentExis
 } // 恢复函数结束
 
 /**
- * 彻底永久删除回收站中的节点：先查询展示受影响的文档与文件夹数，二次确认后才移除（M02）
+ * 打开当前文档的全屏历史记录视图（先冲刷未落盘修改再拉取最新时间轴 M03）
  */
-async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻底删除函数
-  if (trashBusy.value) return; // 防重入
+async function handleOpenHistoryViewer(): Promise<void> { // 定义打开历史记录函数
+  const doc = activeDoc.value; // 当前文档
+  if (!doc) return; // 无文档退出
+  moreMenuOpen.value = false; // 关闭更多菜单
+  historyOpen.value = true; // 打开全屏历史记录视图
+  historyLoading.value = true; // 开启加载态
+  try { // 先冲刷当前未保存修改，保证历史记录包含最新内容
+    await saveManager.flush(doc.id); // 冲刷待保存修改
+    historyVersions.value = await fetchDocVersionsApi(doc.id); // 拉取完整历史记录时间轴
+  } catch (err) { // 异常处理
+    console.error('加载历史记录失败:', err); // 打印日志
+    historyVersions.value = []; // 兜底空数组
+  } finally { // 结束加载态
+    historyLoading.value = false; // 关闭加载态
+  } // finally 结束
+} // 打开历史记录结束
+
+/**
+ * 手动将当前文档另存为命名版本（M03）
+ */
+async function handleSaveManualVersion(): Promise<void> { // 定义另存为版本函数
+  const doc = activeDoc.value; // 当前文档
+  if (!doc) return; // 无文档退出
+  moreMenuOpen.value = false; // 关闭更多菜单
+  const defaultName = `版本 ${new Date().toLocaleString('zh-CN', { hour12: false })}`; // 默认建议版本名
+  const name = window.prompt('请输入版本名称（例如：初稿定稿、评审前备份）：', defaultName); // 弹出命名输入框
+  if (name === null) return; // 取消退出
+  try { // 先冲刷当前修改再打命名版本标签
+    await saveManager.flush(doc.id); // 冲刷待保存修改
+    const res = await createManualVersionApi(doc.id, name.trim() || defaultName); // 创建手动命名版本
+    historyVersions.value = res.versions; // 刷新历史记录时间轴
+    window.alert(`已另存为版本「${res.version.versionName}」`); // 成功提示
+  } catch (err) { // 异常处理
+    window.alert(err instanceof Error ? err.message : '另存为版本失败'); // 失败提示
+  } // 捕获结束
+} // 另存为版本结束
+
+/**
+ * 还原指定历史版本：恢复前后端自动保留当前版本快照，避免二次误操作（M03）
+ */
+async function handleRestoreHistoryVersion(version: DocVersionItem): Promise<void> { // 定义版本还原函数
+  const doc = activeDoc.value; // 当前文档
+  if (!doc || historyRestoring.value) return; // 防重入
+  const label = version.versionName ? `命名版本「${version.versionName}」` : '该历史记录'; // 展示文案
+  const confirmed = window.confirm(`确定要将文档还原至${label}吗？\n\n系统会在还原前自动保存当前最新版本到历史记录中，随时可以再次找回。`); // 二次确认
+  if (!confirmed) return; // 取消退出
+
+  historyRestoring.value = true; // 开启还原态
+  try { // 调用后端原子还原接口
+    await saveManager.flush(doc.id); // 先确保当前最新状态落盘
+    const res = await restoreDocVersionApi(doc.id, version.id); // 执行原子还原
+    serverUpdatedAtMap.set(res.doc.id, res.doc.updatedAt); // 同步最新服务端版本号
+    loadedContentIds.add(res.doc.id); // 标记正文已加载
+    documents.value = documents.value.map((item) => (item.id === res.doc.id ? res.doc : item)); // 更新内存文档触发编辑器刷新
+    historyVersions.value = res.versions; // 刷新时间轴（含刚自动保存的恢复前快照）
+    historyOpen.value = false; // 返回文档编辑界面查看还原结果
+  } catch (err) { // 异常处理
+    window.alert(err instanceof Error ? err.message : '还原历史记录失败'); // 报错提示
+  } finally { // 结束还原态
+    historyRestoring.value = false; // 关闭还原态
+  } // finally 结束
+} // 版本还原函数结束
+
+/**
+ * 彻底永久删除回收站中的单个或多个条目：先汇总查询受影响文档与文件夹数，二次确认后再移除（M02）
+ */
+async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定义批量/单条彻底删除函数
+  if (trashBusy.value || items.length === 0) return; // 防重入与空校验
   trashBusy.value = true; // 开启忙碌态
   trashFeedback.value = null; // 清除旧提示
-  try { // 第一步：查询影响范围
-    const impact = await fetchTrashImpactApi(item.id); // 获取受影响的文档和文件夹数量
-    const confirmMsg = `确定要彻底删除「${item.title || '无标题文档'}」吗？\n\n本次操作将永久移除：${impact.documentCount} 篇文档、${impact.folderCount} 个文件夹（共 ${impact.total} 项），删除后无法恢复！`; // 二次确认文案
+  try { // 第一步：汇总查询全部待删项的影响范围
+    const impacts = await Promise.all(items.map((item) => fetchTrashImpactApi(item.id))); // 并行查询受影响统计
+    const totalDocs = impacts.reduce((sum, imp) => sum + imp.documentCount, 0); // 汇总文档数
+    const totalFolders = impacts.reduce((sum, imp) => sum + imp.folderCount, 0); // 汇总文件夹数
+    const totalCount = impacts.reduce((sum, imp) => sum + imp.total, 0); // 汇总总节点数
+
+    const targetLabel = items.length === 1 // 构造确认弹窗目标名称
+      ? `「${items[0].title || '未命名文档'}」` // 单个条目名称
+      : `选中的 ${items.length} 个条目`; // 多个条目描述
+    const confirmMsg = `确定要彻底删除${targetLabel}吗？\n\n本次操作将永久移除：${totalDocs} 篇文档、${totalFolders} 个文件夹（共 ${totalCount} 项），删除后无法恢复！`; // 二次确认文案
     if (!window.confirm(confirmMsg)) return; // 取消操作不改变任何数据
 
-    const res = await purgeTrashApi(item.id); // 第二步：执行永久物理删除
-    trashItems.value = res.trash; // 刷新回收站列表
-    trashFeedback.value = `已彻底删除 ${res.purgedIds.length} 项`; // 成功提示
+    let totalPurged = 0; // 累计彻底删除节点总数
+    for (const item of items) { // 第二步：逐项执行永久物理删除
+      const res = await purgeTrashApi(item.id); // 调用彻底删除接口
+      trashItems.value = res.trash; // 刷新回收站列表
+      totalPurged += res.purgedIds.length; // 累加删除项数
+    } // 遍历结束
+    trashFeedback.value = `已彻底删除 ${totalPurged} 项`; // 成功提示
   } catch (err) { // 异常处理
     trashFeedback.value = err instanceof Error ? err.message : '彻底删除失败'; // 错误提示
   } finally { // 结束忙碌态
@@ -888,11 +1000,12 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
     <button type="button" class="topbar-action-btn" @click="handleReloadPage">重新连接</button>
   </div>
 
-  <div v-else class="lark-app-shell">
+  <div v-else class="lark-app-shell" @click="moreMenuOpen = false">
     <Sidebar
       :documents="documents"
-      :active-doc-id="activeDoc.id"
+      :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
       :is-open="sidebarOpen"
+      :is-trash-active="activeView === 'trash'"
       @select-doc="handleSelectDoc"
       @select-search-hit="handleSelectSearchHit"
       @create-doc="handleCreateDoc"
@@ -903,9 +1016,26 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
       @move-node="handleMoveNode"
       @delete-doc="handleDeleteDoc"
       @toggle-pin="handleTogglePin"
+      @open-trash="handleOpenTrashPage"
     />
 
     <div class="lark-main-workspace">
+      <TrashPage
+        v-if="activeView === 'trash'"
+        :entries="trashTopEntries"
+        :active-folders="activeFolders"
+        :busy="trashBusy"
+        :feedback="trashFeedback"
+        :sidebar-open="sidebarOpen"
+        :theme="theme"
+        @toggle-sidebar="sidebarOpen = !sidebarOpen"
+        @toggle-theme="theme = theme === 'light' ? 'dark' : 'light'"
+        @restore-items="handleRestoreTrashItems"
+        @purge-items="handlePurgeTrashItems"
+        @clear-feedback="trashFeedback = null"
+      />
+
+      <template v-else>
       <header class="lark-topbar">
         <div class="topbar-left">
           <button
@@ -987,11 +1117,6 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
             <span>查找</span>
           </button>
 
-          <button type="button" class="topbar-action-btn" title="查看回收站并恢复或彻底删除" @click="handleOpenTrashModal">
-            <Trash2 :size="14" />
-            <span>回收站</span>
-          </button>
-
           <button type="button" class="topbar-action-btn" title="一键备份与恢复本地数据库" @click="handleOpenBackupModal">
             <HardDrive :size="14" />
             <span>备份</span>
@@ -1025,6 +1150,46 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
           >
             <ListTree :size="16" />
           </button>
+
+          <div class="topbar-more-wrap">
+            <button
+              type="button"
+              :class="['topbar-icon-btn', { 'is-active': moreMenuOpen }]"
+              title="更多文档操作（另存为版本、历史记录等）"
+              @click.stop="moreMenuOpen = !moreMenuOpen"
+            >
+              <MoreHorizontal :size="16" />
+            </button>
+
+            <div v-if="moreMenuOpen" class="topbar-more-menu" @click.stop>
+              <button
+                type="button"
+                class="topbar-more-item"
+                @click="moreMenuOpen = false; findBarFocusReplace = false; findBarOpen = true"
+              >
+                <Search :size="14" />
+                <span>查找和替换</span>
+              </button>
+              <div class="topbar-more-divider" />
+              <button type="button" class="topbar-more-item" @click="handleSaveManualVersion">
+                <BookmarkPlus :size="14" />
+                <span>另存为版本</span>
+              </button>
+              <button type="button" class="topbar-more-item" @click="handleOpenHistoryViewer">
+                <History :size="14" />
+                <span>历史记录</span>
+              </button>
+              <div class="topbar-more-divider" />
+              <button type="button" class="topbar-more-item" @click="moreMenuOpen = false; handleOpenBackupModal()">
+                <HardDrive :size="14" />
+                <span>备份与恢复</span>
+              </button>
+              <button type="button" class="topbar-more-item" @click="moreMenuOpen = false; handleOpenTrashPage()">
+                <Trash2 :size="14" />
+                <span>回收站</span>
+              </button>
+            </div>
+          </div>
         </div>
       </header>
 
@@ -1075,6 +1240,7 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
           @jump="handleJumpToHeading"
         />
       </div>
+      </template>
     </div>
 
     <div v-if="draftModalOpen && draftCandidates.length > 0" class="lark-modal-backdrop" @click.self="draftModalOpen = false">
@@ -1207,66 +1373,14 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
       </div>
     </div>
 
-    <div v-if="trashModalOpen" class="lark-modal-backdrop" @click.self="trashModalOpen = false">
-      <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="文档与文件夹回收站">
-        <div class="lark-modal-header">
-          <h3>回收站（{{ trashTopEntries.length }} 项）</h3>
-          <button type="button" class="topbar-action-btn" @click="trashModalOpen = false">关闭</button>
-        </div>
-        <p class="lark-modal-desc">
-          已删除的文档与文件夹会先保留在回收站中，普通列表与搜索不会显示。你可以恢复至原位置，或在二次确认后彻底删除。
-        </p>
-        <div v-if="trashFeedback" class="draft-candidate-preview" style="margin-bottom: 12px">
-          {{ trashFeedback }}
-        </div>
-        <div class="draft-candidate-list">
-          <div v-if="trashTopEntries.length === 0" class="draft-candidate-preview">
-            回收站为空。
-          </div>
-          <div v-for="entry in trashTopEntries" :key="entry.item.id" class="draft-candidate-item">
-            <div class="draft-candidate-head">
-              <span class="draft-candidate-title">
-                {{ entry.item.icon || (entry.item.isFolder ? '📁' : '📄') }} {{ entry.item.title || '无标题文档' }}
-                <template v-if="entry.childCount > 0">（含 {{ entry.childCount }} 个子项）</template>
-              </span>
-              <span class="draft-candidate-time">
-                删除于：{{ entry.item.deletedAt ? formatDraftTime(entry.item.deletedAt) : '' }}
-              </span>
-            </div>
-            <div v-if="!entry.originalParentExists" class="draft-newer-warning">
-              原父目录已不存在或仍在回收站中，请选择恢复目标位置：
-              <select
-                :value="restoreTargetMap[entry.item.id] ?? ''"
-                style="margin-left: 6px; padding: 2px 6px; border-radius: 4px"
-                @change="restoreTargetMap = { ...restoreTargetMap, [entry.item.id]: ($event.target as HTMLSelectElement).value }"
-              >
-                <option value="">根目录</option>
-                <option v-for="folder in activeFolders" :key="folder.id" :value="folder.id">
-                  📁 {{ folder.title }}
-                </option>
-              </select>
-            </div>
-            <div class="draft-candidate-actions">
-              <button
-                type="button"
-                class="topbar-action-btn is-primary"
-                :disabled="trashBusy"
-                @click="handleRestoreTrashItem(entry)"
-              >
-                {{ entry.originalParentExists ? '恢复至原位置' : '恢复至所选位置' }}
-              </button>
-              <button
-                type="button"
-                class="topbar-action-btn is-danger"
-                :disabled="trashBusy"
-                @click="handlePurgeTrashItem(entry.item)"
-              >
-                彻底删除
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <HistoryViewer
+      v-if="historyOpen"
+      :versions="historyVersions"
+      :is-loading="historyLoading"
+      :is-restoring="historyRestoring"
+      @close="historyOpen = false"
+      @restore="handleRestoreHistoryVersion"
+      @save-manual-version="handleSaveManualVersion"
+    />
   </div>
 </template>

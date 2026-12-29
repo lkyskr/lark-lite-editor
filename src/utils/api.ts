@@ -1,4 +1,4 @@
-import type { DocItem } from '../types/document'; // 引入文档/文件夹节点接口类型
+import type { DocItem, DocVersionItem } from '../types/document'; // 引入文档与历史版本接口类型
 
 /**
  * 从本地 SQLite 后端拉取文件夹与文档节点列表（支持 metaOnly 仅拉取目录元数据 M05）
@@ -278,3 +278,49 @@ export async function searchDocumentsApi(query: string): Promise<SearchHitItem[]
   const data = (await res.json()) as { hits: SearchHitItem[] }; // 解析命中结果
   return data.hits; // 返回命中数组
 } // 全文搜索接口结束
+
+/**
+ * 获取指定文档的历史记录与手动命名版本列表（M03）
+ */
+export async function fetchDocVersionsApi(docId: string): Promise<DocVersionItem[]> { // 导出历史记录列表接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(docId)}/versions`); // 发起 GET 请求
+  if (!res.ok) throw new Error('读取历史记录失败'); // 校验状态
+  const data = (await res.json()) as { versions: DocVersionItem[] }; // 解析列表
+  return data.versions; // 返回版本数组
+} // 历史列表接口结束
+
+/**
+ * 手动将当前文档另存为命名版本（M03）
+ */
+export async function createManualVersionApi(
+  docId: string, // 文档 ID
+  versionName: string, // 版本名称
+): Promise<{ version: DocVersionItem; versions: DocVersionItem[] }> { // 导出另存为版本接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(docId)}/versions`, { // 发起 POST 请求
+    method: 'POST', // POST
+    headers: { 'Content-Type': 'application/json' }, // JSON 请求头
+    body: JSON.stringify({ versionName }), // 传入版本名
+  }); // 请求结束
+  if (!res.ok) { // 错误处理
+    const err = (await res.json().catch(() => ({}))) as { error?: string }; // 解析错误
+    throw new Error(err.error || '另存为版本失败'); // 抛出异常
+  } // 判断结束
+  return (await res.json()) as { version: DocVersionItem; versions: DocVersionItem[] }; // 返回结果
+} // 另存为版本接口结束
+
+/**
+ * 还原指定历史版本（后端恢复前自动保留当前版本，返回更新后的文档与最新历史列表 M03）
+ */
+export async function restoreDocVersionApi(
+  docId: string, // 文档 ID
+  versionId: string, // 目标版本 ID
+): Promise<{ doc: DocItem; preRestoreVersion: DocVersionItem; versions: DocVersionItem[] }> { // 导出版本还原接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(docId)}/versions/${encodeURIComponent(versionId)}/restore`, {
+    method: 'POST', // POST 请求
+  }); // 请求结束
+  if (!res.ok) { // 错误处理
+    const err = (await res.json().catch(() => ({}))) as { error?: string }; // 解析错误
+    throw new Error(err.error || '还原历史记录失败'); // 抛出异常
+  } // 判断结束
+  return (await res.json()) as { doc: DocItem; preRestoreVersion: DocVersionItem; versions: DocVersionItem[] }; // 返回最新数据
+} // 版本还原接口结束

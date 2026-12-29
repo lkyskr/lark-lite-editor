@@ -8,6 +8,7 @@ import {
   checkDatabaseIntegrity, // 数据库完整性检查
   closeDatabase, // 关闭连接
   createDocument, // 新建节点
+  createManualVersion, // 手动命名版本（M03）
   deleteDocument, // 级联删除节点
   getDb, // 获取底层连接检查 PRAGMA
   getDocumentById, // 单篇按需加载正文（M05）
@@ -16,12 +17,15 @@ import {
   initDatabase, // 初始化数据库
   listDocumentMetas, // 目录元数据列表（M05）
   listDocuments, // 查询列表
+  listDocumentVersions, // 查询历史版本列表（M03）
   listTrashDocuments, // 查询回收站（M01）
   purgeFromTrash, // 彻底永久删除（M02）
+  restoreDocumentVersion, // 还原历史版本（M03）
   restoreFromTrash, // 从回收站恢复（M01）
   searchDocuments, // 全文搜索（M04）
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
+import { buildVersionDiff } from '../src/utils/versionDiff'; // 导入版本差异对比工具（M03）
 import {
   createConsistentBackup, // WAL 一致性完整备份（B02）
   inspectBackup, // 恢复前校验（B03）
@@ -329,3 +333,55 @@ test('Q04/M05: 目录元数据查询不返回正文大字段，按需单篇查�
     ctx.cleanup(); // 清理
   } // finally 结束
 }); // 用例 8 结束
+
+test('Q04/M03: 历史记录支持自动快照、手动命名版本、差异对比与还原前自动保留当前版本', async () => { // 用例 9：M03
+  const ctx = createTempDbPath('lark-q04-m03-'); // 创建隔离目录
+  try { // 执行历史版本全流程测试
+    await initDatabase(ctx.dbPath); // 初始化
+    const doc = createDocument({ // 创建文档自动生成初始基线快照
+      title: 'java面试题', // 初始标题
+      content: '<p>类加载器基础说明</p>', // 初始正文
+    }); // 创建结束
+
+    const vAfterCreate = listDocumentVersions(doc.id); // 查询初始历史
+    assert.equal(vAfterCreate.length, 1); // 自动生成 1 条创建记录
+    assert.equal(vAfterCreate[0].kind, 'create'); // 类型为 create
+
+    updateDocument(doc.id, { title: '副本java面试题' }); // 修改标题生成重命名记录
+    const manualVer = createManualVersion(doc.id, '初稿定稿'); // 手动另存为命名版本
+    assert.equal(manualVer.kind, 'manual'); // 类型为 manual
+    assert.equal(manualVer.versionName, '初稿定稿'); // 版本名一致
+
+    updateDocument(doc.id, { content: '<p>类加载器基础说明与双亲委派机制详细分析，这里是最新大幅扩写后的正文内容，确保超过节流阈值触发独立自动快照。</p>' }); // 更新正文
+
+    const versionsBeforeRestore = listDocumentVersions(doc.id); // 查看还原前时间轴
+    assert.ok(versionsBeforeRestore.length >= 4); // 含创建、重命名、手动版本与最新正文快照
+
+    // 验证版本差异对比算法能正确识别标题与正文增删并统计总变更数
+    const diff = buildVersionDiff(
+      { title: '副本java面试题', content: '<p>类加载器基础说明</p>' }, // 旧版
+      { title: 'java面试题', content: '<p>类加载器基础说明与双亲委派</p>' }, // 新版
+    ); // 对比结束
+    assert.ok(diff.totalChanges >= 2); // 标题删除“副本” + 正文新增“与双亲委派”
+    assert.ok(diff.titleSegments.some((s) => s.type === 'delete' && s.text.includes('副本'))); // 标题删除识别准确
+
+    // 还原至最早的创建版本，验证恢复前自动保留当前最新版本快照（避免二次误操作）
+    const earliestVersion = versionsBeforeRestore[versionsBeforeRestore.length - 1]; // 取最早版本
+    const restoreRes = restoreDocumentVersion(doc.id, earliestVersion.id); // 执行原子还原
+    assert.equal(restoreRes.doc.title, 'java面试题'); // 标题已还原
+    assert.equal(restoreRes.doc.content, '<p>类加载器基础说明</p>'); // 正文已还原
+    assert.equal(restoreRes.preRestoreVersion.kind, 'pre-restore'); // 恢复前自动写入保护快照
+    assert.ok(restoreRes.preRestoreVersion.content.includes('双亲委派机制详细分析')); // 保护快照完整保留了还原前的最新正文
+
+    // 重启数据库核验还原结果与保护快照均持久化落盘
+    closeDatabase(); // 关闭
+    await initDatabase(ctx.dbPath); // 重开
+    const persistedDoc = getDocumentById(doc.id); // 读取当前文档
+    assert.equal(persistedDoc?.title, 'java面试题'); // 重启后标题一致
+    const persistedVersions = listDocumentVersions(doc.id); // 读取历史记录
+    assert.ok(persistedVersions.some((v) => v.kind === 'pre-restore')); // 保护快照已持久化
+    assert.ok(persistedVersions.some((v) => v.versionName === '初稿定稿')); // 手动命名版本已持久化
+  } finally { // 清理资源
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 9 结束

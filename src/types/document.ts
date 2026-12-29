@@ -17,6 +17,21 @@ export interface DocItem { // 导出文档/文件夹节点接口
 } // 节点接口结束
 
 /**
+ * 文档历史版本快照数据结构（M03）
+ */
+export interface DocVersionItem { // 导出历史版本项接口
+  id: string; // 版本快照唯一 ID
+  docId: string; // 所属文档 ID
+  title: string; // 该版本对应的文档标题
+  icon: string; // 该版本对应的文档图标
+  content: string; // 该版本对应的正文 HTML
+  versionName: string | null; // 手动命名版本名称（自动快照为 null）
+  summary: string; // 变更说明（如：创建了文档、文档命名为 xxx、编辑了正文、还原前自动保存）
+  kind: 'create' | 'auto' | 'manual' | 'pre-restore'; // 快照来源类型
+  createdAt: number; // 快照创建时间戳（毫秒）
+} // 历史版本项接口结束
+
+/**
  * 右侧文档大纲中的标题节点结构
  */
 export interface OutlineHeading { // 导出大纲标题项接口
