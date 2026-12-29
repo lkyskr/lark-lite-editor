@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { showMessage } from '../utils/message'; // 翻页失败提示。
 import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
-import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Clock, Eye, FileText, Folder, ListFilter, PencilLine, Search, X } from 'lucide-vue-next'; // 引入 Lucide 图标
 import type { DocItem } from '../types/document'; // 引入文档类型
 import { searchDocumentsApi, type SearchHitItem } from '../utils/api'; // 引入后端全文搜索接口
@@ -44,6 +44,10 @@ const isSearching = ref(false); // 搜索请求加载态
 const activeRowIndex = ref(0); // 键盘上下导航当前聚焦行下标
 
 let searchTimer: number | null = null; // 搜索防抖定时器
+onBeforeUnmount(() => {
+  if (searchTimer !== null) window.clearTimeout(searchTimer); // 关闭搜索面板时取消尚未触发的防抖。
+  searchSeq += 1; // 忽略销毁后到达的搜索响应。
+});
 let searchSeq = 0; // 防旧响应覆盖新输入的递增序号
 
 const nodeMap = computed(() => { // 构建节点快速查找表用于计算所属目录路径
@@ -126,6 +130,7 @@ watch( // 弹窗打开时自动聚焦搜索框并重置高亮行
     inputRef.value?.focus(); // 自动聚焦输入框
     inputRef.value?.select(); // 选中上次残留关键词便于直接输入
   }, // 回调结束
+  { immediate: true }, // 按需挂载时开关已经为真，首次也要聚焦。
 ); // watch 结束
 
 watch( // 监听输入关键词并 150ms 防抖触发后端全文搜索

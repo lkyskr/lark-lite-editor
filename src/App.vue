@@ -3,21 +3,21 @@ import ActionButton from './components/ActionButton.vue'; // 复用原生操作�
 import { isImeKey } from './utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { showMessage } from './utils/message'; // 引入统一胶囊，展示备份和回收站结果。
 import { showPrompt, showConfirm, showAlert } from './utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
+import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
 import AppRail from './components/AppRail.vue'; // 引入最左侧一级应用导航栏
-import TaskSidebar from './components/TaskSidebar.vue'; // 引入任务模块二级侧边栏
+const TaskSidebar = defineAsyncComponent(() => import('./components/TaskSidebar.vue')); // 首次显示时再加载 TaskSidebar，后续复用模块。
 import TasksWorkspace from './components/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
-import ReminderCenterModal from './components/ReminderCenterModal.vue'; // 引入任务提醒中心弹窗
+const ReminderCenterModal = defineAsyncComponent(() => import('./components/ReminderCenterModal.vue')); // 首次显示时再加载 ReminderCenterModal，后续复用模块。
 import OutlinePanel from './components/OutlinePanel.vue'; // 引入右侧大纲面板
 import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画布
 import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
-import TrashPage from './components/TrashPage.vue'; // 引入全屏回收站页面组件
-import HistoryViewer from './components/HistoryViewer.vue'; // 引入飞书风格全屏历史记录视图（M03）
-import GlobalSearchModal from './components/GlobalSearchModal.vue'; // 引入类飞书全局搜索文档弹窗
-import DocRefModal from './components/DocRefModal.vue'; // 引入文档与标题引用选择弹窗（M09）
+const TrashPage = defineAsyncComponent(() => import('./components/TrashPage.vue')); // 首次显示时再加载 TrashPage，后续复用模块。
+const HistoryViewer = defineAsyncComponent(() => import('./components/HistoryViewer.vue')); // 首次显示时再加载 HistoryViewer，后续复用模块。
+const GlobalSearchModal = defineAsyncComponent(() => import('./components/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
+const DocRefModal = defineAsyncComponent(() => import('./components/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { resolveDocRefTarget, type ParsedDocRef } from './utils/docRef'; // 引入内部引用目标解析工具（M09）
 import { TaskReminderScheduler } from './utils/taskReminder'; // 引入任务提醒调度工具
@@ -1415,6 +1415,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
     />
 
     <GlobalSearchModal
+      v-if="globalSearchOpen"
       :is-open="globalSearchOpen"
       :documents="documents"
       :recent-docs="recentBrowseDocs"
@@ -1423,6 +1424,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
     />
 
     <DocRefModal
+      v-if="docRefModalOpen"
       :is-open="docRefModalOpen"
       :documents="documents"
       @close="docRefModalOpen = false"
@@ -1430,6 +1432,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
     />
 
     <ReminderCenterModal
+      v-if="reminderCenterOpen"
       :is-open="reminderCenterOpen"
       :tasks="tasks"
       :inbox="reminderInbox"

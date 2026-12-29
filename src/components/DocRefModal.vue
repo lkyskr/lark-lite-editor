@@ -64,6 +64,7 @@ watch( // 打开弹窗时重置搜索并聚焦输入框
     await nextTick(); // 等待渲染
     searchInputRef.value?.focus(); // 聚焦搜索框
   }, // 回调结束
+  { immediate: true }, // 按需挂载时开关已经为真，首次也要聚焦。
 ); // watch 结束
 
 /**
