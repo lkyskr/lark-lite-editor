@@ -2,7 +2,7 @@
 import { showPrompt } from '../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { ref } from 'vue'; // 引入 Vue 响应式 API
 import { BubbleMenu, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 划词悬浮菜单与编辑器类型
-import type { Editor as CoreEditor } from '@tiptap/core'; // 引入 TipTap 内核编辑器类型供回调签名匹配
+import { isNodeSelection, type Editor as CoreEditor } from '@tiptap/core'; // 引入节点选区判断与内核编辑器类型供回调签名匹配
 import {
   Bold, // 加粗图标
   Italic, // 斜体图标
@@ -46,7 +46,8 @@ const HIGHLIGHT_COLORS = [ // 飞书风格底色高亮色板
 function shouldShowMenu({ editor, state }: { editor: CoreEditor; state: CoreEditor['state'] }): boolean { // 定义显示条件函数
   const { from, to } = state.selection; // 获取选区起止位置
   if (from === to) return false; // 未选中文字时隐藏
-  if (editor.isActive('codeBlock')) return false; // 代码块内部不显示富文本浮条
+  if (isNodeSelection(state.selection)) return false; // 选中图片、分割线等原子节点时不显示文本格式浮条
+  if (editor.isActive('codeBlock') || editor.isActive('customImage')) return false; // 代码块或图片节点激活时不显示富文本浮条
   return true; // 其余文本选区显示
 } // 显示条件结束
 
