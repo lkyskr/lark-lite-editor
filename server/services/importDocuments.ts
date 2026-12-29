@@ -1,3 +1,4 @@
+import { assertParent } from '../repositories/directory'; // 按合并后的树执行共享规则。
 /** 校验合并目录并执行旧文档迁移。 */
 import type { DbDocument } from '../db/documents'; // 约束已通过字段校验的文档。
 import { listDocumentMetas, listDocuments } from '../repositories/queries'; // 先检查目录，成功后刷新完整列表。
@@ -13,16 +14,12 @@ function validateTree(incoming: Map<string, DbDocument>): string {
   }
   const checked = new Set<string>(); // 缓存已到达根目录的路径，深层目录无需重复遍历。
   for (const id of incoming.keys()) { // id 为本批次待检查的路径起点。
-    const pathIds = new Set<string>(); // 当前路径单独记录，识别自引用与多级循环。
-    let current = nodes.get(id); // 从实际生效的节点开始迭代，避免深层递归。
-    while (current && !checked.has(current.id)) { // 到达已验证的祖先即可结束。
-      if (pathIds.has(current.id)) return '导入目录存在循环引用'; // 同一路径不可重复访问节点。
-      pathIds.add(current.id); // 标记当前节点。
-      if (current.parentId === null) break; // 根节点的路径完整。
-      current = nodes.get(current.parentId); // 按父 ID 解析下一层。
-      if (!current?.isFolder) return '父目录不存在或目标不是文件夹'; // 禁止孤立节点和文档下挂子节点。
+    const node = nodes.get(id); // 以合并后的实际记录为准。
+    try {
+      if (node) assertParent(id, node.parentId, nodes, checked); // 同批节点顺序不影响校验。
+    } catch (error) {
+      return error instanceof Error ? error.message : '导入目录关系无效'; // 返回原有 400 响应格式。
     }
-    for (const visited of pathIds) checked.add(visited); // visited 是本轮已证实能到达根目录的节点 ID。
   }
   return ''; // 所有节点通过，允许进入原有事务。
 }

@@ -164,6 +164,8 @@ test('Q04/D04: 目录循环移动拦截与节点增改移删重启一致性验�
     assert.throws(() => updateDocument(rootFolder.id, { parentId: rootFolder.id }), /不能将文件夹移动到自身或其子文件夹下/); // 禁止移入自身
     assert.throws(() => updateDocument(rootFolder.id, { parentId: subFolder.id }), /不能将文件夹移动到自身或其子文件夹下/); // 禁止移入子孙
 
+    assert.throws(() => createDocument({ parentId: doc.id }), /文件夹/); // 普通文档不能挂子项。
+    assert.throws(() => updateDocument(doc.id, { parentId: 'missing' }), /不存在/); // 拒绝孤立节点。
     const moved = updateDocument(doc.id, { parentId: rootFolder.id, pinned: true, title: '已移动文档' }); // 合法移动并置顶
     assert.equal(moved?.parentId, rootFolder.id); // 核对新父目录
     assert.equal(moved?.pinned, true); // 核对置顶

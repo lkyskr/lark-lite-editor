@@ -1,26 +1,29 @@
 /** 集中处理目录防环和同级排序。 */
 import { runInTransaction } from '../db/connection'; // 保证移动与排序一起提交。
 import type { DbDocument } from '../db/documents'; // 约束新目录列表的返回类型。
-import { listDocuments, listDocumentMetas } from './queries'; // 分别用于防环与返回排序结果。
+import { listDocumentMetas } from './queries'; // 分别用于防环与返回排序结果。
 
-/**
- * 检查 targetParentId 是否是 nodeId 自身或其子孙节点（防止目录移动成环）
- */
-export function isDescendantOrSelf(nodeId: string, targetParentId: string | null): boolean { // 定义防环检测函数
-  if (!targetParentId) return false; // 移回根目录永不成环
-  if (nodeId === targetParentId) return true; // 不能移动到自己里面
-  const all = listDocuments(); // 读取全部节点构建父指针映射
-  const parentMap = new Map<string, string | null>(); // ID -> parentId 映射表
-  for (const item of all) { // 填充映射
-    parentMap.set(item.id, item.parentId); // 记录父节点
-  } // 填充结束
-  let cursor: string | null = targetParentId; // 从目标父节点向上回溯
-  while (cursor) { // 沿祖先链向上走
-    if (cursor === nodeId) return true; // 命中自身说明会形成循环引用
-    cursor = parentMap.get(cursor) ?? null; // 继续上移一层
-  } // 回溯结束
-  return false; // 确认安全无环
-} // 防环检测函数结束
+/** 检查节点 id 挂入 parentId 后的祖先链。nodes 可传入合并后的导入目录，checked 缓存本批已验证路径。 */
+export function assertParent(
+  id: string, // 当前节点，不能出现在祖先链。
+  parentId: string | null, // null 表示根目录。
+  nodes?: Map<string, DbDocument>, // 批量迁移时包含尚未落盘的节点。
+  checked = new Set<string>(), // 已验证到根目录的祖先，仅在同一批次复用。
+): void {
+  if (parentId === null) return; // 根目录无需查询。
+  const tree = nodes ?? new Map(listDocumentMetas().map((node) => [node.id, node])); // 排除回收站并省略正文。
+  const seen = new Set([id]); // 防止新循环和存量坏数据导致无限回溯。
+  let cursor: string | null = parentId; // 逐级走到根目录。
+  while (cursor !== null) {
+    if (seen.has(cursor)) throw new Error('不能将文件夹移动到自身或其子文件夹下（循环引用）');
+    const parent: DbDocument | undefined = tree.get(cursor); // 即使已验证路径也要核对直接父节点类型。
+    if (!parent?.isFolder) throw new Error('父目录不存在或目标不是文件夹');
+    if (checked.has(cursor)) break; // 当前批次已核验该路径。
+    seen.add(cursor);
+    cursor = parent.parentId; // 继续检查上一层。
+  }
+  for (const key of seen) checked.add(key); // 只有无异常时才缓存结果。
+}
 
 /**
  * 原子事务执行同级手动排序或跨目录精确插入落点（M06）
@@ -39,17 +42,7 @@ export function reorderDocument(params: {
     if (!movingRow) throw new Error('待移动节点不存在或已在回收站'); // 拦截不存在节点
 
     const targetParentId = params.targetParentId ?? null; // 规范目标父目录
-    if (targetParentId !== null) { // 校验目标父目录合法且不成环
-      if (isDescendantOrSelf(params.id, targetParentId)) { // 防循环嵌套
-        throw new Error('不能将文件夹移动到自身或其子文件夹下'); // 拒绝非法移动
-      } // 防环结束
-      const parentRow = db.prepare( // 确认目标父目录是未删除的文件夹
-        'SELECT id, is_folder FROM documents WHERE id = ? AND deleted_at IS NULL',
-      ).get(targetParentId) as Record<string, unknown> | undefined; // 查询目标父目录
-      if (!parentRow || Number(parentRow.is_folder ?? 0) !== 1) { // 非文件夹拦截
-        throw new Error('目标目录不存在或不是文件夹'); // 抛出异常
-      } // 校验结束
-    } // 目标父目录校验结束
+    assertParent(params.id, targetParentId); // 拖拽沿用统一规则。
 
     db.prepare('UPDATE documents SET parent_id = ? WHERE id = ?').run(targetParentId, params.id); // 先更新父目录归属
 

@@ -1,3 +1,4 @@
+import { assertParent } from './directory'; // 统一检查恢复目标的祖先链。
 /** 管理子树软删除、恢复、删除影响统计及永久删除。 */
 import { getDb, runInTransaction } from '../db/connection'; // 读写共用活动连接，组合操作在外层开启事务。
 import { mapRowObject, type DbDocument } from '../db/documents'; // 映射回收站记录。
@@ -101,6 +102,7 @@ export function restoreFromTrash(
       nextParentId = null; // 兜底恢复至根目录
     } // 父目录决策结束
 
+    assertParent(id, nextParentId); // 兜底选址后仍须排除循环。
     const toRestore = new Set<string>([id]); // 收集目标节点及所有回收站后代
     let expanded = true; // 广度扩展标志
     while (expanded) { // 向下收集子树

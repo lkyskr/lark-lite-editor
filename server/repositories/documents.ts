@@ -1,7 +1,7 @@
 /** 负责创建、乐观锁更新和批量迁移，普通文档写入与历史保持原子性。 */
 import { runInTransaction } from '../db/connection'; // 统一管理文档写事务。
 import { DocumentConflictError, generateId, mapRowObject, type DbDocument } from '../db/documents'; // 复用节点模型和冲突类型。
-import { isDescendantOrSelf } from './directory'; // 移动时复用目录防环检查。
+import { assertParent } from './directory'; // 移动时复用目录防环检查。
 import { insertVersionRecord, recordAutoVersionOnUpdate } from './history'; // 用当前事务写入快照。
 
 /**
@@ -14,13 +14,15 @@ export function createDocument(
     const now = Date.now(); // 当前时间戳
     const isFolder = Boolean(input?.isFolder); // 判断是否新建目录文件夹
     const targetParentId = input?.parentId ?? null; // 目标父目录 ID
+    const nodeId = input?.id || generateId(isFolder); // 使用最终 ID 检查自引用。
+    assertParent(nodeId, targetParentId); // 校验失败时禁止插入。
     const minOrderRow = targetParentId === null // 若同级已启用手动排序，新节点排在最上方（min - 1）
       ? (db.prepare('SELECT MIN(sort_order) AS min_order FROM documents WHERE deleted_at IS NULL AND parent_id IS NULL').get() as Record<string, unknown> | undefined)
       : (db.prepare('SELECT MIN(sort_order) AS min_order FROM documents WHERE deleted_at IS NULL AND parent_id = ?').get(targetParentId) as Record<string, unknown> | undefined);
     const initialSortOrder = minOrderRow?.min_order !== null && minOrderRow?.min_order !== undefined ? Number(minOrderRow.min_order) - 1 : null; // 自动计算初始排序权重
     const icons = ['📝', '📄', '📑', '🗒️', '📌', '💡', '🚀', '📚']; // 随机默认文档图标池
     const doc: DbDocument = { // 构造新节点对象
-      id: input?.id || generateId(isFolder), // 节点 ID
+      id: nodeId, // 节点 ID
       title: input?.title ?? (isFolder ? '新建文件夹' : '无标题文档'), // 默认名称
       icon: input?.icon ?? (isFolder ? '📁' : icons[Math.floor(Math.random() * icons.length)]), // 默认图标
       content: isFolder ? '' : (input?.content ?? '<p></p>'), // 文件夹无正文，文档默认空段落
@@ -88,9 +90,7 @@ export function updateDocument(
 
     let nextParentId = existing.parentId; // 默认保持原父目录
     if (patch.parentId !== undefined) { // 若请求修改父目录
-      if (isDescendantOrSelf(id, patch.parentId)) { // 防循环嵌套保护
-        throw new Error('不能将文件夹移动到自身或其子文件夹下'); // 拒绝非法移动
-      } // 防环结束
+      assertParent(id, patch.parentId); // 普通移动与拖拽规则一致。
       nextParentId = patch.parentId; // 应用新父目录
     } // 父目录更新判断结束
 
