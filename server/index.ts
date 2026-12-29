@@ -1,3 +1,4 @@
+import { createLogger } from './logger'; // 统一输出脱敏事件并限制本地日志占用。
 import fs from 'node:fs'; // 引入文件系统模块用于保存上传图片
 import path from 'node:path'; // 引入路径模块
 import crypto from 'node:crypto'; // 引入加密模块生成随机唯一文件名
@@ -7,6 +8,7 @@ import {
   closeDatabase, // 优雅关闭数据库连接
   createDocument, // 新建文档
   createManualVersion, // 手动另存为命名版本（M03）
+  DATA_DIR, // 日志随当前资料库隔离存放。
   DB_FILE_PATH, // 数据库路径常量
   deleteDocument, // 软删除移入回收站（M01）
   DocumentConflictError, // 多窗口版本冲突异常
@@ -52,6 +54,7 @@ import {
   type TaskMutationInput, // 任务写入入参类型
 } from './tasks'; // 从任务模块导入数据访问函数
 
+const log = createLogger(path.join(DATA_DIR, 'logs')); // 仅本进程共享写入器，避免写入上传目录。
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
 const minutes = Number(process.env.LARK_BACKUP_MINUTES ?? 0); // 定时备份间隔，单位分钟，零表示不启动。
@@ -63,12 +66,13 @@ function runBackup(): void {
   const policy = `每 ${minutes} 分钟，保留 ${keep} 份，目录 ${resolveBackupRoot()}`; // 方便用户核对实际配置。
   try { // 定时任务失败不应中断编辑服务。
     const snapshot = createScheduledBackup(keep); // 同步执行，成功后才轮换旧副本。
+    log('info', '定时备份成功'); // 标记本次轮换完成。
     scheduleStatus = `定时备份成功（${new Date(snapshot.createdAt).toLocaleString('zh-CN')}）。${policy}`; // 使用本地时间显示最近成功记录。
   } catch (error) { // error 可能来自文件系统、SQLite 或快照校验。
     const message = error instanceof Error ? error.message : String(error); // 提取错误信息供界面和日志使用。
     const reason = /ENOSPC|SQLITE_FULL|disk is full|disk full/i.test(message) ? '磁盘空间不足，请释放空间' : message; // 统一常见磁盘不足错误。
     scheduleStatus = `定时备份失败，${reason}。下个周期重试。${policy}`; // 不掩盖失败，也不停止下一轮。
-    console.error(scheduleStatus); // 未打开备份窗口时仍可在后端查看错误。
+    log('error', '定时备份失败', error); // 不输出带目录和原始异常的界面提示。
   }
 }
 
@@ -91,7 +95,7 @@ app.get('/api/docs', (req: Request, res: Response) => { // 注册获取文档列
     const docs = metaOnly ? listDocumentMetas() : listDocuments(); // 按需查询元数据或全量
     res.json({ docs }); // 返回文档数组
   } catch (err) { // 异常处理
-    console.error('查询文档失败:', err); // 打印错误日志
+    log('error', '查询文档失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取文档列表失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 列表路由结束
@@ -109,7 +113,7 @@ app.get('/api/docs/:id', (req: Request, res: Response) => { // 注册单文档�
     } // 判空结束
     res.json({ doc }); // 返回完整文档
   } catch (err) { // 异常处理
-    console.error('读取单篇文档失败:', err); // 打印日志
+    log('error', '读取单篇文档失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取文档内容失败' }); // 返回 500
   } // 捕获结束
 }); // 单文档详情路由结束
@@ -123,7 +127,7 @@ app.get('/api/docs/:id/versions', (req: Request, res: Response) => { // 注册�
     const versions = listDocumentVersions(docId); // 查询倒序历史列表
     res.json({ versions }); // 返回列表
   } catch (err) { // 异常处理
-    console.error('读取历史记录失败:', err); // 打印日志
+    log('error', '读取历史记录失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取历史记录失败' }); // 返回 500
   } // 捕获结束
 }); // 历史版本列表路由结束
@@ -138,7 +142,7 @@ app.post('/api/docs/:id/versions', (req: Request, res: Response) => { // 注册�
     const version = createManualVersion(docId, versionName); // 创建手动命名版本
     res.status(201).json({ version, versions: listDocumentVersions(docId) }); // 返回新建版本与最新列表
   } catch (err) { // 异常处理
-    console.error('另存为版本失败:', err); // 打印日志
+    log('error', '另存为版本失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '另存为版本失败' }); // 返回 400
   } // 捕获结束
 }); // 另存为版本路由结束
@@ -153,7 +157,7 @@ app.post('/api/docs/:id/versions/:versionId/restore', (req: Request, res: Respon
     const result = restoreDocumentVersion(docId, versionId); // 执行原子还原
     res.json({ ok: true, ...result }); // 返回最新文档、保护快照与更新后的时间轴
   } catch (err) { // 异常处理
-    console.error('还原历史记录失败:', err); // 打印日志
+    log('error', '还原历史记录失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '还原历史记录失败' }); // 返回 400
   } // 捕获结束
 }); // 版本还原路由结束
@@ -167,7 +171,7 @@ app.get('/api/search', (req: Request, res: Response) => { // 注册全文搜索�
     const hits = searchDocuments(q); // 执行全文搜索
     res.json({ query: q, hits }); // 返回命中列表
   } catch (err) { // 异常处理
-    console.error('全文搜索失败:', err); // 打印日志
+    log('error', '全文搜索失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '全文搜索失败' }); // 返回 500
   } // 捕获结束
 }); // 全文搜索路由结束
@@ -181,7 +185,7 @@ app.post('/api/docs', (req: Request, res: Response) => { // 注册新建文档�
     const doc = createDocument(body); // 写入 SQLite 并获得新文档
     res.status(201).json({ doc }); // 返回 201 状态与新文档
   } catch (err) { // 异常处理
-    console.error('新建文档失败:', err); // 打印日志
+    log('error', '新建文档失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '新建文档失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 新建路由结束
@@ -209,7 +213,7 @@ app.put('/api/docs/:id', (req: Request, res: Response) => { // 注册更新文�
       }); // 响应结束
       return; // 终止处理
     } // 冲突分支结束
-    console.error('更新文档失败:', err); // 打印错误日志
+    log('error', '更新文档失败', err); // 仅记录操作与安全错误分类。
     const message = err instanceof Error ? err.message : '保存文档失败'; // 提取友好错误文案
     res.status(400).json({ error: message }); // 返回错误状态与原因
   } // 异常捕获结束
@@ -234,7 +238,7 @@ app.post('/api/docs/:id/reorder', (req: Request, res: Response) => { // 注册�
     }); // 重排结束
     res.json({ ok: true, docs }); // 返回最新目录元数据
   } catch (err) { // 异常处理
-    console.error('重排目录节点失败:', err); // 打印日志
+    log('error', '重排目录节点失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '重排失败' }); // 返回 400
   } // 捕获结束
 }); // 目录重排路由结束
@@ -248,7 +252,7 @@ app.delete('/api/docs/:id', (req: Request, res: Response) => { // 注册软删�
     const deletedIds = deleteDocument(docId); // 移入回收站
     res.json({ ok: true, deletedIds }); // 返回全部移入回收站的 ID 列表
   } catch (err) { // 异常处理
-    console.error('移入回收站失败:', err); // 打印错误日志
+    log('error', '移入回收站失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '移入回收站失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 删除路由结束
@@ -260,7 +264,7 @@ app.get('/api/trash', (_req: Request, res: Response) => { // 注册回收站列�
   try { // 捕获异常
     res.json({ items: listTrashDocuments() }); // 返回回收站节点数组
   } catch (err) { // 异常处理
-    console.error('读取回收站失败:', err); // 打印日志
+    log('error', '读取回收站失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取回收站失败' }); // 返回 500
   } // 捕获结束
 }); // 回收站列表路由结束
@@ -273,7 +277,7 @@ app.get('/api/trash/:id/impact', (req: Request, res: Response) => { // 注册影
     const id = String(req.params.id); // 节点 ID
     res.json(getTrashSubtreeImpact(id)); // 返回影响统计
   } catch (err) { // 异常处理
-    console.error('统计彻底删除影响失败:', err); // 打印日志
+    log('error', '统计彻底删除影响失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '统计影响范围失败' }); // 返回 500
   } // 捕获结束
 }); // 影响查询路由结束
@@ -288,7 +292,7 @@ app.post('/api/trash/:id/restore', (req: Request, res: Response) => { // 注册�
     const result = restoreFromTrash(id, body.targetParentId); // 执行原子恢复
     res.json({ ok: true, ...result, docs: listDocuments(), trash: listTrashDocuments() }); // 返回最新正常列表与回收站
   } catch (err) { // 异常处理
-    console.error('恢复回收站节点失败:', err); // 打印日志
+    log('error', '恢复回收站节点失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '恢复失败' }); // 返回 400
   } // 捕获结束
 }); // 恢复路由结束
@@ -302,7 +306,7 @@ app.delete('/api/trash/:id/purge', (req: Request, res: Response) => { // 注册�
     const purgedIds = purgeFromTrash(id); // 执行物理删除
     res.json({ ok: true, purgedIds, trash: listTrashDocuments() }); // 返回被永久移除的 ID 列表与剩余回收站
   } catch (err) { // 异常处理
-    console.error('彻底删除失败:', err); // 打印日志
+    log('error', '彻底删除失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '彻底删除失败' }); // 返回 500
   } // 捕获结束
 }); // 彻底删除路由结束
@@ -369,7 +373,7 @@ app.post('/api/docs/import-batch', (req: Request, res: Response) => { // 注册�
     const importedCount = importDocumentsBatch(items); // 事务写入 SQLite
     res.json({ importedCount, docs: listDocuments() }); // 返回新增数与最新完整列表
   } catch (err) { // 异常处理
-    console.error('批量迁移文档失败:', err); // 打印错误日志
+    log('error', '批量迁移文档失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '批量迁移失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 批量迁移路由结束
@@ -414,7 +418,7 @@ app.post('/api/upload', (req: Request, res: Response) => { // 注册图片上传
     fs.writeFileSync(filePath, buffer); // 将图片二进制流写入硬盘 data/uploads/
     res.status(201).json({ url: `/uploads/${filename}` }); // 返回前端可直接展示的轻量路径
   } catch (err) { // 异常处理
-    console.error('图片保存失败:', err); // 打印日志
+    log('error', '图片保存失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '图片保存到本地硬盘失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 上传路由结束
@@ -427,7 +431,7 @@ app.get('/api/backups', (_req: Request, res: Response) => { // 注册备份列�
     const backups = listBackups(); // 读取并校验本地备份列表
     res.json({ backups, scheduleStatus }); // 同时返回备份清单和最近的自动任务状态。
   } catch (err) { // 异常处理
-    console.error('读取备份列表失败:', err); // 打印日志
+    log('error', '读取备份列表失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取备份列表失败' }); // 返回 500
   } // 捕获结束
 }); // 备份列表路由结束
@@ -438,9 +442,10 @@ app.get('/api/backups', (_req: Request, res: Response) => { // 注册备份列�
 app.post('/api/backups', (_req: Request, res: Response) => { // 注册创建备份路由
   try { // 捕获异常
     const manifest = createConsistentBackup({ prefix: 'manual' }); // 执行一致性热备份
+    log('info', '手动备份成功'); // 不写入清单或图片路径。
     res.status(201).json({ manifest }); // 返回备份清单
   } catch (err) { // 异常处理
-    console.error('创建备份失败:', err); // 打印日志
+    log('error', '创建备份失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: err instanceof Error ? err.message : '创建备份失败' }); // 返回错误
   } // 捕获结束
 }); // 创建备份路由结束
@@ -454,7 +459,7 @@ app.get('/api/backups/:id/inspect', (req: Request, res: Response) => { // 注册
     const result = inspectBackup(backupId); // 执行只读校验
     res.json(result); // 返回校验详情
   } catch (err) { // 异常处理
-    console.error('校验备份失败:', err); // 打印日志
+    log('error', '校验备份失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ valid: false, error: err instanceof Error ? err.message : '校验备份失败' }); // 返回 400
   } // 捕获结束
 }); // 校验路由结束
@@ -466,9 +471,10 @@ app.post('/api/backups/:id/restore', async (req: Request, res: Response) => { //
   try { // 捕获异常
     const backupId = String(req.params.id); // 读取备份标识
     const result = await restoreFromBackup(backupId); // 执行安全恢复
+    log('info', '恢复备份成功'); // 表示恢复后完整性校验通过。
     res.json({ ok: true, ...result, docs: listDocuments() }); // 返回恢复摘要与最新文档列表
   } catch (err) { // 异常处理（含损坏备份拒绝）
-    console.error('恢复备份失败:', err); // 打印日志
+    log('error', '恢复备份失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '恢复备份失败' }); // 返回 400 与原因
   } // 捕获结束
 }); // 恢复路由结束
@@ -480,7 +486,7 @@ app.get('/api/task-lists', (_req: Request, res: Response) => { // 注册查询�
   try { // 捕获异常
     res.json({ lists: listTaskLists() }); // 返回排序后的清单列表
   } catch (err) { // 异常处理
-    console.error('读取任务清单失败:', err); // 打印日志
+    log('error', '读取任务清单失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取任务清单失败' }); // 返回 500
   } // 捕获结束
 }); // 清单列表路由结束
@@ -494,6 +500,7 @@ app.post('/api/task-lists', (req: Request, res: Response) => { // 注册新建�
     const list = createTaskList({ name: String(body.name ?? ''), color: body.color }); // 写入 SQLite
     res.status(201).json({ list }); // 返回新建清单
   } catch (err) { // 异常处理
+    log('error', '新建任务清单失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '新建任务清单失败' }); // 返回校验错误
   } // 捕获结束
 }); // 新建清单路由结束
@@ -512,6 +519,7 @@ app.put('/api/task-lists/:id', (req: Request, res: Response) => { // 注册更�
     } // 判空结束
     res.json({ list }); // 返回更新后的清单
   } catch (err) { // 异常处理
+    log('error', '更新任务清单失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '更新任务清单失败' }); // 返回错误
   } // 捕获结束
 }); // 更新清单路由结束
@@ -525,6 +533,7 @@ app.delete('/api/task-lists/:id', (req: Request, res: Response) => { // 注册�
     const result = deleteTaskList(id); // 事务迁移并删除
     res.json({ ok: true, ...result, lists: listTaskLists(), tasks: listTasks() }); // 返回迁移摘要与最新数据
   } catch (err) { // 异常处理
+    log('error', '删除任务清单失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '删除任务清单失败' }); // 返回错误
   } // 捕获结束
 }); // 删除清单路由结束
@@ -536,7 +545,7 @@ app.get('/api/tasks', (_req: Request, res: Response) => { // 注册任务列表�
   try { // 捕获异常
     res.json({ tasks: listTasks(), lists: listTaskLists() }); // 一次返回任务与清单数据
   } catch (err) { // 异常处理
-    console.error('读取任务列表失败:', err); // 打印日志
+    log('error', '读取任务列表失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '读取任务列表失败' }); // 返回 500
   } // 捕获结束
 }); // 任务列表路由结束
@@ -550,6 +559,7 @@ app.post('/api/tasks', (req: Request, res: Response) => { // 注册新建任务�
     const task = createTask(body); // 事务创建任务与提醒计划
     res.status(201).json({ task }); // 返回新建任务
   } catch (err) { // 异常处理
+    log('error', '新建任务失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '新建任务失败' }); // 返回参数错误
   } // 捕获结束
 }); // 新建任务路由结束
@@ -568,6 +578,7 @@ app.put('/api/tasks/:id', (req: Request, res: Response) => { // 注册更新任�
     } // 判空结束
     res.json({ task }); // 返回更新后的任务
   } catch (err) { // 异常处理
+    log('error', '更新任务失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '更新任务失败' }); // 返回校验错误
   } // 捕获结束
 }); // 更新任务路由结束
@@ -585,7 +596,7 @@ app.delete('/api/tasks/:id', (req: Request, res: Response) => { // 注册删除�
     } // 判空结束
     res.json({ ok: true, id }); // 返回删除成功
   } catch (err) { // 异常处理
-    console.error('删除任务失败:', err); // 打印日志
+    log('error', '删除任务失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '删除任务失败' }); // 返回 500
   } // 捕获结束
 }); // 删除任务路由结束
@@ -604,6 +615,7 @@ app.post('/api/tasks/:id/snooze', (req: Request, res: Response) => { // 注册�
     } // 判空结束
     res.json({ task }); // 返回最新任务
   } catch (err) { // 异常处理
+    log('error', '设置稍后提醒失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '设置稍后提醒失败' }); // 返回错误
   } // 捕获结束
 }); // 稍后提醒路由结束
@@ -617,6 +629,7 @@ app.post('/api/tasks/reminders/claim', (req: Request, res: Response) => { // 注
     const items = claimDueTaskReminders({ clientId: String(body.clientId ?? ''), leaseMs: body.leaseMs }); // 原子领取
     res.json({ items }); // 返回本次领取到的提醒数组
   } catch (err) { // 异常处理
+    log('error', '领取任务提醒失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '领取任务提醒失败' }); // 返回错误
   } // 捕获结束
 }); // 原子领取路由结束
@@ -634,6 +647,7 @@ app.post('/api/tasks/reminders/ack', (req: Request, res: Response) => { // 注�
     }); // 调用结束
     res.json({ ok }); // 返回结果
   } catch (err) { // 异常处理
+    log('error', '确认提醒发送失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '确认提醒发送失败' }); // 返回错误
   } // 捕获结束
 }); // 确认发送路由结束
@@ -651,6 +665,7 @@ app.post('/api/tasks/reminders/release', (req: Request, res: Response) => { // �
     }); // 调用结束
     res.json({ ok }); // 返回结果
   } catch (err) { // 异常处理
+    log('error', '释放提醒租约失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '释放提醒租约失败' }); // 返回错误
   } // 捕获结束
 }); // 释放领取路由结束
@@ -667,6 +682,7 @@ app.post('/api/tasks/reminders/read', (req: Request, res: Response) => { // 注�
     }); // 调用结束
     res.json({ ok }); // 返回结果
   } catch (err) { // 异常处理
+    log('error', '标记提醒已读失败', err); // 仅记录固定操作和错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '标记提醒已读失败' }); // 返回错误
   } // 捕获结束
 }); // 标记已读路由结束
@@ -678,21 +694,28 @@ async function startServer(): Promise<void> { // 定义异步启动函数
   await initDatabase(); // 加载并初始化原生 SQLite 3 数据库与表结构
   let timer: ReturnType<typeof setInterval> | undefined; // 仅启用定时备份时持有计时器，停服前释放。
   const server = app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
-    console.log(`[LarkLite SQLite API] 服务已启动: http://127.0.0.1:${PORT}`); // 输出启动地址日志
-    console.log(`[LarkLite SQLite API] 数据库位置: ${DB_FILE_PATH}`); // 输出 SQLite 物理文件路径
+    log('info', `服务已启动 http://127.0.0.1:${PORT}`); // 仅输出本地监听地址。
+
     if (minutes === 0) return; // 默认不创建任何自动副本。
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 35791 || !Number.isSafeInteger(keep) || keep < 1) { // 防止计时器超出 32 位毫秒上限后高频触发。
       scheduleStatus = '定时备份未启动，请将 LARK_BACKUP_MINUTES 设为 1–35791 的整数，LARK_BACKUP_KEEP 设为正整数'; // 指明错误配置。
-      console.error(scheduleStatus); // 服务继续运行，等待修正配置并重启。
+      log('warn', '定时备份间隔或保留数量无效'); // 禁用调度，编辑服务继续运行。
       return; // 不注册异常周期。
     }
     runBackup(); // 服务启动后立即执行，避免短时间使用始终没有副本。
     timer = setInterval(runBackup, minutes * 60_000); // 将分钟转换为毫秒，随服务定期运行。
   }); // 服务监听结束
 
+  server.on('error', (error) => { // 监听端口绑定失败等服务错误，无返回值。
+    log('error', '监听服务失败', error); // 保留端口占用等系统错误码。
+    clearInterval(timer); // 停止后台备份。
+    closeDatabase(); // 释放数据库连接。
+    process.exitCode = 1; // 通知启动方服务异常。
+  });
+
   const shutdown = (signal: string): void => { // 定义优雅关闭函数（D06）
     clearInterval(timer); // 在数据库关闭前停止新任务。
-    console.log(`[LarkLite SQLite API] 收到 ${signal} 信号，正在关闭服务与数据库连接...`); // 输出关闭日志
+    log('info', `收到 ${signal}，正在关闭服务`); // 信号来自下方固定注册的系统事件。
     server.close(() => { // 停止接收新请求并等待现有请求完成
       closeDatabase(); // 关闭原生 SQLite 连接并清理 WAL 状态
       process.exit(0); // 正常退出
@@ -703,4 +726,7 @@ async function startServer(): Promise<void> { // 定义异步启动函数
   process.on('SIGTERM', () => shutdown('SIGTERM')); // 响应终止信号
 } // 启动函数结束
 
-void startServer(); // 执行服务端启动流程
+void startServer().catch((error: unknown) => { // 捕获数据库初始化异常，避免默认输出原始堆栈。
+  log('error', '启动服务失败', error); // 记录脱敏原因供重启后排查。
+  process.exitCode = 1; // 让调用方识别启动失败。
+});

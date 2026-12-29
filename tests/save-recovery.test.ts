@@ -19,6 +19,7 @@ import {
   runLegacyMigration, // 安全迁移主函数
 } from '../src/utils/legacyMigration'; // 引入旧数据迁移模块（S05）
 import { DocumentSaveManager, type DocPatch } from '../src/utils/saveManager'; // 引入保存队列管理器
+import { createLogger } from '../server/logger'; // 验证轮转和异常脱敏，不启动额外服务。
 
 /**
  * 内存键值存储模拟器（用于无浏览器环境测试 localStorage 行为）
@@ -85,6 +86,8 @@ class TestBackendController { // 定义后端进程控制器类
         ...process.env, // 继承基础环境
         API_PORT: String(this.port), // 指定测试端口
         LARK_DATA_DIR: this.dataDir, // 指定临时隔离数据目录（Q01）
+        LARK_BACKUP_DIR: path.join(this.dataDir, 'backups'), // 避免测试写入真实备份目录。
+        LARK_BACKUP_MINUTES: '0', // 禁止宿主机定时配置干扰手动备份验证。
       }, // env 结束
       stdio: 'pipe', // 捕获输出防止污染测试日志
     }); // spawn 结束
@@ -148,6 +151,46 @@ class TestBackendController { // 定义后端进程控制器类
     fs.rmSync(this.dataDir, { recursive: true, force: true }); // 递归删除临时目录
   } // 清理方法结束
 } // 后端进程控制器类结束
+
+/** 在临时库制造真实备份失败，返回重启并核对日志的异步任务。 */
+test('F16: 重启后保留手动备份失败原因', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-log-')); // 每次使用独立临时目录。
+  const backend = new TestBackendController(directory, await allocateFreePort()); // 独立端口避免影响开发服务。
+  try {
+    fs.writeFileSync(path.join(directory, 'backups'), 'occupied'); // 用普通文件占用备份目录，触发创建失败。
+    await backend.start(); // 等待健康检查通过。
+    const response = await backend.requestJson('/api/backups', { method: 'POST' }); // 触发手动备份。
+    assert.ok(response.status >= 400); // 确认确实走到失败分支。
+    await backend.restart(); // 重新打开同一资料库。
+    const records = fs.readFileSync(path.join(directory, 'logs', 'server.jsonl'), 'utf8'); // 读取两次启动之间的事件。
+    assert.match(records, /"level":"error","operation":"创建备份失败","reason":"(EEXIST|ENOTDIR|EPERM)"/); // 保留系统原因。
+    assert.equal(records.split('服务已启动').length - 1, 2); // 新进程追加而非覆盖。
+  } finally {
+    await backend.stop(); // 先释放数据库文件句柄。
+    backend.cleanup(); // 仅清理该用例的临时资料库。
+  }
+});
+
+/** 用预填文件触发四次轮转，验证留存上限与敏感信息过滤，返回同步断言结果。 */
+test('F16: 日志轮转、脱敏与写入降级', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-roll-')); // 独立日志目录。
+  const file = path.join(directory, 'server.jsonl'); // 当前事件流文件。
+  const log = createLogger(directory); // 绑定本次测试目录。
+  try {
+    for (let round = 1; round <= 4; round += 1) { // 超出三份归档容量一次。
+      fs.writeFileSync(file, String(round).repeat(1024 * 1024)); // 预填 1 MiB ASCII 标记以识别档案顺序。
+      log('error', '备份失败', new Error('ENOSPC 正文 草稿 data:image/png;base64,SECRET')); // 模拟异常夹带用户内容。
+    }
+    assert.equal(fs.readdirSync(directory).length, 4); // 仅保留当前文件与三份归档。
+    assert.equal(fs.readFileSync(file + '.3', 'utf8')[0], '2'); // 首份已淘汰，第二份成为最旧档案。
+    const record = fs.readFileSync(file, 'utf8'); // 检查最新一条事件的内容。
+    assert.match(record, /磁盘空间不足/); // 保留可排查的原因。
+    assert.doesNotMatch(record, /正文|草稿|data:image|SECRET/); // 原始异常不得写入。
+    createLogger(file)('warn', '模拟日志目录不可用'); // 文件占用目录时仍应返回，不抛异常。
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true }); // 无论断言结果如何均清理本次临时文件。
+  }
+});
 
 /**
  * 封装针对测试后端的更新请求（支持模拟 409 冲突异常结构）
