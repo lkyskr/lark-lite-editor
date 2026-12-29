@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
+import LarkSelect from './LarkSelect.vue'; // 引入全局统一下拉框组件
 import {
   FileText, // 文档图标
   Folder, // 文件夹图标
@@ -396,12 +397,12 @@ onBeforeUnmount(() => { // 卸载时移除全局监听
         <p class="lark-modal-desc">
           部分待恢复项的原父目录已不存在或仍在回收站中，请选择要恢复到的目标目录：
         </p>
-        <select v-model="chosenRestoreParentId" class="trash-restore-select">
-          <option value="">根目录</option>
-          <option v-for="folder in activeFolders" :key="folder.id" :value="folder.id">
-            📁 {{ folder.title }}
-          </option>
-        </select>
+        <LarkSelect
+          v-model="chosenRestoreParentId"
+          :options="[{ value: '', label: '根目录' }, ...activeFolders.map((f) => ({ value: f.id, label: `📁 ${f.title}` }))]"
+          variant="field"
+          aria-label="选择恢复目录"
+        />
         <div class="draft-candidate-actions" style="margin-top: 16px">
           <button type="button" class="topbar-action-btn" @click="pendingRestoreEntries = null">取消</button>
           <button type="button" class="topbar-action-btn is-primary" :disabled="busy" @click="confirmRestoreTarget">

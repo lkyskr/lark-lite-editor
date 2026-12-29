@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { ChevronLeft, ChevronRight, X, Trash2 } from 'lucide-vue-next'; // 引入日历翻月与关闭删除图标
+import LarkSelect from './LarkSelect.vue'; // 引入全局统一下拉框组件
 import type { TaskItem, TaskListItem, TaskReminderPreset, TaskSavePayload } from '../types/task'; // 引入任务类型
 import {
   ALL_DAY_REMINDER_OPTIONS, // 全天提醒预设列表
@@ -267,12 +268,15 @@ function handleSubmit(): void { // 定义提交函数
           />
         </label>
 
-        <label class="task-field">
+        <div class="task-field">
           <span class="task-field-label">所属清单</span>
-          <select v-model="listId" class="app-dialog-input">
-            <option v-for="item in lists" :key="item.id" :value="item.id">{{ item.name }}</option>
-          </select>
-        </label>
+          <LarkSelect
+            v-model="listId"
+            :options="lists.map((item) => ({ value: item.id, label: item.name }))"
+            variant="field"
+            aria-label="所属清单"
+          />
+        </div>
 
         <div class="task-schedule-box">
           <div class="task-date-tabs">
@@ -350,12 +354,17 @@ function handleSubmit(): void { // 定义提交函数
           </div>
         </div>
 
-        <label class="task-field">
+        <div class="task-field">
           <span class="task-field-label">到期提醒</span>
-          <select v-model="reminderPreset" class="app-dialog-input" :disabled="!dueDate">
-            <option v-for="opt in reminderOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-          </select>
-        </label>
+          <LarkSelect
+            :model-value="reminderPreset"
+            :options="reminderOptions"
+            variant="field"
+            :disabled="!dueDate"
+            aria-label="到期提醒"
+            @update:model-value="reminderPreset = $event as TaskReminderPreset"
+          />
+        </div>
 
         <p :class="['task-form-hint', { 'is-error': Boolean(errorText) }]">
           {{ errorText || reminderHintText }}
