@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showMessage } from '../utils/message'; // 引入统一顶部消息，显示全部替换结果。
 import { nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { ChevronDown, ChevronUp, Replace, ReplaceAll, Search, X } from 'lucide-vue-next'; // 引入图标
@@ -28,13 +29,11 @@ const replaceText = ref(''); // 替换目标文本
 const caseSensitive = ref(false); // 是否区分大小写
 const matches = ref<EditorTextMatch[]>([]); // 当前文档全部匹配区间
 const activeIndex = ref(0); // 当前激活匹配下标
-const statusNote = ref(''); // 替换完成后的短暂反馈提示
 
 /**
  * 重新扫描当前文档并更新匹配总数，可选自动跳转到当前下标
  */
 function refreshMatches(shouldFocusMatch = true): void { // 定义刷新匹配函数
-  statusNote.value = ''; // 清空旧反馈
   if (!props.editor || !findQuery.value) { // 无编辑器或空词时清空
     matches.value = []; // 清空列表
     activeIndex.value = 0; // 重置下标
@@ -97,7 +96,7 @@ function handleReplaceAll(): void { // 定义全部替换处理函数
   if (!props.editor || !findQuery.value) return; // 判空退出
   const count = replaceAllMatches(props.editor, findQuery.value, replaceText.value, caseSensitive.value); // 执行单事务全部替换
   refreshMatches(false); // 刷新剩余匹配数
-  statusNote.value = count > 0 ? `已替换 ${count} 处（可按 Ctrl+Z 一次撤销）` : '未找到可替换内容'; // 反馈提示
+  showMessage(count > 0 ? `已替换 ${count} 处（可按 Ctrl+Z 一次撤销）` : '未找到可替换内容', count > 0 ? 'success' : 'info'); // 反馈提示
 } // 全部替换处理结束
 
 /**
@@ -176,6 +175,5 @@ function handleFindKeydown(event: KeyboardEvent): void { // 定义键盘事件�
       </button>
     </div>
 
-    <div v-if="statusNote" class="find-replace-note">{{ statusNote }}</div>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showMessage } from '../utils/message'; // 引入统一顶部消息，反馈复制结果。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { NodeViewContent, NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 节点视图工具
 import {
@@ -45,7 +46,6 @@ const CODE_LANGUAGES: LanguageOption[] = [ // 飞书风格常用编程语言列�
 
 const langMenuOpen = ref(false); // 控制语言选择下拉框开关
 const langQuery = ref(''); // 维护语言搜索框关键词
-const copied = ref(false); // 标记是否刚刚复制成功
 const dropdownRef = ref<HTMLDivElement | null>(null); // 持有语言下拉容器 DOM 引用
 const searchInputRef = ref<HTMLInputElement | null>(null); // 持有语言搜索框 DOM 引用
 
@@ -111,11 +111,15 @@ async function handleCopyCode(): Promise<void> { // 定义一键复制函数
     textarea.style.opacity = '0'; // 透明不可见
     document.body.appendChild(textarea); // 挂载
     textarea.select(); // 全选
-    document.execCommand('copy'); // 执行复制
+    const succeeded = document.execCommand('copy'); // 获取降级复制结果，避免失败时误报成功。
+    if (!succeeded) { // 复制被拒绝时清理节点并反馈手动操作方式。
+      textarea.remove(); // 释放临时文本域。
+      showMessage('复制失败，请选择代码后按 Ctrl+C 复制', 'error'); // 展示统一失败提示。
+      return; // 阻止继续显示成功消息。
+    }
     document.body.removeChild(textarea); // 卸载
   } // 降级结束
-  copied.value = true; // 显示已复制状态
-  window.setTimeout(() => { copied.value = false; }, 1800); // 1.8 秒后恢复
+  showMessage('已拷贝', 'success'); // 成功后通过顶部胶囊统一反馈。
 } // 复制函数结束
 
 /**
@@ -199,13 +203,13 @@ function handleSelectLanguage(value: string): void { // 定义切换语言函数
 
         <button
           type="button"
-          :class="['codeblock-tool-btn', { 'is-copied': copied }]"
+          class="codeblock-tool-btn"
           title="复制代码到剪贴板"
           @click="handleCopyCode"
         >
-          <Check v-if="copied" :size="13" />
-          <Copy v-else :size="13" />
-          <span>{{ copied ? '已复制' : '复制' }}</span>
+          <!-- 复制结果统一由顶部消息显示，按钮保持稳定。 -->
+          <Copy :size="13" />
+          <span>复制</span>
         </button>
       </div>
     </div>
