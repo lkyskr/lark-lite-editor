@@ -101,6 +101,10 @@
 
 /* 飞书风格浅色主题全局 CSS 变量 */
 :root { /* 默认浅色模式变量作用域 */
+  --action-height: 30px; /* 常规操作按钮高度，弹窗可覆盖。 */
+  --action-padding: 10px; /* 按钮左右留白。 */
+  --action-radius: 6px; /* 控件圆角。 */
+  --action-font-size: 12px; /* 紧凑工具栏字号。 */
   --bg-page: #ffffff; /* 主文档画布背景色 */
   --bg-sidebar: #f5f6f7; /* 左侧文档目录栏背景色 */
   --bg-hover: #eff0f1; /* 列表项与按钮悬停背景色 */
@@ -1526,13 +1530,13 @@ html, body, #root { /* 根容器满屏铺开 */
 } /* 激活结束 */
 
 .topbar-action-btn { /* 导入/导出 MD 按钮 */
-  height: 30px; /* 固定高度 */
-  padding: 0 10px; /* 左右内边距 */
+  height: var(--action-height); /* 固定高度 */
+  padding: 0 var(--action-padding); /* 左右内边距 */
   border: 1px solid var(--border-color); /* 细边框 */
-  border-radius: 6px; /* 圆角 */
+  border-radius: var(--action-radius); /* 圆角 */
   background-color: var(--bg-page); /* 白色底 */
   color: var(--text-primary); /* 主文字色 */
-  font-size: 12px; /* 小字号 */
+  font-size: var(--action-font-size); /* 小字号 */
   display: inline-flex; /* 行内弹性 */
   align-items: center; /* 垂直居中 */
   gap: 5px; /* 图标与文字间距 */

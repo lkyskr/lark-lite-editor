@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './ActionButton.vue'; // 复用原生操作按钮和焦点样式。
 import { computed, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { ChevronLeft, ChevronRight, X, Trash2 } from 'lucide-vue-next'; // 引入日历翻月与关闭删除图标
 import LarkSelect from './LarkSelect.vue'; // 引入全局统一下拉框组件
@@ -371,21 +372,21 @@ function handleSubmit(): void { // 定义提交函数
         </p>
 
         <div class="task-modal-footer">
-          <button
+          <ActionButton
             v-if="task"
             type="button"
-            class="topbar-action-btn is-danger"
+            class="is-danger"
             :disabled="saving"
             @click="emit('delete', task.id)"
           >
             <Trash2 :size="14" />
             <span>删除任务</span>
-          </button>
+          </ActionButton>
           <div class="task-modal-footer-right">
-            <button type="button" class="topbar-action-btn" :disabled="saving" @click="emit('close')">取消</button>
-            <button type="submit" class="topbar-action-btn is-primary" :disabled="saving">
+            <ActionButton type="button" :disabled="saving" @click="emit('close')">取消</ActionButton>
+            <ActionButton type="submit" class="is-primary" :disabled="saving">
               {{ saving ? '保存中...' : '保存任务' }}
-            </button>
+            </ActionButton>
           </div>
         </div>
       </form>

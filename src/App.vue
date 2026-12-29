@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActionButton from './components/ActionButton.vue'; // 复用原生操作按钮和焦点样式。
 import { isImeKey } from './utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { showMessage } from './utils/message'; // 引入统一胶囊，展示备份和回收站结果。
 import { showPrompt, showConfirm, showAlert } from './utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
@@ -1652,7 +1653,7 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
   <div v-else-if="loadError || !activeDoc" class="lark-status-screen is-error">
     <Database :size="28" />
     <span>{{ loadError || '未能加载文档数据' }}</span>
-    <button type="button" class="topbar-action-btn" @click="handleReloadPage">重新连接</button>
+    <ActionButton type="button" @click="handleReloadPage">重新连接</ActionButton>
   </div>
 
   <div v-else class="lark-app-shell" @click="moreMenuOpen = false">
@@ -1820,25 +1821,25 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
             style="display: none"
             @change="handleImportMarkdown"
           />
-          <button
+          <ActionButton
             type="button"
-            class="topbar-action-btn"
+
             title="全局搜索文档 (Ctrl+Shift+F / Ctrl+K)"
             @click="globalSearchOpen = true"
           >
             <Search :size="14" />
             <span>搜索</span>
-          </button>
+          </ActionButton>
 
-          <button type="button" class="topbar-action-btn" title="导入本地 Markdown 文件到 SQLite" @click="fileInputRef?.click()">
+          <ActionButton type="button" title="导入本地 Markdown 文件到 SQLite" @click="fileInputRef?.click()">
             <Upload :size="14" />
             <span>导入 MD</span>
-          </button>
+          </ActionButton>
 
-          <button type="button" class="topbar-action-btn" title="导出为 Markdown 文件" @click="handleExportCurrentMarkdown">
+          <ActionButton type="button" title="导出为 Markdown 文件" @click="handleExportCurrentMarkdown">
             <Download :size="14" />
             <span>导出 MD</span>
-          </button>
+          </ActionButton>
 
           <button
             type="button"
@@ -1907,22 +1908,22 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
           {{ migrationIssue.error }}
         </span>
         <div class="alert-banner-actions">
-          <button
+          <ActionButton
             type="button"
-            class="topbar-action-btn"
+
             :disabled="isRetryingMigration"
             @click="handleRetryLegacyMigration"
           >
             {{ isRetryingMigration ? '重试中...' : '重试迁移' }}
-          </button>
-          <button type="button" class="topbar-action-btn" @click="migrationIssue = null">稍后处理</button>
+          </ActionButton>
+          <ActionButton type="button" @click="migrationIssue = null">稍后处理</ActionButton>
         </div>
       </div>
 
       <div v-if="draftCandidates.length > 0 && !draftModalOpen" class="lark-alert-banner is-info">
         <span>检测到 {{ draftCandidates.length }} 篇文档有未提交的本地草稿，可预览并决定是否恢复。</span>
         <div class="alert-banner-actions">
-          <button type="button" class="topbar-action-btn" @click="draftModalOpen = true">预览并恢复</button>
+          <ActionButton type="button" @click="draftModalOpen = true">预览并恢复</ActionButton>
         </div>
       </div>
 
@@ -1959,7 +1960,7 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="恢复未提交的本地草稿">
         <div class="lark-modal-header">
           <h3>发现未提交的本地草稿（{{ draftCandidates.length }} 篇）</h3>
-          <button type="button" class="topbar-action-btn" @click="draftModalOpen = false">稍后处理</button>
+          <ActionButton type="button" @click="draftModalOpen = false">稍后处理</ActionButton>
         </div>
         <p class="lark-modal-desc">
           以下文档在上次关闭、刷新或断网前存在尚未同步到 SQLite 的修改。请选择预览后恢复或丢弃，系统不会静默覆盖服务端数据。
@@ -1975,15 +1976,15 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
             </div>
             <div class="draft-candidate-preview">{{ item.previewSnippet }}</div>
             <div class="draft-candidate-actions">
-              <button type="button" class="topbar-action-btn" @click="handleSelectDoc(item.docId); draftModalOpen = false">
+              <ActionButton type="button" @click="handleSelectDoc(item.docId); draftModalOpen = false">
                 查看服务端版本
-              </button>
-              <button type="button" class="topbar-action-btn is-primary" @click="handleRestoreDraft(item)">
+              </ActionButton>
+              <ActionButton type="button" class="is-primary" @click="handleRestoreDraft(item)">
                 恢复此草稿
-              </button>
-              <button type="button" class="topbar-action-btn is-danger" @click="handleDiscardDraft(item.docId)">
+              </ActionButton>
+              <ActionButton type="button" class="is-danger" @click="handleDiscardDraft(item.docId)">
                 丢弃草稿
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
@@ -1994,7 +1995,7 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="多窗口编辑冲突处理">
         <div class="lark-modal-header">
           <h3>检测到多窗口编辑冲突</h3>
-          <button type="button" class="topbar-action-btn" @click="conflictModalDocId = null">稍后处理</button>
+          <ActionButton type="button" @click="conflictModalDocId = null">稍后处理</ActionButton>
         </div>
         <p class="lark-modal-desc">
           该文档已在其他标签页或窗口更新，本次保存已暂停以防覆盖他人修改。请对比下方两个版本后选择处理方式：
@@ -2022,15 +2023,15 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
           </div>
         </div>
         <div class="draft-candidate-actions" style="margin-top: 14px">
-          <button type="button" class="topbar-action-btn" @click="handleConflictUseServer">
+          <ActionButton type="button" @click="handleConflictUseServer">
             采用服务端版本
-          </button>
-          <button type="button" class="topbar-action-btn is-primary" @click="handleConflictSaveAsCopy">
+          </ActionButton>
+          <ActionButton type="button" class="is-primary" @click="handleConflictSaveAsCopy">
             另存为副本
-          </button>
-          <button type="button" class="topbar-action-btn is-danger" @click="handleConflictForceOverwrite">
+          </ActionButton>
+          <ActionButton type="button" class="is-danger" @click="handleConflictForceOverwrite">
             确认覆盖服务端
-          </button>
+          </ActionButton>
         </div>
       </div>
     </div>
@@ -2039,7 +2040,7 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="本地数据库备份与恢复">
         <div class="lark-modal-header">
           <h3>本地数据库备份与恢复</h3>
-          <button type="button" class="topbar-action-btn" @click="backupModalOpen = false">关闭</button>
+          <ActionButton type="button" @click="backupModalOpen = false">关闭</ActionButton>
         </div>
         <p class="lark-modal-desc">
           一键备份会使用 SQLite 在线快照机制导出完整数据库、图片及版本清单；恢复前会自动校验完整性并为当前数据创建安全备份，损坏的备份不会被允许覆盖现有数据。
@@ -2047,9 +2048,9 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
         <!-- 打开时展示定时备份结果，长目录自动换行。 -->
         <p v-if="scheduleStatus" class="lark-modal-desc" role="status" style="overflow-wrap: anywhere">{{ scheduleStatus }}</p>
         <div class="draft-candidate-actions" style="justify-content: flex-start; margin-bottom: 12px">
-          <button type="button" class="topbar-action-btn is-primary" :disabled="backupBusy" @click="handleCreateBackup">
+          <ActionButton type="button" class="is-primary" :disabled="backupBusy" @click="handleCreateBackup">
             {{ backupBusy ? '处理中...' : '立即创建完整备份' }}
-          </button>
+          </ActionButton>
         </div>
         <div class="draft-candidate-list">
           <div v-if="backupList.length === 0" class="draft-candidate-preview">
@@ -2070,14 +2071,14 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
               <span v-if="item.manifest.missingUploads.length > 0"> ｜ 缺失图片：{{ item.manifest.missingUploads.length }} 张</span>
             </div>
             <div class="draft-candidate-actions">
-              <button
+              <ActionButton
                 type="button"
-                class="topbar-action-btn"
+
                 :disabled="backupBusy || !item.valid"
                 @click="handleRestoreBackup(item.backupId)"
               >
                 校验并恢复
-              </button>
+              </ActionButton>
             </div>
           </div>
         </div>
