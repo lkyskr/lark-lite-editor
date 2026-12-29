@@ -1,4 +1,4 @@
-/** 文件导入队列契约，状态由 useDocumentImport 管理，组件只调用公开操作。 */
+/** 文档导入队列及反向链接契约；业务状态由所属 Hook 管理，组件只调用公开操作。 */
 import type { DocItem } from '../../types/document'; // 成功结果沿用现有文档模型。
 
 /** 一项文件在确认、读取、提交及结果展示期间的全部状态。 */
@@ -16,4 +16,14 @@ export interface DocumentImportOptions {
   isBlocked: () => boolean; // 启动加载或整库恢复期间禁止导入。
   onCreated: (doc: DocItem) => void; // 接收完整文档并同步正文缓存、版本基线。
   onOpen: (id: string) => void; // 单文件成功后通过现有入口切换文档。
+}
+
+/** 反向链接接口返回的来源摘要，不携带整篇来源正文。 */
+export interface BacklinkSourceResInfo {
+  id: string; // 来源文档稳定 ID。
+  title: string; // 来源最新标题。
+  icon: string; // 来源图标。
+  updatedAt: number; // 最近保存时间，单位毫秒。
+  referenceCount: number; // 同一来源内引用目标文档及章节的次数。
+  contexts: string[]; // 最多 3 段纯文本引用上下文。
 }

@@ -9,7 +9,9 @@
 - [clipboard.browser.ts](clipboard.browser.ts) · 浏览器侧夹具，只创建独立编辑器，不访问后端或真实资料库。
 - [document-import.test.ts](document-import.test.ts) · K15 浏览器回归入口，已加入 `npm test` 的显式列表
 - [document-import.browser.ts](document-import.browser.ts) · 实际导入组件、合成文件拖拽、读取及 HTTP 失败、重试、焦点和窄屏暗色主题
-- [browserHarness.ts](browserHarness.ts) · E10/K15 共用的 Vite 构建与隔离 Edge 运行器，显式关闭浏览器并删除临时文件
+- [browserHarness.ts](browserHarness.ts) · E10/K15/K01 共用的 Vite 构建与隔离 Edge 运行器，显式关闭浏览器并删除临时文件
+- [backlinks.test.ts](backlinks.test.ts) · K01 浏览器回归入口，已加入 `npm test` 的显式列表
+- [backlinks.browser.ts](backlinks.browser.ts) · K01 实际弹窗、请求竞态、分页、更新及焦点清理；真实 HTTP 与持久化由数据库集成测试补充
 
 配置说明：`tsconfig.server.json` 排除 `tests/**/*.browser.ts`，这些使用 DOM 的夹具改由 `tsconfig.json` 与前端代码一起检查；服务端检查保留 Node 测试及共用运行器。`package.json` 的显式测试列表新增 K15 入口；配置文件不支持注释，故在这里记录变更含义。
 

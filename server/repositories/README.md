@@ -8,5 +8,6 @@
 - [queries.ts](queries.ts)
 - [search.ts](search.ts)
 - [trash.ts](trash.ts)
+- [backlinks.ts](backlinks.ts) · 逐行解析已保存引用并返回分页来源摘要，不修改旧库格式
 
 [返回上级目录](../README.md)

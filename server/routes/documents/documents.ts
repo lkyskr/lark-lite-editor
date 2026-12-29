@@ -15,7 +15,29 @@ import {
 import { validateImport } from '../../validation/importDocuments'; // 检查请求字段与批次内重复 ID。
 import { migrateDocuments } from '../../services/documents/importDocuments'; // 校验目录关系并提交。
 import { importFile, FileImportError } from '../../services/documents/importFile'; // 独立导入入口提供重试幂等和同名保护。
+import { listBacklinks } from '../../repositories/backlinks'; // 按稳定 ID 查找来源摘要，不返回无关正文。
 export const documentsRouter = Router(); // 由服务入口统一挂载。
+
+/** GET /api/docs/:id/backlinks：只为有效普通文档提供反向链接摘要分页。 */
+documentsRouter.get('/api/docs/:id/backlinks', (req: Request, res: Response) => {
+  const offset = Number(req.query.offset ?? 0); // 分页偏移单位为来源文档数量。
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    res.status(400).json({ error: '分页位置无效' });
+    return;
+  }
+  try {
+    const docId = String(req.params.id); // 目标使用稳定 ID，不依赖标题或目录位置。
+    const page = listBacklinks(docId, offset); // 仓库只读目标有效字段和候选来源，不加载目标正文。
+    if (!page) {
+      res.status(404).json({ error: '目标文档不存在或已删除' });
+      return;
+    }
+    res.json(page); // 返回来源摘要和 hasMore，兼容原文档接口。
+  } catch (error) {
+    log('error', '读取反向链接失败', error); // 不记录文档 ID、标题、正文或用户输入。
+    res.status(500).json({ error: '读取反向链接失败，请重试' });
+  }
+});
 
 /** 导入一个已转换文件；请求 ID 在重试间保持不变，已有导入只返回结果。 */
 documentsRouter.post('/api/docs/import-file', (req: Request, res: Response) => {

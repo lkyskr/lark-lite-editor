@@ -7,5 +7,6 @@
 - [HistoryViewer.vue](HistoryViewer.vue)
 - [TrashPage.vue](TrashPage.vue)
 - [DocumentImport.vue](DocumentImport.vue) · 全局文件提示、目录确认及导入结果，原生弹窗管理焦点
+- [BacklinksModal.vue](BacklinksModal.vue) · 反向链接来源及上下文，按需挂载，关闭释放后台刷新
 
 [返回上级目录](../README.md)

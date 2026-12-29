@@ -1,5 +1,6 @@
 import { scanUnusedImages, cleanupImages } from '../server/services/images/imageCleanup'; // 验证清理前二次核对。
 import { importFile, FileImportError } from '../server/services/documents/importFile'; // 验证导入重试与重名保护，不使用真实资料库。
+import { listBacklinks } from '../server/repositories/backlinks'; // 验证真实引用、纯文本摘要、来源变化及稳定分页。
 import { historyDetail, historyPage } from '../server/repositories/history'; // 校验分页面与按需正文。
 import assert from 'node:assert/strict'; // 引入严格断言模块
 import fs from 'node:fs'; // 引入文件系统模块
@@ -41,6 +42,70 @@ import {
   inspectBackup, // 恢复前校验（B03）
   restoreFromBackup, // 安全恢复（B03）
 } from '../server/services/backup/backup'; // 导入备份与恢复模块
+
+/** K01：引用使用稳定 ID，来源修改和删除后无索引残留；正文不通过列表传输。 */
+test('K01: 反向链接精确解析、上下文、来源增删、分页及 HTTP 错误边界', async () => {
+  const temporary = createTempDbPath('lark-backlinks-'); // 与真实资料库和其他回归隔离。
+  const app = express();
+  app.use(documentsRouter); // 列表接口只读，不需要请求体解析器。
+  const server = app.listen(0, '127.0.0.1'); // 使用独立空闲端口。
+  try {
+    await initDatabase(temporary.dbPath);
+    await once(server, 'listening');
+    const target = createDocument({ id: 'target-引用&1', title: '被引用文档' }); // 特殊字符用于核对 URL 和 HTML 实体解码。
+    const folder = createDocument({ isFolder: true, title: '移动目标' });
+    const href = `lark-doc://${encodeURIComponent(target.id)}`; // 与 M09 输出相同的稳定 ID 链接。
+    const source = createDocument({ title: '来源', content: `<p>前文<a href="${href}"><strong>引用标签</strong></a>后文</p>`
+      + '<p><a href="lark-doc://target-引用&amp;1#小节">章节</a></p>' }); // 同一来源的文档和章节引用合并展示。
+    createDocument({ content: `<p>${href}</p><a data-href="${href}">不是链接</a>`
+      + `<a href="${href}-other">前缀不同</a><a href="lark-doc://%ZZ">编码损坏</a>`
+      + `<pre>&lt;a href="${href}"&gt;转义代码&lt;/a&gt;</pre>` }); // 不能把纯文字或转义代码当成引用。
+    updateDocument(target.id, { content: `<p><a href="${href}">自身</a></p>` }); // 当前文档的自引用不属于其他来源。
+    let page = listBacklinks(target.id)!;
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0]?.referenceCount, 2);
+    assert.match(page.items[0]!.contexts[0]!, /前文.*引用标签.*后文/);
+    assert.ok(!JSON.stringify(page).includes('<strong>') && !('content' in page.items[0]!)); // 返回纯文本而非来源正文。
+    updateDocument(source.id, { content: Array.from({ length: 5 }, () => `<p><a href="${href}">重复引用</a></p>`).join('') }); // 多次引用只保留有限摘要。
+    assert.equal(listBacklinks(target.id)?.items[0]?.referenceCount, 5);
+    assert.equal(listBacklinks(target.id)?.items[0]?.contexts.length, 3);
+    updateDocument(source.id, { title: '重命名来源', parentId: folder.id });
+    assert.equal(listBacklinks(target.id)?.items[0]?.title, '重命名来源'); // 移动和重命名不使引用失效。
+    updateDocument(source.id, { content: '<p>已取消引用</p>' });
+    assert.equal(listBacklinks(target.id)?.items.length, 0);
+    updateDocument(source.id, { content: `<p><a href="${href}">再次引用</a></p>` });
+    deleteDocument(source.id);
+    assert.equal(listBacklinks(target.id)?.items.length, 0); // 软删除立即排除，不扫描历史版本。
+    restoreFromTrash(source.id, null);
+    assert.equal(listBacklinks(target.id)?.items.length, 1);
+    deleteDocument(source.id);
+    purgeFromTrash(source.id); // 彻底删除后不能有残留来源。
+    for (let index = 0; index < 25; index++) {
+      createDocument({ id: `backlink-source-${index}`, content: `<p><a href="${href}">第 ${index} 处</a></p>` });
+    }
+    page = listBacklinks(target.id)!;
+    const secondPage = listBacklinks(target.id, 20)!; // 对同一静态数据集读取后续来源。
+    assert.equal(page.items.length, 20);
+    assert.equal(page.hasMore, true);
+    assert.equal(secondPage.items.length, 5);
+    assert.equal(secondPage.hasMore, false);
+    assert.equal(new Set([...page.items, ...secondPage.items].map((item) => item.id)).size, 25);
+    const address = server.address(); // 查询本测试的实际监听端口。
+    assert.ok(address && typeof address !== 'string');
+    const url = `http://127.0.0.1:${address.port}/api/docs/${encodeURIComponent(target.id)}/backlinks`;
+    assert.equal((await fetch(url)).status, 200);
+    assert.equal((await fetch(`${url}?offset=-1`)).status, 400);
+    deleteDocument(target.id); // 目标删除后既有弹窗刷新应明确报告 404。
+    assert.equal((await fetch(url)).status, 404);
+    closeDatabase();
+    await initDatabase(temporary.dbPath);
+    restoreFromTrash(target.id, null);
+    assert.equal(listBacklinks(target.id)?.items.length, 20); // 重开后直接从已保存正文重新解析。
+  } finally {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+    temporary.cleanup(); // 关闭连接并删除本次临时库。
+  }
+});
 
 /** K15：真实 HTTP、数据库和快照共用隔离目录，验证响应丢失后的固定 ID 重试。 */
 test('K15: 导入目录校验、重名、幂等重试、快照失败回滚及重启读取', async () => {

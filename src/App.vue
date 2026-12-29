@@ -5,7 +5,7 @@ import { showMessage } from './utils/ui/message'; // 引入统一胶囊，展示
 import { showPrompt, showConfirm, showAlert } from './utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
-import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
+import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight, Link2 } from 'lucide-vue-next'; // Link2 用于反向链接入口，其余图标沿用既有工具栏。
 import Sidebar from './components/workspace/Sidebar.vue'; // 引入多层级目录树侧边栏
 import AppRail from './components/workspace/AppRail.vue'; // 引入最左侧一级应用导航栏
 import DocumentImport from './components/documents/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
@@ -20,6 +20,7 @@ const TrashPage = defineAsyncComponent(() => import('./components/documents/Tras
 const HistoryViewer = defineAsyncComponent(() => import('./components/documents/HistoryViewer.vue')); // 首次显示时再加载 HistoryViewer，后续复用模块。
 const GlobalSearchModal = defineAsyncComponent(() => import('./components/documents/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
 const DocRefModal = defineAsyncComponent(() => import('./components/documents/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
+const BacklinksModal = defineAsyncComponent(() => import('./components/documents/BacklinksModal.vue')); // 反向链接界面按需加载，关闭后释放后台更新。
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/docRef'; // 引入内部引用目标解析工具（M09）
 import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入任务提醒调度工具
@@ -63,6 +64,26 @@ const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
 const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
 const docRefModalOpen = ref(false); // 控制文档与标题引用选择弹窗开关（M09）
+const backlinksVisible = ref(false); // 反向链接打开时才挂载异步组件。
+const moreButtonRef = ref<HTMLButtonElement | null>(null); // 弹窗关闭后恢复到稳定存在的更多操作按钮。
+const documentRevision = computed(() => documents.value.map((item) => `${item.id}:${item.updatedAt}`).join('|')); // 目录和保存修订变化时更新来源，正文不传给弹窗。
+
+/** 无参打开当前文档的引用来源列表。 */
+function handleOpenBacklinks(): void {
+  moreMenuOpen.value = false; // 菜单关闭后再展示模态界面。
+  backlinksVisible.value = true;
+}
+
+/** 无参卸载弹窗，组件自行清理监听、计时器和在途请求。 */
+function handleCloseBacklinks(): void {
+  backlinksVisible.value = false;
+}
+
+/** id 为来源文档，复用文档切换的保存隔离入口。 */
+function handleOpenBacklinkSource(id: string): void {
+  backlinksVisible.value = false;
+  handleSelectDoc(id);
+}
 const recentDocEntries = ref<RecentDocEntry[]>(loadRecentDocEntries()); // 最近访问记录数组（M08）
 const OPENED_DOCS_STORAGE_KEY = 'lark_lite_opened_docs_v1'; // 左侧历史操作栏已打开文档列表的本地记忆键名
 const openedDocIds = ref<string[]>(loadOpenedDocIds()); // 记录所有已打开的文档 ID（保持访问顺序，支持逐项关闭）
@@ -964,6 +985,15 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 <template>
   <!-- 全局入口独立于加载态和当前页面，避免切换任务或回收站后监听失效。 -->
   <DocumentImport :state="documentImport" :document-list="documents" @open-document="handleSelectDoc" />
+  <BacklinksModal
+    v-if="backlinksVisible && activeDoc"
+    :doc-id="activeDoc.id"
+    :title="activeDoc.title"
+    :revision="documentRevision"
+    :return-focus="moreButtonRef"
+    @close="handleCloseBacklinks"
+    @open-document="handleOpenBacklinkSource"
+  />
   <div v-if="isLoading" class="lark-status-screen">
     <Database :size="28" />
     <span>正在连接本地 SQLite 数据库...</span>
@@ -1183,6 +1213,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 
           <div class="topbar-more-wrap">
             <button
+              ref="moreButtonRef"
               type="button"
               :class="['topbar-icon-btn', { 'is-active': moreMenuOpen }]"
               title="更多文档操作（另存为版本、历史记录等）"
@@ -1201,6 +1232,10 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
                 <span>查找和替换</span>
               </button>
               <div class="topbar-more-divider" />
+              <button type="button" class="topbar-more-item" @click="handleOpenBacklinks">
+                <Link2 :size="14" />
+                <span>反向链接</span>
+              </button>
               <button type="button" class="topbar-more-item" @click="handleSaveManualVersion">
                 <BookmarkPlus :size="14" />
                 <span>另存为版本</span>
