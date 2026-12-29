@@ -29,6 +29,7 @@ import { buildVersionDiff } from '../src/utils/versionDiff'; // 导入版本差�
 import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/utils/recentDocs'; // 导入最近访问工具（M08）
 import {
   createConsistentBackup, // WAL 一致性完整备份（B02）
+  createScheduledBackup, // 定时快照轮换与故障保护（B04）。
   inspectBackup, // 恢复前校验（B03）
   restoreFromBackup, // 安全恢复（B03）
 } from '../server/backup'; // 导入备份与恢复模块
@@ -413,3 +414,25 @@ test('Q04/M08: 最近访问按实际打开时间倒序排列、重复打开不�
   assert.equal(afterRemove.some((item) => item.docId === 'doc_a'), false); // 已删文档 A 被自动移除
   assert.equal(afterRemove.length, 1); // 仅剩未删除的 doc_b
 }); // 用例 10 结束
+
+/** 无参执行隔离库备份轮换测试，返回测试 Promise，断言失败向上抛出，结束时清理临时目录。 */
+test('B04: 新快照失败保留上次有效版本，轮换不影响手动备份', async () => { // 验证真实文件写入、缺图失败和保留边界。
+  const ctx = createTempDbPath('lark-b04-'); // 本用例独占数据库和图片目录。
+  const root = path.join(ctx.dir, 'snapshots'); // 使用独立备份位置。
+  try { // 失败也要释放数据库连接。
+    await initDatabase(ctx.dbPath); // 初始化本地 SQLite。
+    const manual = createConsistentBackup({ prefix: 'manual', customRoot: root }); // 手动快照必须独立保留。
+    const first = createScheduledBackup(1, root); // 建立可恢复的保底副本。
+    const doc = createDocument({ content: '<p><img src="/uploads/missing.png"></p>' }); // 制造真实缺图导致下一次快照校验失败。
+    // 无参发起缺图备份，预期抛错，不返回有效清单。
+    assert.throws(() => createScheduledBackup(1, root)); // 失败不得进入清理阶段。
+    assert.ok(inspectBackup(first.backupId, root).valid); // 确认原快照仍可恢复。
+    updateDocument(doc.id, { content: '<p>已修复</p>' }); // 去掉缺失引用后允许再次备份。
+    const latest = createScheduledBackup(1, root); // 新清单落盘后轮换旧定时版本。
+    assert.ok(inspectBackup(latest.backupId, root).valid); // 最新快照有效。
+    assert.ok(!fs.existsSync(first.backupDir)); // 保留一份时旧定时版本已移除。
+    assert.ok(inspectBackup(manual.backupId, root).valid); // 手动快照不参与轮换。
+  } finally { // 无论结果如何都回收测试资源。
+    ctx.cleanup(); // 关闭连接并移除本用例目录。
+  }
+});

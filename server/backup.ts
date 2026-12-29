@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'; // 根据库路径生成独立的定时备份目录前缀。
 import fs from 'node:fs'; // 引入文件系统模块用于备份目录与图片文件复制
 import path from 'node:path'; // 引入路径处理模块
 import { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 驱动用于校验备份快照
@@ -274,3 +275,41 @@ export async function restoreFromBackup(
 
   return { restored: inspected.manifest, safetyBackup }; // 返回恢复详情与恢复前自动备份信息
 } // 安全恢复函数结束
+
+/**
+ * 为当前库创建并轮换定时快照。keep 为保留份数，customRoot 可覆盖默认目录。
+ * 返回新清单。配置、写入或校验失败时抛错，只有新清单落盘后才会清理旧的定时快照。
+ */
+export function createScheduledBackup(keep: number, customRoot?: string): BackupManifest {
+  if (!Number.isSafeInteger(keep) || keep < 1) throw new Error('定时备份保留份数必须为正整数'); // 禁止误配置为零。
+  const root = resolveBackupRoot(customRoot); // 复用手动备份和恢复的根目录。
+  const { dbFilePath, uploadsDir } = getActiveDbPaths(); // dbFilePath 区分资料库，uploadsDir 用于排除递归复制。
+  fs.mkdirSync(root, { recursive: true }); // 先创建目录，便于解析实际路径。
+  const relative = path.relative(fs.realpathSync(uploadsDir), fs.realpathSync(root)); // 计算根目录相对图片目录的真实位置。
+  if (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)) throw new Error('备份目录不能放在图片目录内'); // 防止复制自身。
+  const owner = createHash('sha256').update(path.resolve(dbFilePath)).digest('hex').slice(0, 16); // 按当前库路径隔离共享目录中的轮换范围。
+  const prefix = 'scheduled-' + owner; // 手动、冷备份和恢复前快照不使用此前缀。
+  const latest = createConsistentBackup({ prefix, customRoot: root }); // 完整快照及清单写入失败时直接抛错，不触碰历史副本。
+  if (latest.missingUploads.length) { // 数据库完整不代表正文引用的图片齐全。
+    fs.rmSync(latest.backupDir, { recursive: true }); // 仅移除本次刚生成的缺图快照。
+    throw new Error('定时备份缺少正文引用的图片，已保留历史版本'); // 阻止轮换并提示补齐图片。
+  }
+  const pattern = new RegExp('^' + prefix + '-[0-9]{8}-[0-9]{6}-[0-9]{3}$'); // 仅接受本库定时任务生成的完整名称。
+  const older: string[] = []; // 仅收集真实目录，排除符号链接和刚创建的快照。
+  for (const entry of fs.readdirSync(root, { withFileTypes: true })) { // entry 是指定根目录下的直接子项。
+    if (entry.isDirectory() && pattern.test(entry.name) && entry.name !== latest.backupId) older.push(entry.name); // 新快照不受系统时间回拨影响。
+  }
+  let remaining = keep - 1; // 最新副本已经占用一份。
+  for (const id of older.sort().reverse()) { // id 按固定宽度的本地时间戳从新到旧排列。
+    const dir = path.join(root, id); // 仅拼接上方严格匹配的单层目录名。
+    if (!fs.existsSync(path.join(dir, 'manifest.json'))) continue; // 没有清单的目录不参与轮换。
+    const snapshot = inspectBackup(id, root); // 重新校验当前文件，避免按旧清单误判。
+    if (!snapshot.valid || snapshot.manifest?.missingUploads.length !== 0) continue; // 残缺快照不占有效名额，也不自动删除。
+    if (remaining > 0) { // 优先保留最近的有效版本。
+      remaining -= 1; // 消耗一个历史副本名额。
+      continue; // 不清理保留范围内的目录。
+    }
+    fs.rmSync(dir, { recursive: true }); // 仅清理本库超额的已验证定时快照。
+  }
+  return latest; // 供定时器展示成功时间。
+}
