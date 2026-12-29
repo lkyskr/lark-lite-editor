@@ -1,6 +1,8 @@
 <template>
-  <!-- 共用原生按钮。默认不提交表单，调用方可透传 submit、禁用状态、键盘事件和可访问名称。 -->
-  <button type="button" class="topbar-action-btn"><slot /></button>
+  <button type="button" class="topbar-action-btn">
+    <!-- 保持唯一原生根节点：注释放在按钮内部，确保生产构建也透传点击、禁用状态、键盘事件及可访问名称；默认不提交表单。 -->
+    <slot />
+  </button>
 </template>
 
 <style scoped>

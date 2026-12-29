@@ -96,7 +96,9 @@ async function runImportChecks(): Promise<void> {
     const dialog = root.querySelector('dialog')!; // 真实原生模态弹窗。
     verify(dialog.open && dialog.contains(document.activeElement), '首次打开未获得模态焦点');
     verify(controller.selectedParentId.value === folder.id && sentIdList.length === 0, '确认前已写入或默认目录错误');
-    controller.close();
+    const cancelButton = Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent?.trim() === '取消'); // 实际点击公共按钮，不能只调用控制器绕过属性透传。
+    verify(Boolean(cancelButton), '取消按钮未显示');
+    cancelButton!.click();
     await nextTick();
     verify(!dialog.open && document.activeElement === focusButton && !sentIdList.length, '取消未恢复焦点或发生写入');
     root.dispatchEvent(drag([markdown, plain, invalid], 'drop'));
@@ -130,6 +132,9 @@ async function runImportChecks(): Promise<void> {
     verify(!controller.importVisible.value && sentIdList.length === sentBeforeRead, '恢复期间仍允许导入');
     writesBlocked = false;
     controller.openFiles(Array.from({ length: 51 }, () => plain)); // 不读文件即拒绝超出数量上限。
+    await nextTick(); // 按钮禁用状态必须真正落到原生元素。
+    const submitButton = Array.from(dialog.querySelectorAll('button')).find((button) => button.textContent?.trim() === '导入');
+    verify(Boolean(submitButton?.disabled), '无可导入文件时公共按钮未透传禁用属性');
     verify(controller.pendingCount.value === 0 && controller.itemList.value.every((item) => item.status === 'invalid'), '数量超限未拒绝');
     controller.close();
     const largeFile = new File(['占位'], '大.md'); // 只伪造 size 元数据，避免为体积边界测试分配 20 MiB 内存。
