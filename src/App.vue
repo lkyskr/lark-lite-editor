@@ -1117,11 +1117,6 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
             <span>查找</span>
           </button>
 
-          <button type="button" class="topbar-action-btn" title="一键备份与恢复本地数据库" @click="handleOpenBackupModal">
-            <HardDrive :size="14" />
-            <span>备份</span>
-          </button>
-
           <button type="button" class="topbar-action-btn" title="导入本地 Markdown 文件到 SQLite" @click="fileInputRef?.click()">
             <Upload :size="14" />
             <span>导入 MD</span>
