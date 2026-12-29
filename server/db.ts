@@ -37,6 +37,19 @@ export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads'); // 定义本地图片
 export const DB_FILE_PATH = path.join(DATA_DIR, 'lark_lite.db'); // 定义标准 SQLite 3 单文件数据库路径
 
 let dbInstance: DatabaseSync | null = null; // 持有全局复用的原生 SQLite 数据库连接（D02）
+let activeDbFilePath: string = DB_FILE_PATH; // 记录当前实际打开的数据库物理路径
+let activeUploadsDir: string = UPLOADS_DIR; // 记录当前实际对应的上传图片目录
+
+/**
+ * 返回当前已打开数据库的物理路径与对应上传图片目录（便于备份恢复精确匹配当前库）
+ */
+export function getActiveDbPaths(): { dataDir: string; dbFilePath: string; uploadsDir: string } { // 导出活动路径查询函数
+  return { // 返回路径集合
+    dataDir: path.dirname(activeDbFilePath), // 当前数据目录
+    dbFilePath: activeDbFilePath, // 当前数据库路径
+    uploadsDir: activeUploadsDir, // 当前图片目录
+  }; // 返回结束
+} // 路径查询函数结束
 
 /**
  * 生成全局唯一的节点 ID（区分目录前缀与文档前缀）
@@ -146,8 +159,10 @@ export async function initDatabase(customDbPath?: string): Promise<void> { // �
   if (dbInstance) return; // 已初始化时直接复用现有连接（D02）
 
   const targetDbPath = customDbPath ? path.resolve(customDbPath) : DB_FILE_PATH; // 确定数据库目标路径
-  fs.mkdirSync(path.dirname(targetDbPath), { recursive: true }); // 确保数据库父目录存在
-  fs.mkdirSync(UPLOADS_DIR, { recursive: true }); // 确保上传图片目录存在
+  const targetDataDir = path.dirname(targetDbPath); // 确定对应数据根目录
+  const targetUploadsDir = customDbPath ? path.join(targetDataDir, 'uploads') : UPLOADS_DIR; // 确定对应图片目录
+  fs.mkdirSync(targetDataDir, { recursive: true }); // 确保数据库父目录存在
+  fs.mkdirSync(targetUploadsDir, { recursive: true }); // 确保上传图片目录存在
 
   let opened: DatabaseSync | null = null; // 临时持有待初始化连接
   try { // 初始化失败时确保关闭句柄且不覆盖原文件（D02）
@@ -172,6 +187,8 @@ export async function initDatabase(customDbPath?: string): Promise<void> { // �
     `); // 初始化主表与排序索引
 
     dbInstance = opened; // 登记全局复用连接
+    activeDbFilePath = targetDbPath; // 更新活动数据库路径
+    activeUploadsDir = targetUploadsDir; // 更新活动图片目录
     migrateSchemaIfNeeded(); // 原子事务兼容旧库升级目录字段（D03/D05）
     seedWelcomeDocumentIfEmpty(); // 仅空库时写入默认欢迎文档（D03）
   } catch (err) { // 启动失败安全释放句柄

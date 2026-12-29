@@ -16,6 +16,12 @@ import {
   UPLOADS_DIR, // 本地图片存储目录
   type DbDocument, // 文档类型
 } from './db'; // 从原生 SQLite 数据访问层导入函数
+import {
+  createConsistentBackup, // 一键 WAL 一致性完整备份（B02）
+  inspectBackup, // 恢复前校验备份（B03）
+  listBackups, // 查询本地备份列表
+  restoreFromBackup, // 自动备份当前库并安全恢复（B03）
+} from './backup'; // 从备份模块导入函数
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
@@ -149,6 +155,60 @@ app.post('/api/upload', (req: Request, res: Response) => { // 注册图片上传
     res.status(500).json({ error: '图片保存到本地硬盘失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 上传路由结束
+
+/**
+ * 获取本地备份列表接口（B02 / B03）
+ */
+app.get('/api/backups', (_req: Request, res: Response) => { // 注册备份列表路由
+  try { // 捕获异常
+    const backups = listBackups(); // 读取并校验本地备份列表
+    res.json({ backups }); // 返回列表
+  } catch (err) { // 异常处理
+    console.error('读取备份列表失败:', err); // 打印日志
+    res.status(500).json({ error: '读取备份列表失败' }); // 返回 500
+  } // 捕获结束
+}); // 备份列表路由结束
+
+/**
+ * 一键创建 WAL 一致性完整备份（数据库快照 + 图片 + 清单 B02）接口
+ */
+app.post('/api/backups', (_req: Request, res: Response) => { // 注册创建备份路由
+  try { // 捕获异常
+    const manifest = createConsistentBackup({ prefix: 'manual' }); // 执行一致性热备份
+    res.status(201).json({ manifest }); // 返回备份清单
+  } catch (err) { // 异常处理
+    console.error('创建备份失败:', err); // 打印日志
+    res.status(500).json({ error: err instanceof Error ? err.message : '创建备份失败' }); // 返回错误
+  } // 捕获结束
+}); // 创建备份路由结束
+
+/**
+ * 恢复前校验指定备份完整性、文档数与缺失图片接口（B03）
+ */
+app.get('/api/backups/:id/inspect', (req: Request, res: Response) => { // 注册备份校验路由
+  try { // 捕获异常
+    const backupId = String(req.params.id); // 读取备份标识
+    const result = inspectBackup(backupId); // 执行只读校验
+    res.json(result); // 返回校验详情
+  } catch (err) { // 异常处理
+    console.error('校验备份失败:', err); // 打印日志
+    res.status(400).json({ valid: false, error: err instanceof Error ? err.message : '校验备份失败' }); // 返回 400
+  } // 捕获结束
+}); // 校验路由结束
+
+/**
+ * 执行备份恢复（校验通过后先自动备份当前库，再替换恢复 B03）接口
+ */
+app.post('/api/backups/:id/restore', async (req: Request, res: Response) => { // 注册恢复路由
+  try { // 捕获异常
+    const backupId = String(req.params.id); // 读取备份标识
+    const result = await restoreFromBackup(backupId); // 执行安全恢复
+    res.json({ ok: true, ...result, docs: listDocuments() }); // 返回恢复摘要与最新文档列表
+  } catch (err) { // 异常处理（含损坏备份拒绝）
+    console.error('恢复备份失败:', err); // 打印日志
+    res.status(400).json({ error: err instanceof Error ? err.message : '恢复备份失败' }); // 返回 400 与原因
+  } // 捕获结束
+}); // 恢复路由结束
 
 /**
  * 先初始化原生 SQLite 数据库引擎，再启动 Express 本地监听服务并注册优雅退出钩子（D06）

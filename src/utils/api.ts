@@ -112,3 +112,73 @@ export async function uploadImageApi(dataUrl: string): Promise<string> { // 导�
     return dataUrl; // 降级返回原 DataURL 保证不丢图
   } // 异常捕获结束
 } // 图片上传结束
+
+/**
+ * 备份清单类型定义（供前端备份与恢复弹窗展示 B02/B03）
+ */
+export interface BackupManifestItem { // 导出备份清单类型
+  formatVersion: number; // 格式版本
+  backupId: string; // 备份目录标识
+  createdAt: string; // 创建时间
+  backupDir: string; // 目录路径
+  integrityCheck: string; // 完整性状态
+  totalNodes: number; // 总节点数
+  folderCount: number; // 文件夹数
+  documentCount: number; // 文档数
+  uploadFileCount: number; // 图片数
+  referencedUploads: string[]; // 引用图片
+  missingUploads: string[]; // 缺失图片
+} // 清单类型结束
+
+/**
+ * 备份校验结果类型定义（B03）
+ */
+export interface BackupInspectItem { // 导出校验结果类型
+  valid: boolean; // 是否有效可恢复
+  backupId: string; // 备份标识
+  error?: string; // 损坏原因
+  manifest?: BackupManifestItem; // 详细清单
+} // 校验类型结束
+
+/**
+ * 获取本地全部备份列表（B02 / B03）
+ */
+export async function listBackupsApi(): Promise<BackupInspectItem[]> { // 导出备份列表接口
+  const res = await fetch('/api/backups'); // 发起 GET 请求
+  if (!res.ok) throw new Error('读取备份列表失败'); // 校验状态
+  const data = (await res.json()) as { backups: BackupInspectItem[] }; // 解析 JSON
+  return data.backups; // 返回备份数组
+} // 备份列表接口结束
+
+/**
+ * 一键创建完整备份快照（B02）
+ */
+export async function createBackupApi(): Promise<BackupManifestItem> { // 导出创建备份接口
+  const res = await fetch('/api/backups', { method: 'POST' }); // 发起 POST 请求
+  if (!res.ok) { // 错误处理
+    const err = (await res.json().catch(() => ({}))) as { error?: string }; // 读取错误消息
+    throw new Error(err.error || '创建备份失败'); // 抛出异常
+  } // 判断结束
+  const data = (await res.json()) as { manifest: BackupManifestItem }; // 解析清单
+  return data.manifest; // 返回清单
+} // 创建备份接口结束
+
+/**
+ * 恢复前校验指定备份的完整性、文档数与缺失图片（B03）
+ */
+export async function inspectBackupApi(backupId: string): Promise<BackupInspectItem> { // 导出校验接口
+  const res = await fetch(`/api/backups/${encodeURIComponent(backupId)}/inspect`); // 发起 GET 请求
+  return (await res.json()) as BackupInspectItem; // 返回校验结果
+} // 校验接口结束
+
+/**
+ * 从指定备份安全恢复（后端自动先备份当前库再恢复，返回最新文档列表 B03）
+ */
+export async function restoreBackupApi(backupId: string): Promise<{ docs: DocItem[]; safetyBackup: BackupManifestItem }> { // 导出恢复接口
+  const res = await fetch(`/api/backups/${encodeURIComponent(backupId)}/restore`, { method: 'POST' }); // 发起 POST 请求
+  if (!res.ok) { // 损坏或失败时抛出明确提示
+    const err = (await res.json().catch(() => ({}))) as { error?: string }; // 解析错误体
+    throw new Error(err.error || '恢复备份失败'); // 抛出异常
+  } // 判断结束
+  return (await res.json()) as { docs: DocItem[]; safetyBackup: BackupManifestItem }; // 返回最新文档列表与安全备份信息
+} // 恢复接口结束

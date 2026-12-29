@@ -14,6 +14,7 @@ import {
   AlertTriangle, // 保存失败告警图标
   FileWarning, // 仅存本地草稿状态图标
   Database, // SQLite 数据库图标
+  HardDrive, // 备份与恢复图标
   ChevronRight, // 面包屑层级分隔箭头
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
@@ -22,11 +23,16 @@ import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画�
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/storage'; // 引入界面偏好工具
 import {
+  createBackupApi, // 一键完整备份（B02）
   createDocumentApi, // SQLite 新建文件夹/文档
   deleteDocumentApi, // SQLite 级联删除
   fetchDocumentsApi, // SQLite 加载全量节点
+  inspectBackupApi, // 恢复前校验备份（B03）
+  listBackupsApi, // 获取本地备份列表
   migrateLocalDocsApi, // 旧版 localStorage 自动迁移
+  restoreBackupApi, // 执行备份恢复（B03）
   updateDocumentApi, // SQLite 更新节点
+  type BackupInspectItem, // 备份校验结果类型
 } from './utils/api'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './utils/markdown'; // 引入 Markdown 转换工具
 import { DocumentSaveManager, type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
@@ -57,6 +63,10 @@ const draftModalOpen = ref(false); // 控制草稿预览与恢复弹窗开关（
 const migrationIssue = ref<Extract<LegacyMigrationResult, { status: 'parse-error' | 'request-error' }> | null>(null); // 旧数据迁移异常提示（S05）
 const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05）
 const conflictModalDocId = ref<string | null>(null); // 当前正在展示冲突处理弹窗的文档 ID（S08）
+const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B03）
+const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
+const backupBusy = ref(false); // 备份或恢复执行中状态
+const backupFeedback = ref<string | null>(null); // 备份/恢复操作结果反馈
 const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
 
 const editorRef = ref<Editor | null>(null); // 编辑器实例引用
@@ -580,6 +590,75 @@ function handleJumpToHeading(pos: number): void { // 定义大纲跳转函数
 function handleReloadPage(): void { // 定义重连刷新函数
   window.location.reload(); // 刷新页面重新连接
 } // 重连函数结束
+
+/**
+ * 打开备份与恢复弹窗并加载本地备份清单（B02/B03）
+ */
+async function handleOpenBackupModal(): Promise<void> { // 定义打开备份弹窗函数
+  backupModalOpen.value = true; // 打开弹窗
+  backupFeedback.value = null; // 清除旧提示
+  backupBusy.value = true; // 开启加载态
+  try { // 加载本地备份列表
+    backupList.value = await listBackupsApi(); // 拉取并校验列表
+  } catch (err) { // 异常处理
+    backupFeedback.value = err instanceof Error ? err.message : '读取备份列表失败'; // 展示错误
+  } finally { // 结束加载态
+    backupBusy.value = false; // 关闭加载态
+  } // finally 结束
+} // 打开备份弹窗结束
+
+/**
+ * 一键创建包含 WAL 一致性快照、图片与清单的完整备份（B02）
+ */
+async function handleCreateBackup(): Promise<void> { // 定义一键备份函数
+  if (backupBusy.value) return; // 防重复点击
+  backupBusy.value = true; // 开启忙碌态
+  backupFeedback.value = null; // 清除旧提示
+  try { // 先冲刷当前待保存内容再备份
+    await saveManager.flushAll(); // 冲刷未落盘修改
+    const manifest = await createBackupApi(); // 触发后端一致性热备份
+    backupList.value = await listBackupsApi(); // 刷新备份列表
+    backupFeedback.value = `备份成功：${manifest.backupId}（文档 ${manifest.documentCount} 篇，文件夹 ${manifest.folderCount} 个，图片 ${manifest.uploadFileCount} 张）`; // 成功提示
+  } catch (err) { // 异常处理
+    backupFeedback.value = err instanceof Error ? err.message : '创建备份失败'; // 展示错误
+  } finally { // 结束忙碌态
+    backupBusy.value = false; // 关闭忙碌态
+  } // finally 结束
+} // 一键备份结束
+
+/**
+ * 恢复指定备份：先调用只读校验展示文档数与缺失图片，二次确认后再安全恢复（B03）
+ */
+async function handleRestoreBackup(backupId: string): Promise<void> { // 定义备份恢复函数
+  if (backupBusy.value) return; // 防重入
+  backupBusy.value = true; // 开启忙碌态
+  backupFeedback.value = null; // 清除旧提示
+  try { // 第一步：恢复前只读校验
+    const check = await inspectBackupApi(backupId); // 请求后端校验
+    if (!check.valid || !check.manifest) { // 损坏备份明确拒绝
+      backupFeedback.value = `无法恢复该备份：${check.error || '备份文件已损坏'}`; // 展示失败原因
+      return; // 终止恢复
+    } // 校验结束
+
+    const missingText = check.manifest.missingUploads.length > 0 // 构造缺失图片告警文案
+      ? `\n注意：检测到 ${check.manifest.missingUploads.length} 张引用图片缺失（${check.manifest.missingUploads.slice(0, 3).join('、')}）。` // 缺失告警
+      : '\n所有引用图片均完整。'; // 图片完整提示
+    const confirmMsg = `确定要从备份「${backupId}」恢复吗？\n校验通过：文档 ${check.manifest.documentCount} 篇、文件夹 ${check.manifest.folderCount} 个。${missingText}\n\n恢复前系统会自动为当前数据创建一份安全备份。`; // 二次确认文案
+    if (!window.confirm(confirmMsg)) return; // 取消恢复
+
+    const res = await restoreBackupApi(backupId); // 执行安全恢复
+    syncServerVersions(res.docs); // 同步恢复后的文档版本号
+    documents.value = res.docs; // 替换文档列表
+    const editable = res.docs.filter((d) => !d.isFolder); // 筛选可编辑文档
+    if (editable.length > 0) activeDocId.value = editable[0].id; // 切换到首篇文档
+    backupList.value = await listBackupsApi(); // 刷新列表（包含刚生成的安全备份）
+    backupFeedback.value = `恢复成功！当前库已自动留存安全备份：${res.safetyBackup.backupId}`; // 反馈成功
+  } catch (err) { // 异常处理
+    backupFeedback.value = err instanceof Error ? err.message : '恢复备份失败'; // 展示错误
+  } finally { // 结束忙碌态
+    backupBusy.value = false; // 关闭忙碌态
+  } // finally 结束
+} // 备份恢复结束
 </script>
 
 <template>
@@ -682,6 +761,11 @@ function handleReloadPage(): void { // 定义重连刷新函数
             style="display: none"
             @change="handleImportMarkdown"
           />
+          <button type="button" class="topbar-action-btn" title="一键备份与恢复本地数据库" @click="handleOpenBackupModal">
+            <HardDrive :size="14" />
+            <span>备份</span>
+          </button>
+
           <button type="button" class="topbar-action-btn" title="导入本地 Markdown 文件到 SQLite" @click="fileInputRef?.click()">
             <Upload :size="14" />
             <span>导入 MD</span>
@@ -832,6 +916,56 @@ function handleReloadPage(): void { // 定义重连刷新函数
           <button type="button" class="topbar-action-btn is-danger" @click="handleConflictForceOverwrite">
             确认覆盖服务端
           </button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="backupModalOpen" class="lark-modal-backdrop" @click.self="backupModalOpen = false">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="本地数据库备份与恢复">
+        <div class="lark-modal-header">
+          <h3>本地数据库备份与恢复</h3>
+          <button type="button" class="topbar-action-btn" @click="backupModalOpen = false">关闭</button>
+        </div>
+        <p class="lark-modal-desc">
+          一键备份会使用 SQLite 在线快照机制导出完整数据库、图片及版本清单；恢复前会自动校验完整性并为当前数据创建安全备份，损坏的备份不会被允许覆盖现有数据。
+        </p>
+        <div class="draft-candidate-actions" style="justify-content: flex-start; margin-bottom: 12px">
+          <button type="button" class="topbar-action-btn is-primary" :disabled="backupBusy" @click="handleCreateBackup">
+            {{ backupBusy ? '处理中...' : '立即创建完整备份' }}
+          </button>
+        </div>
+        <div v-if="backupFeedback" class="draft-candidate-preview" style="margin-bottom: 12px">
+          {{ backupFeedback }}
+        </div>
+        <div class="draft-candidate-list">
+          <div v-if="backupList.length === 0" class="draft-candidate-preview">
+            暂无本地备份记录，点击上方按钮即可创建第一份完整备份。
+          </div>
+          <div v-for="item in backupList" :key="item.backupId" class="draft-candidate-item">
+            <div class="draft-candidate-head">
+              <span class="draft-candidate-title">{{ item.backupId }}</span>
+              <span class="draft-candidate-time">
+                {{ item.manifest ? formatDraftTime(Date.parse(item.manifest.createdAt)) : '校验失败' }}
+              </span>
+            </div>
+            <div v-if="!item.valid || !item.manifest" class="draft-newer-warning">
+              备份不可用：{{ item.error || '文件损坏' }}
+            </div>
+            <div v-else class="draft-candidate-preview">
+              完整性：{{ item.manifest.integrityCheck }} ｜ 文档：{{ item.manifest.documentCount }} 篇 ｜ 文件夹：{{ item.manifest.folderCount }} 个 ｜ 图片：{{ item.manifest.uploadFileCount }} 张
+              <span v-if="item.manifest.missingUploads.length > 0"> ｜ 缺失图片：{{ item.manifest.missingUploads.length }} 张</span>
+            </div>
+            <div class="draft-candidate-actions">
+              <button
+                type="button"
+                class="topbar-action-btn"
+                :disabled="backupBusy || !item.valid"
+                @click="handleRestoreBackup(item.backupId)"
+              >
+                校验并恢复
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -15,6 +15,11 @@ import {
   listDocuments, // 查询列表
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
+import {
+  createConsistentBackup, // WAL 一致性完整备份（B02）
+  inspectBackup, // 恢复前校验（B03）
+  restoreFromBackup, // 安全恢复（B03）
+} from '../server/backup'; // 导入备份与恢复模块
 
 /**
  * 创建独立临时数据库文件路径并在结束时自动清理
@@ -175,3 +180,46 @@ test('Q04/D05: 递归删除与批量导入在原子事务内中途失败整体�
     ctx.cleanup(); // 清理
   } // finally 结束
 }); // 用例 4 结束
+
+test('Q04/B02/B03: WAL 运行中一键热备份、恢复前校验、损坏备份拒绝覆盖与安全恢复', async () => { // 用例 5：B02 与 B03
+  const ctx = createTempDbPath('lark-q04-b02-'); // 隔离数据库临时目录
+  const backupRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-q04-backups-')); // 独立备份根目录
+
+  try { // 执行备份与恢复全流程验证
+    await initDatabase(ctx.dbPath); // 在隔离目录建库
+    const doc = createDocument({ // 写入包含图片引用的测试文档
+      title: '备份前文档', // 标题
+      content: '<p>正文与图片 <img src="/uploads/demo.png" /></p>', // 引用图片
+    }); // 写入结束
+    const uploadsDir = path.join(ctx.dir, 'uploads'); // 隔离图片目录
+    fs.writeFileSync(path.join(uploadsDir, 'demo.png'), Buffer.from('fake-png-bytes')); // 写入图片文件
+
+    const manifest = createConsistentBackup({ prefix: 'test', customRoot: backupRoot }); // B02：WAL 运行中热备份
+    assert.equal(manifest.integrityCheck, 'ok'); // 快照完整性 ok
+    assert.equal(manifest.documentCount, 2); // 欢迎文档 + 测试文档
+    assert.equal(manifest.uploadFileCount, 1); // 图片已复制
+    assert.deepEqual(manifest.missingUploads, []); // 引用图片零缺失
+
+    // 修改当前库并制造一个损坏备份，验证 B03 损坏备份绝不覆盖现有数据
+    updateDocument(doc.id, { title: '备份后的新标题' }); // 更新当前库
+    const brokenId = 'broken-backup'; // 损坏备份目录名
+    const brokenDir = path.join(backupRoot, brokenId); // 损坏目录路径
+    fs.mkdirSync(brokenDir, { recursive: true }); // 创建目录
+    fs.writeFileSync(path.join(brokenDir, 'lark_lite.db'), Buffer.from('corrupted-bytes')); // 写入损坏库
+
+    const brokenCheck = inspectBackup(brokenId, backupRoot); // 校验损坏备份
+    assert.equal(brokenCheck.valid, false); // 明确判为无效
+    await assert.rejects(() => restoreFromBackup(brokenId, backupRoot), /拒绝恢复/); // 拒绝恢复
+    assert.equal(listDocuments().find((d) => d.id === doc.id)?.title, '备份后的新标题'); // 当前数据完好未被覆盖
+
+    // 从有效备份恢复：自动生成 pre-restore 安全备份并准确回滚数据
+    const restored = await restoreFromBackup(manifest.backupId, backupRoot); // 执行安全恢复
+    assert.ok(restored.safetyBackup.backupId.startsWith('pre-restore-')); // 已自动备份恢复前的当前库
+    assert.equal(listDocuments().find((d) => d.id === doc.id)?.title, '备份前文档'); // 数据已准确恢复
+    assert.equal(fs.existsSync(path.join(uploadsDir, 'demo.png')), true); // 图片已恢复
+    assert.equal(checkDatabaseIntegrity(), 'ok'); // 恢复后完整性 ok
+  } finally { // 清理全部临时目录
+    ctx.cleanup(); // 关闭连接并删除数据目录
+    fs.rmSync(backupRoot, { recursive: true, force: true }); // 删除备份目录
+  } // finally 结束
+}); // 用例 5 结束
