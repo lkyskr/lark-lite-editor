@@ -8,5 +8,8 @@ useDocuments 管理文档状态，保存队列、本地草稿、旧数据迁移�
 - [recentDocs.ts](recentDocs.ts)
 - [saveManager.ts](saveManager.ts)
 - [useDocuments.ts](useDocuments.ts)
+- [useDocumentImport.ts](useDocumentImport.ts) · 全局拖入监听、确认和逐项导入队列，工作区显式启动和释放
+- [importFiles.ts](importFiles.ts) · 文件类型、体积限制及 UTF-8 文本转换
+- [types.ts](types.ts) · 导入队列和工作区回调契约
 
 [返回上级目录](../README.md)

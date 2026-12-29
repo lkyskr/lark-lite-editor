@@ -31,6 +31,7 @@ const props = defineProps<{ // 声明侧边栏接收的属性
 
 const emit = defineEmits<{ // 声明向 App 派发的目录树管理事件
   (e: 'select-doc', id: string): void; // 选中文档
+  (e: 'select-folder', id: string): void; // 用户点击文件夹，通知工作区固定导入的默认位置。
   (e: 'open-global-search'): void; // 点击左上角搜索框唤出全局搜索文档弹窗
   (e: 'create-doc', parentId: string | null): void; // 新建文档
   (e: 'create-folder', parentId: string | null): void; // 新建文件夹
@@ -152,6 +153,12 @@ function toggleFolderExpand(folderId: string): void { // 定义切换折叠函�
   collapsedIds.value = next; // 更新状态
   saveCollapsedFolderIds(next); // 持久化
 } // 切换结束
+
+/** folderId 为用户点击的文件夹；展开折叠与导入位置选择共用同一次明确操作。 */
+function handleSelectFolder(folderId: string): void {
+  toggleFolderExpand(folderId); // 保留原有目录点击行为。
+  emit('select-folder', folderId); // 只通知用户操作，不把自动展开祖先误当成选择。
+}
 
 /**
  * 强制展开指定文件夹
@@ -368,7 +375,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
           :editing-id="editingId"
           :editing-title="editingTitle"
           @select-doc="emit('select-doc', $event)"
-          @toggle-folder="toggleFolderExpand"
+          @toggle-folder="handleSelectFolder"
           @create-doc="handleCreateDocInFolder"
           @create-folder="handleCreateFolderInFolder"
           @start-rename="startInlineRename"

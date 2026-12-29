@@ -8,6 +8,8 @@ import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/workspace/Sidebar.vue'; // 引入多层级目录树侧边栏
 import AppRail from './components/workspace/AppRail.vue'; // 引入最左侧一级应用导航栏
+import DocumentImport from './components/documents/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
+import { useDocumentImport } from './features/documents/useDocumentImport'; // 全局导入队列独立管理文件及写入状态。
 const TaskSidebar = defineAsyncComponent(() => import('./components/tasks/TaskSidebar.vue')); // 首次显示时再加载 TaskSidebar，后续复用模块。
 import TasksWorkspace from './components/tasks/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
 const ReminderCenterModal = defineAsyncComponent(() => import('./components/tasks/ReminderCenterModal.vue')); // 首次显示时再加载 ReminderCenterModal，后续复用模块。
@@ -23,7 +25,7 @@ import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/doc
 import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入任务提醒调度工具
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/preferences/storage'; // 引入界面偏好工具
 import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
-import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './features/editor/markdown'; // 引入 Markdown 转换工具
+import { downloadMarkdownFile, htmlToMarkdown } from './features/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
 import { type DocPatch, type DocSaveSnapshot } from './features/documents/saveManager'; // 引入按文档隔离的串行保存队列管理器
 import { detectDraftRecoveryCandidates, extractPlainTextPreview, loadAllDrafts, removeLocalDraft, type DraftRecoveryCandidate } from './features/documents/draftStorage'; // 引入异常退出草稿存储工具（S04）
@@ -37,6 +39,7 @@ import { useBackup } from './features/backup/useBackup'; // 引入独立业务�
 const workspace = useDocuments(); // 整个组件生命周期只创建一次文档状态。
 const { documents, activeDocId, saveSnapshots, draftCandidates, conflictModalDocId, serverUpdatedAtMap, loadedContentIds, syncServerVersions, saveManager } = workspace; // 每个工作区共享一个文档队列。
 const isLoading = ref(true); // 首屏连接 SQLite 加载状态
+const selectedFolderId = ref<string | null>(null); // 最近点击的文件夹作为导入位置，打开文档或切换模块后清除。
 const loadError = ref<string | null>(null); // 连接错误提示
 
 const sidebarOpen = ref(true); // 左侧目录树展开状态
@@ -177,7 +180,28 @@ const railOpenedDocs = computed<Array<{ id: string; title: string }>>(() => { //
 const { tasks, taskLists, taskScope, taskSubTab, taskStatusFilter, taskGroupMode, taskSearchQuery, taskNowMs, tasksWorkspaceRef, reminderCenterOpen, reminderInbox, desktopNotifPermission, activeToast, unreadReminderCount, refreshTasksData, handleSelectTaskScope, handleCreateTaskList, handleRenameTaskList, handleArchiveTaskList, handleDeleteTaskList, handleQuickCreateTask, handleInlineUpdateTask, handleCreateAndAssignList, handleDeleteTask, handleToggleTaskComplete, handleClaimedReminders, markReminderReadLocal, handleOpenReminderTask, handleCompleteTaskFromReminder, handleSnoozeTaskFromReminder, handleEnableDesktopNotification, handlePreviewReminderToast } = useTasks(activeView, handleSwitchAppModule); // 任务列表与提醒交互。
 const { hasOlder, loadOlder, historyOpen, historyVersions, historyLoading, historyRestoring, handleOpenHistoryViewer, handleSaveManualVersion, handleRestoreHistoryVersion } = useHistory(workspace, activeDoc, moreMenuOpen); // 版本列表与还原。
 const { trashItems, trashBusy, trashTopEntries, handleOpenTrashPage, handleRestoreTrashItems, handlePurgeTrashItems } = useTrash(workspace, activeView, activeDoc, findBarOpen, failedPopoverOpen); // 回收站子树操作。
-const { handleImageCleanup, backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup } = useBackup(workspace, isLoading, refreshTasksData, () => { activeContentLoadSeq += 1; }); // 备份创建与整库恢复。
+const { handleImageCleanup, backupModalOpen, backupList, scheduleStatus, backupBusy, handleOpenBackupModal, handleCreateBackup, handleRestoreBackup } = useBackup(workspace, isLoading, refreshTasksData, () => { activeContentLoadSeq += 1; }, () => documentImport.importLoading.value); // 恢复与导入互斥，防止新文档写入被整库替换。
+
+const documentImport = useDocumentImport({
+  getDefaultParentId: () => activeView.value === 'editor'
+    ? selectedFolderId.value ?? activeDoc.value?.parentId ?? null : null, // 非文档页使用根目录，选择文件夹优先。
+  isBlocked: () => isLoading.value || backupBusy.value || Boolean(loadError.value), // 初始加载及备份操作期间不写入。
+  onCreated: (doc) => {
+    if (!documents.value.some((item) => item.id === doc.id)) {
+      documents.value = [doc, ...documents.value]; // 只追加新文档，重试结果不覆盖已经开始编辑的正文。
+      loadedContentIds.add(doc.id);
+      syncServerVersions([doc]); // 登记新文档基线，后续自动保存继续使用乐观锁。
+    }
+  },
+  onOpen: handleSelectDoc, // 保留原有跨文档保存与切换隔离。
+});
+
+watch(activeView, () => { selectedFolderId.value = null; }); // 切换模块后清除旧文件夹选择。
+
+/** folderId 为侧栏中用户主动点击的文件夹，用于下一次导入默认位置。 */
+function handleSelectImportFolder(folderId: string): void {
+  selectedFolderId.value = folderId; // 保留当前编辑文档，仅改变导入的默认目录。
+}
 
 const breadcrumbFolders = computed<DocItem[]>(() => { // 回溯当前文档的祖先文件夹路径链
   if (!activeDoc.value) return []; // 无文档返回空
@@ -235,7 +259,7 @@ function collectSubtreeIds(rootId: string): string[] { // 定义子树收集函�
  * 页面关闭前及时冲刷未落盘修改，并在仍有未同步数据时提示拦截
  */
 function handleBeforeUnload(event: BeforeUnloadEvent): void { // 定义卸载前钩子
-  if (saveManager.hasAnyUnsavedChanges()) { // 存在未落盘修改时冲刷并提示
+  if (saveManager.hasAnyUnsavedChanges() || documentImport.importLoading.value) { // 未落盘编辑或导入进行中时提示，避免用户误以为已全部保存。
     void saveManager.flushAll(); // 尽力触发同步
     event.preventDefault(); // 触发浏览器离开确认提示
     event.returnValue = ''; // 兼容旧版浏览器提示
@@ -304,6 +328,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷
 } // 快捷键处理结束
 
 onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正文（M05），并绑定关闭前保存保护
+  documentImport.start(); // 工作区生命周期内仅安装一次全局文件监听。
   window.addEventListener('beforeunload', handleBeforeUnload); // 注册卸载保护
   window.addEventListener('keydown', handleGlobalKeydown); // 注册全局快捷键（E01）
   window.addEventListener('lark:open-doc-ref', handleOpenDocRefPicker); // 监听斜杠菜单唤出文档引用选择器（M09）
@@ -368,6 +393,7 @@ onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正
 }); // onMounted 结束
 
 onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
+  documentImport.dispose(); // 移除文件拖拽监听并隔离未完成导入响应。
   window.removeEventListener('beforeunload', handleBeforeUnload); // 解绑卸载钩子
   window.removeEventListener('keydown', handleGlobalKeydown); // 解绑快捷键监听
   window.removeEventListener('lark:open-doc-ref', handleOpenDocRefPicker); // 解绑文档引用事件（M09）
@@ -380,6 +406,7 @@ onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
  * 切换当前打开文档（独立冲刷上一篇文档并按需拉取目标文档正文，快速切换防旧响应覆盖 S03/M05）
  */
 function handleSelectDoc(nextId: string): void { // 定义切换文档函数
+  selectedFolderId.value = null; // 主动打开文档后，导入默认位置回到文档所在目录。
   const wasInTrash = activeView.value === 'trash'; // 记录切换前是否处于回收站页面
   activeView.value = 'editor'; // 切回文档编辑视图
   recordOpenedDoc(nextId); // 每次打开或切回文档均按操作时间置顶
@@ -716,37 +743,14 @@ function handleExportCurrentMarkdown(): void { // 定义导出当前文档函数
   if (activeDoc.value) void handleExportSpecificDoc(activeDoc.value); // 复用导出逻辑
 } // 导出结束
 
-/**
- * 导入本地 Markdown 文件到当前文档所在目录
- */
-function handleImportMarkdown(event: Event): void { // 定义导入 Markdown 函数
-  const input = event.target as HTMLInputElement; // 强转输入元素
-  const file = input.files?.[0]; // 读取选中文件
-  if (!file) return; // 未选退出
-
-  const reader = new FileReader(); // 创建文件读取器
-  reader.onload = async () => { // 读取完成回调
-    const rawText = typeof reader.result === 'string' ? reader.result : ''; // 提取纯文本
-    const { title, html } = markdownToHtml(rawText); // 解析为标题与 HTML
-    const fallbackTitle = file.name.replace(/\.(md|markdown|txt)$/i, ''); // 文件名兜底
-    try { // 写入 SQLite
-      const created = await createDocumentApi({ // 新建文档
-        title: title === '导入的文档' ? fallbackTitle : title, // 文档标题
-        content: html, // 正文 HTML
-        isFolder: false, // 文档节点
-        parentId: activeDoc.value?.parentId ?? null, // 导入到当前所在目录
-      }); // 创建结束
-      documents.value = [created, ...documents.value]; // 插入列表
-      loadedContentIds.add(created.id); // 导入结果已包含完整正文。
-      syncServerVersions([created]);
-      activeDocId.value = created.id; // 切换打开
-    } catch (err) { // 异常处理
-      console.error('导入 Markdown 失败:', err); // 打印日志
-    } // 捕获结束
-  }; // onload 结束
-  reader.readAsText(file, 'utf-8'); // 按 UTF-8 读取
-  input.value = ''; // 重置选择框
-} // 导入结束
+/** event 为文件选择事件；按钮与拖拽共享校验、确认、重试及创建入口。 */
+function handleImportMarkdown(event: Event): void {
+  const input = event.target as HTMLInputElement; // 原生文件选择器在此事件内可读取文件。
+  if (input.files?.length) {
+    documentImport.openFiles(Array.from(input.files)); // 只打开确认窗口，不立即写库。
+  }
+  input.value = ''; // 允许取消或失败后重新选择同一文件。
+}
 
 /**
  * 点击右侧大纲条目平滑滚动定位至目标标题
@@ -958,6 +962,8 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 </script>
 
 <template>
+  <!-- 全局入口独立于加载态和当前页面，避免切换任务或回收站后监听失效。 -->
+  <DocumentImport :state="documentImport" :document-list="documents" @open-document="handleSelectDoc" />
   <div v-if="isLoading" class="lark-status-screen">
     <Database :size="28" />
     <span>正在连接本地 SQLite 数据库...</span>
@@ -1009,6 +1015,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
       :is-open="sidebarOpen"
       :is-trash-active="activeView === 'trash'"
       @select-doc="handleSelectDoc"
+      @select-folder="handleSelectImportFolder"
       @open-global-search="globalSearchOpen = true"
       @create-doc="handleCreateDoc"
       @create-folder="handleCreateFolder"
@@ -1131,6 +1138,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             ref="fileInputRef"
             type="file"
             accept=".md,.markdown,.txt"
+            multiple
             style="display: none"
             @change="handleImportMarkdown"
           />
@@ -1144,9 +1152,9 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             <span>搜索</span>
           </ActionButton>
 
-          <ActionButton type="button" title="导入本地 Markdown 文件到 SQLite" @click="fileInputRef?.click()">
+          <ActionButton type="button" title="导入 Markdown 或 TXT 文档" @click="fileInputRef?.click()">
             <Upload :size="14" />
-            <span>导入 MD</span>
+            <span>导入文档</span>
           </ActionButton>
 
           <ActionButton type="button" title="导出为 Markdown 文件" @click="handleExportCurrentMarkdown">

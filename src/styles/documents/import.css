@@ -1,0 +1,83 @@
+/* 全局外部文件提示覆盖页面，但不改变应用内拖拽的命中目标。 */
+.document-drop-overlay {
+  position: fixed; /* 覆盖任务、回收站及文档工作区。 */
+  inset: 12px; /* 与窗口四边保持 12 像素留白。 */
+  z-index: 2000; /* 高于页面工具栏，原生模态弹窗由浏览器顶层管理。 */
+  pointer-events: none; /* 禁止提示层制造 dragleave/dragenter 循环。 */
+  display: flex; /* 提示文字居中并纵向排列。 */
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px; /* 标题与格式提示间隔 12 像素。 */
+  border: 2px dashed var(--brand-primary); /* 虚线表示可复制到应用中的文件。 */
+  border-radius: 12px;
+  background: var(--bg-active); /* 使用主题激活底色。 */
+  color: var(--text-primary);
+}
+
+/* 确认及结果弹窗限制到视口内，文件名和失败原因允许换行。 */
+.document-import-dialog {
+  width: min(640px, calc(100vw - 40px)); /* 窄屏两边至少各留 20 像素。 */
+  max-height: calc(100vh - 48px); /* 高度超过可视区域时滚动整个弹窗。 */
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 24px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-popup);
+  font: inherit; /* 与工作区字体保持一致。 */
+  overflow-wrap: anywhere;
+}
+
+.document-import-dialog::backdrop {
+  background: rgb(0 0 0 / 35%); /* 降低背景干扰，点击背景不取消正在写入的导入。 */
+}
+
+.document-import-dialog h2 {
+  margin-top: 0; /* 首行标题与弹窗上内边距对齐。 */
+  font-size: 20px;
+}
+
+.document-import-dialog select {
+  display: block; /* 标签和选择器独占一行。 */
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-page);
+  color: var(--text-primary);
+}
+
+.document-import-list {
+  max-height: 40vh; /* 大批次列表独立滚动，底部操作保持可达。 */
+  overflow: auto;
+  list-style: none;
+  padding: 0;
+}
+
+.document-import-list li {
+  display: flex; /* 文件名、体积和结果纵向分组。 */
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.document-import-list p {
+  margin: 0; /* 失败详情与所属文件紧邻。 */
+}
+
+.document-import-error {
+  color: var(--danger-color); /* 错误同时有文字描述，不只依赖颜色。 */
+}
+
+.document-import-dialog footer {
+  display: flex; /* 取消与导入操作并排，窄屏允许换行。 */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

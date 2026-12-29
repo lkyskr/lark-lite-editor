@@ -8,8 +8,8 @@ import { createBackupApi, inspectBackupApi, listBackupsApi, restoreBackupApi, ty
 
 import { useDocuments } from '../documents/useDocuments'; // 组合文档与保存状态。
 
-/** 备份创建与整库恢复。参数 workspace、isLoading、refreshTasksData、invalidate 由根组件注入，返回视图状态与操作。 */
-export function useBackup(workspace: ReturnType<typeof useDocuments>, isLoading: Ref<boolean>, refreshTasksData: () => Promise<void>, invalidate: () => void) {
+/** 备份创建与整库恢复。workspace 为文档会话，isLoading 控制编辑器挂载，refreshTasksData 同步任务，invalidate 隔离旧响应，isImporting 检查外部导入写入；返回状态与操作。 */
+export function useBackup(workspace: ReturnType<typeof useDocuments>, isLoading: Ref<boolean>, refreshTasksData: () => Promise<void>, invalidate: () => void, isImporting: () => boolean = () => false) {
   const { documents, activeDocId, saveManager, serverUpdatedAtMap, loadedContentIds, syncServerVersions } = workspace; // 复用当前工作区文档与队列。
   const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B03）
   const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
@@ -60,6 +60,10 @@ export function useBackup(workspace: ReturnType<typeof useDocuments>, isLoading:
    */
   async function handleRestoreBackup(backupId: string): Promise<void> { // 定义备份恢复函数
     if (backupBusy.value) return; // 防重入
+    if (isImporting()) {
+      showMessage('请等待文件导入结束后再恢复备份', 'error'); // 在恢复锁生效前拒绝与导入交叉执行。
+      return;
+    }
     backupBusy.value = true; // 开启忙碌态
     try { // 第一步：恢复前只读校验
       const check = await inspectBackupApi(backupId); // 请求后端校验

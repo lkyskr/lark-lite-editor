@@ -12,5 +12,6 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["server/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"]
+  "include": ["server/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["tests/**/*.browser.ts"]
 }

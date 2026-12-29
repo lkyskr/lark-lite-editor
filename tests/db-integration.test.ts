@@ -1,4 +1,5 @@
 import { scanUnusedImages, cleanupImages } from '../server/services/images/imageCleanup'; // 验证清理前二次核对。
+import { importFile, FileImportError } from '../server/services/documents/importFile'; // 验证导入重试与重名保护，不使用真实资料库。
 import { historyDetail, historyPage } from '../server/repositories/history'; // 校验分页面与按需正文。
 import assert from 'node:assert/strict'; // 引入严格断言模块
 import fs from 'node:fs'; // 引入文件系统模块
@@ -6,6 +7,9 @@ import os from 'node:os'; // 引入系统临时目录模块
 import path from 'node:path'; // 引入路径处理模块
 import { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 驱动用于构造旧库与校验
 import test from 'node:test'; // 引入 Node.js 原生测试框架
+import express from 'express'; // 为新增导入路由创建独立临时 HTTP 服务。
+import { once } from 'node:events'; // 等待监听就绪后发送请求。
+import { documentsRouter } from '../server/routes/documents/documents'; // 复用实际路由检查状态码和契约。
 import {
   checkDatabaseIntegrity, // 数据库完整性检查
   closeDatabase, // 关闭连接
@@ -37,6 +41,64 @@ import {
   inspectBackup, // 恢复前校验（B03）
   restoreFromBackup, // 安全恢复（B03）
 } from '../server/services/backup/backup'; // 导入备份与恢复模块
+
+/** K15：真实 HTTP、数据库和快照共用隔离目录，验证响应丢失后的固定 ID 重试。 */
+test('K15: 导入目录校验、重名、幂等重试、快照失败回滚及重启读取', async () => {
+  const temporary = createTempDbPath('lark-file-import-'); // 独占资料库，失败后也清理。
+  const app = express(); // 临时服务不加载备份调度或真实上传路径。
+  app.use(express.json({ limit: '25mb' }));
+  app.use(documentsRouter);
+  const server = app.listen(0, '127.0.0.1'); // 系统分配空闲端口，避免占用用户开发服务。
+  try {
+    await initDatabase(temporary.dbPath);
+    await once(server, 'listening'); // 只有端口就绪后才发请求。
+    const address = server.address(); // 获取本测试的实际端口。
+    assert.ok(address && typeof address !== 'string');
+    const baseUrl = `http://127.0.0.1:${address.port}/api/docs/import-file`; // 固定为新导入接口。
+    const folder = createDocument({ isFolder: true, title: '导入目标' });
+    const original = createDocument({ title: '相同标题', parentId: folder.id, content: '<p>原文</p>' }); // 已有文档绝不覆盖。
+    const payload = { id: 'import_11111111-1111-4111-8111-111111111111', title: '相同标题',
+      content: '<p>导入正文</p>', parentId: folder.id }; // 固定请求 ID 模拟同一文件的多次提交。
+    const response = await fetch(baseUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    assert.equal(response.status, 201);
+    const created = (await response.json() as { doc: { title: string } }).doc; // 响应保留原文档结构。
+    assert.equal(created.title, '相同标题（2）');
+    const repeat = importFile({ ...payload, content: '<p>不应覆盖</p>' }); // 假定第一次响应未到客户端，重试相同 ID。
+    assert.equal(repeat.content, payload.content);
+    assert.equal(listDocumentMetas().filter((item) => item.id === payload.id).length, 1);
+    assert.equal(getDocumentById(original.id)?.content, '<p>原文</p>');
+    assert.equal(listDocumentVersions(payload.id).length, 1); // 幂等重试不新增历史版本。
+    const nextPayload = { ...payload, id: 'import_22222222-2222-4222-8222-222222222222' }; // 另一个文件同标题递增。
+    assert.equal(importFile(nextPayload).title, '相同标题（3）');
+    for (const parentId of ['missing', original.id]) { // 缺失目录和普通文档都必须拒绝。
+      const invalid = await fetch(baseUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...payload, id: 'import_33333333-3333-4333-8333-333333333333', parentId }) });
+      assert.equal(invalid.status, 400);
+    }
+    const failedId = 'import_44444444-4444-4444-8444-444444444444'; // 用于模拟文档插入后历史写入失败。
+    getDb().exec("CREATE TRIGGER fail_file_history BEFORE INSERT ON document_versions BEGIN SELECT RAISE(ABORT, 'test'); END;");
+    assert.throws(() => importFile({ ...payload, id: failedId }));
+    assert.equal(getDocumentById(failedId), null); // 文档和快照一起回滚，不留下半成功节点。
+    getDb().exec('DROP TRIGGER fail_file_history');
+    assert.equal(importFile({ ...payload, id: failedId }).content, payload.content); // 故障解除后可用同一 ID 重试。
+    assert.throws(() => importFile({ ...payload, id: 'invalid' }), FileImportError); // 禁止任意 ID 占用现有节点。
+    assert.throws(() => importFile({ ...payload, content: 'x'.repeat(20 * 1024 * 1024 + 1) }),
+      (error: unknown) => error instanceof FileImportError && error.status === 413); // 服务端独立限制转换后体积。
+    deleteDocument(folder.id); // 目录在确认后被其他窗口移入回收站。
+    assert.throws(() => importFile(payload), (error: unknown) => error instanceof FileImportError && error.status === 409); // 已删除导入记录重试不能静默复活。
+    assert.throws(() => importFile({ ...payload, id: 'import_55555555-5555-4555-8555-555555555555' }), FileImportError);
+    const rootPayload = { ...payload, id: 'import_66666666-6666-4666-8666-666666666666', parentId: null }; // 用户改选根目录后创建。
+    importFile(rootPayload);
+    closeDatabase();
+    await initDatabase(temporary.dbPath); // 关闭和重开后核对正文及真实位置。
+    assert.equal(getDocumentById(rootPayload.id)?.content, rootPayload.content);
+    assert.equal(getDocumentById(rootPayload.id)?.parentId, null);
+    assert.equal(listDocumentVersions(rootPayload.id).length, 1);
+  } finally {
+    await new Promise<void>((resolveClose) => server.close(() => resolveClose())); // 请求完成后关闭本测试服务。
+    temporary.cleanup(); // 先关闭数据库，再移除隔离目录。
+  }
+});
 
 /**
  * 创建独立临时数据库文件路径并在结束时自动清理

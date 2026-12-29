@@ -20,3 +20,4 @@
 @import './tasks/popovers.css';
 @import './common/responsive.css';
 @import './documents/references.css';
+@import './documents/import.css'; /* 全局文件拖入提示和导入确认，选择器仅作用于导入组件。 */

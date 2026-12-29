@@ -14,7 +14,22 @@ import {
 } from '../../db'; // 文档读写、排序与迁移所需的业务接口。
 import { validateImport } from '../../validation/importDocuments'; // 检查请求字段与批次内重复 ID。
 import { migrateDocuments } from '../../services/documents/importDocuments'; // 校验目录关系并提交。
+import { importFile, FileImportError } from '../../services/documents/importFile'; // 独立导入入口提供重试幂等和同名保护。
 export const documentsRouter = Router(); // 由服务入口统一挂载。
+
+/** 导入一个已转换文件；请求 ID 在重试间保持不变，已有导入只返回结果。 */
+documentsRouter.post('/api/docs/import-file', (req: Request, res: Response) => {
+  try {
+    res.status(201).json({ doc: importFile(req.body) }); // 同步服务完成校验及文档与历史的事务写入。
+  } catch (error) {
+    if (error instanceof FileImportError) {
+      res.status(error.status).json({ error: error.message }); // 输入及目录错误保留可操作原因。
+      return;
+    }
+    log('error', '导入文件失败', error); // 不把文件名或正文放入日志操作名。
+    res.status(500).json({ error: '导入失败，请重试' }); // 意外故障保留重试能力。
+  }
+});
 
 /**
  * 获取全部文档列表接口（支持 ?metaOnly=1 仅返回目录元数据以实现按需加载正文 M05）
