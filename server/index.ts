@@ -6,6 +6,7 @@ import {
   createDocument, // 新建文档
   DB_FILE_PATH, // 数据库路径常量
   deleteDocument, // 删除文档
+  DocumentConflictError, // 多窗口版本冲突异常
   importDocumentsBatch, // 批量迁移文档
   initDatabase, // 异步初始化 SQLite 数据库
   listDocuments, // 查询文档列表
@@ -55,19 +56,28 @@ app.post('/api/docs', (req: Request, res: Response) => { // 注册新建文档�
 }); // 新建路由结束
 
 /**
- * 更新指定文档（标题、图标、正文或置顶状态）接口
+ * 更新指定文档（标题、图标、正文、父目录或置顶状态，支持多窗口乐观锁冲突检测 S08）接口
  */
 app.put('/api/docs/:id', (req: Request, res: Response) => { // 注册更新文档路由
   try { // 捕获异常
     const docId = String(req.params.id); // 读取路径中的文档 ID
-    const patch = req.body as Partial<DbDocument>; // 读取更新字段
-    const updated = updateDocument(docId, patch); // 更新 SQLite 记录
+    const body = req.body as Partial<DbDocument> & { expectedUpdatedAt?: number; force?: boolean }; // 读取更新字段与乐观锁参数
+    const { expectedUpdatedAt, force, ...patch } = body; // 分离控制字段与文档补丁
+    const updated = updateDocument(docId, patch, { expectedUpdatedAt, force }); // 更新 SQLite 记录
     if (!updated) { // 文档不存在时返回 404
       res.status(404).json({ error: '文档不存在' }); // 返回未找到响应
       return; // 终止处理
     } // 判空结束
     res.json({ doc: updated }); // 返回更新后的文档
-  } catch (err) { // 异常处理（包含非法循环移动校验错误）
+  } catch (err) { // 异常处理（包含 409 版本冲突与 400 非法循环移动）
+    if (err instanceof DocumentConflictError) { // 多窗口版本冲突返回 409 与服务端最新文档
+      res.status(409).json({ // 返回 409 Conflict
+        error: err.message, // 冲突说明
+        code: 'CONFLICT', // 冲突错误码
+        serverDoc: err.serverDoc, // 服务端最新文档快照
+      }); // 响应结束
+      return; // 终止处理
+    } // 冲突分支结束
     console.error('更新文档失败:', err); // 打印错误日志
     const message = err instanceof Error ? err.message : '保存文档失败'; // 提取友好错误文案
     res.status(400).json({ error: message }); // 返回错误状态与原因

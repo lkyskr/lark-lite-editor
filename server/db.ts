@@ -224,11 +224,25 @@ export function createDocument(
 } // 新建函数结束
 
 /**
- * 局部更新指定 ID 节点的字段（含重命名与移动父目录）并刷新修改时间
+ * 多窗口并发编辑版本冲突异常类（携带服务端最新文档快照供前端展示对比 S08）
+ */
+export class DocumentConflictError extends Error { // 导出版本冲突异常类
+  public readonly serverDoc: DbDocument; // 服务端当前最新文档记录
+
+  constructor(serverDoc: DbDocument) { // 构造函数
+    super('文档已在其他窗口被修改，请查看冲突后选择另存副本或确认覆盖'); // 友好中文报错
+    this.name = 'DocumentConflictError'; // 设置异常名称
+    this.serverDoc = serverDoc; // 保存服务端快照
+  } // 构造函数结束
+} // 冲突异常类结束
+
+/**
+ * 局部更新指定 ID 节点的字段（含重命名、移动父目录与乐观锁冲突检测 S08）并刷新修改时间
  */
 export function updateDocument(
   id: string, // 目标节点 ID
   patch: Partial<Pick<DbDocument, 'title' | 'icon' | 'content' | 'pinned' | 'parentId'>>, // 待更新字段
+  options?: { expectedUpdatedAt?: number; force?: boolean }, // 可选乐观锁版本校验参数
 ): DbDocument | null { // 返回更新后的节点或 null
   const db = getDb(); // 获取数据库实例
   const stmt = db.prepare( // 查询旧记录
@@ -242,6 +256,14 @@ export function updateDocument(
   } // 不存在判断结束
   const existing = mapRowObject(stmt.getAsObject()); // 提取旧记录
   stmt.free(); // 释放句柄
+
+  if ( // 多窗口乐观锁校验：非强制覆盖且携带了预期版本号时，版本号不一致直接抛出冲突异常
+    !options?.force && // 未显式强制覆盖
+    typeof options?.expectedUpdatedAt === 'number' && // 携带了有效基线时间戳
+    existing.updatedAt !== options.expectedUpdatedAt // 服务端已被其他窗口更新
+  ) { // 冲突分支开始
+    throw new DocumentConflictError(existing); // 抛出携带服务端快照的冲突异常
+  } // 冲突校验结束
 
   let nextParentId = existing.parentId; // 默认保持原父目录
   if (patch.parentId !== undefined) { // 若请求修改父目录
@@ -260,7 +282,7 @@ export function updateDocument(
     isFolder: existing.isFolder, // 节点类型不可变
     parentId: nextParentId, // 最新父目录 ID
     createdAt: existing.createdAt, // 保留创建时间
-    updatedAt: Date.now(), // 刷新更新时间
+    updatedAt: Math.max(Date.now(), existing.updatedAt + 1), // 保证每次更新版本号严格单调递增
   }; // 合并结束
 
   db.run( // 提交 SQL 更新

@@ -559,6 +559,12 @@ html, body, #root { /* 根容器满屏铺开 */
   border-color: rgba(245, 74, 69, 0.4); /* 淡红边框 */
 } /* 危险按钮结束 */
 
+.conflict-compare-grid { /* 多窗口冲突双版本对比网格布局（S08） */
+  display: grid; /* 网格布局 */
+  grid-template-columns: 1fr 1fr; /* 两列等宽对比 */
+  gap: 12px; /* 列间距 */
+} /* 对比网格结束 */
+
 .topbar-word-count { /* 字数统计标签 */
   font-size: 12px; /* 小字号 */
   color: var(--text-muted); /* 弱化灰字 */

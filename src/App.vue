@@ -32,6 +32,7 @@ import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './utils/ma
 import { DocumentSaveManager, type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
 import {
   detectDraftRecoveryCandidates, // 启动时检测可恢复草稿
+  extractPlainTextPreview, // 提取正文纯文本预览摘要
   loadAllDrafts, // 读取本地全部草稿
   removeLocalDraft, // 清除单篇草稿
   saveLocalDraft, // 保存单篇草稿
@@ -55,6 +56,7 @@ const draftCandidates = ref<DraftRecoveryCandidate[]>([]); // 启动时检测到
 const draftModalOpen = ref(false); // 控制草稿预览与恢复弹窗开关（S04）
 const migrationIssue = ref<Extract<LegacyMigrationResult, { status: 'parse-error' | 'request-error' }> | null>(null); // 旧数据迁移异常提示（S05）
 const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05）
+const conflictModalDocId = ref<string | null>(null); // 当前正在展示冲突处理弹窗的文档 ID（S08）
 const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
 
 const editorRef = ref<Editor | null>(null); // 编辑器实例引用
@@ -74,7 +76,8 @@ function syncServerVersions(docs: DocItem[]): void { // 定义服务端版本号
  */
 const saveManager = new DocumentSaveManager({ // 创建保存管理器实例
   debounceMs: 600, // 保持 600ms 防抖间隔
-  persist: (docId, patch) => updateDocumentApi(docId, patch), // 绑定 SQLite PUT 更新接口
+  persist: (docId, patch, options) => updateDocumentApi(docId, patch, options), // 绑定 SQLite PUT 更新接口并透传乐观锁参数（S08）
+  getExpectedUpdatedAt: (docId) => serverUpdatedAtMap.get(docId), // 提供本地已知的服务端最新版本号（S08）
   onSaved: (docId, savedDoc) => { // 服务端保存成功时同步更新本地元数据时间戳
     serverUpdatedAtMap.set(docId, savedDoc.updatedAt); // 更新已知服务端版本号
     documents.value = documents.value.map((item) => // 仅同步服务端时间戳，避免覆盖期间新输入的本地文本
@@ -83,6 +86,10 @@ const saveManager = new DocumentSaveManager({ // 创建保存管理器实例
   }, // onSaved 结束
   onStateChange: (snapshots) => { // 任意文档保存状态变化时刷新响应式快照
     saveSnapshots.value = snapshots; // 更新全量快照字典
+    const currentId = activeDocId.value; // 读取当前文档 ID
+    if (currentId && snapshots[currentId]?.isConflict) { // 当前文档触发多窗口冲突时自动弹出冲突处理窗（S08）
+      conflictModalDocId.value = currentId; // 锁定待处理冲突文档 ID
+    } // 冲突检测结束
   }, // onStateChange 结束
   onDraftChange: (docId, mergedPatch) => { // 本地存在未落盘脏数据时即时写入草稿防异常退出丢失（S04）
     const baseUpdatedAt = serverUpdatedAtMap.get(docId) ?? Date.now(); // 读取编辑基线时间戳
@@ -111,14 +118,24 @@ const activeSaveSnapshot = computed<DocSaveSnapshot>(() => { // 计算当前激�
   }; // 默认快照结束
 }); // activeSaveSnapshot 结束
 
-const activeSaveLabel = computed<string>(() => { // 根据五种状态生成可辨识中文提示文案（S07）
+const activeSaveLabel = computed<string>(() => { // 根据五种状态生成可辨识中文提示文案（S07/S08）
   const snap = activeSaveSnapshot.value; // 读取当前文档状态
+  if (snap.isConflict) return '多窗口版本冲突'; // 明确标出多窗口冲突状态（S08）
   if (snap.status === 'unsaved') return '未保存'; // 等待防抖或尚未提交
   if (snap.status === 'saving') return '保存中...'; // 正在请求后端
   if (snap.status === 'error') return snap.lastError ? `保存失败：${snap.lastError}` : '保存失败'; // 失败及原因
   if (snap.status === 'local-draft') return '仅存本地草稿'; // 仅存在本地草稿尚未同步
   return '已同步到 SQLite'; // 已安全落盘
 }); // activeSaveLabel 结束
+
+const conflictContext = computed<{ localDoc: DocItem; serverDoc: DocItem } | null>(() => { // 计算当前待处理的多窗口冲突对比数据（S08）
+  const id = conflictModalDocId.value; // 读取弹窗绑定的文档 ID
+  if (!id) return null; // 未打开弹窗返回空
+  const snap = saveSnapshots.value[id]; // 读取保存状态快照
+  const localDoc = documents.value.find((d) => d.id === id); // 读取本地文档对象
+  if (!snap?.isConflict || !snap.serverDoc || !localDoc) return null; // 非冲突状态返回空
+  return { localDoc, serverDoc: snap.serverDoc }; // 返回本地与服务端双版本对比数据
+}); // conflictContext 结束
 
 const otherIssueDocs = computed<Array<{ doc: DocItem; snapshot: DocSaveSnapshot }>>(() => { // 汇总除当前文档外所有保存失败或仅存草稿的文档（S03/S07）
   const currentId = activeDoc.value?.id; // 当前文档 ID
@@ -330,6 +347,56 @@ async function handleRetryLegacyMigration(): Promise<void> { // 定义重试迁�
 function formatDraftTime(ts: number): string { // 定义时间格式化函数
   return new Date(ts).toLocaleString('zh-CN', { hour12: false }); // 返回本地日期时间
 } // 格式化函数结束
+
+/**
+ * 多窗口冲突处理一：将本地修改另存为独立副本，同时原文档采用服务端最新版本（S08）
+ */
+async function handleConflictSaveAsCopy(): Promise<void> { // 定义另存冲突副本函数
+  const ctx = conflictContext.value; // 读取冲突上下文
+  if (!ctx) return; // 无冲突退出
+  try { // 新建冲突副本
+    const copy = await createDocumentApi({ // 创建副本保存本地修改
+      title: `${ctx.localDoc.title || '无标题文档'}（冲突副本）`, // 清晰标注冲突副本
+      icon: ctx.localDoc.icon, // 复用图标
+      content: ctx.localDoc.content, // 保留本地完整正文
+      isFolder: false, // 文档节点
+      parentId: ctx.localDoc.parentId, // 置于同级目录
+    }); // 创建结束
+    serverUpdatedAtMap.set(copy.id, copy.updatedAt); // 记录副本基线版本
+    serverUpdatedAtMap.set(ctx.serverDoc.id, ctx.serverDoc.updatedAt); // 同步原文档为服务端最新版本
+    documents.value = [ // 更新列表：加入副本并将原文档恢复为服务端最新版本
+      copy, // 新建冲突副本
+      ...documents.value.map((item) => (item.id === ctx.serverDoc.id ? ctx.serverDoc : item)), // 原文档切回服务端最新版
+    ]; // 列表更新结束
+    saveManager.discardPending(ctx.localDoc.id); // 清理原文档冲突与待发补丁
+    conflictModalDocId.value = null; // 关闭冲突弹窗
+    activeDocId.value = copy.id; // 切换到新保存的冲突副本供继续编辑
+  } catch (err) { // 异常处理
+    console.error('另存冲突副本失败:', err); // 打印日志
+  } // 捕获结束
+} // 另存副本函数结束
+
+/**
+ * 多窗口冲突处理二：明确确认以本地内容强制覆盖服务端版本（S08）
+ */
+async function handleConflictForceOverwrite(): Promise<void> { // 定义强制覆盖函数
+  const ctx = conflictContext.value; // 读取冲突上下文
+  if (!ctx) return; // 无冲突退出
+  conflictModalDocId.value = null; // 关闭弹窗
+  await saveManager.retry(ctx.localDoc.id, { force: true }); // 携带强制覆盖标识重新提交
+} // 强制覆盖函数结束
+
+/**
+ * 多窗口冲突处理三：放弃本地修改并采用服务端最新版本（S08）
+ */
+function handleConflictUseServer(): void { // 定义采用服务端版本函数
+  const ctx = conflictContext.value; // 读取冲突上下文
+  if (!ctx) return; // 无冲突退出
+  serverUpdatedAtMap.set(ctx.serverDoc.id, ctx.serverDoc.updatedAt); // 更新基线版本号
+  documents.value = documents.value.map((item) => (item.id === ctx.serverDoc.id ? ctx.serverDoc : item)); // 用服务端版本替换本地内容
+  saveManager.discardPending(ctx.localDoc.id); // 清空待发队列与草稿
+  conflictModalDocId.value = null; // 关闭弹窗
+} // 采用服务端版本结束
 
 /**
  * 在指定父目录（或根目录）下新建空白文档（不阻塞或丢弃其他文档的未保存状态 S03）
@@ -572,7 +639,15 @@ function handleReloadPage(): void { // 定义重连刷新函数
             <FileWarning v-else :size="13" />
             <span>{{ activeSaveLabel }}</span>
             <button
-              v-if="activeSaveSnapshot.status === 'error' || activeSaveSnapshot.status === 'local-draft' || activeSaveSnapshot.status === 'unsaved'"
+              v-if="activeSaveSnapshot.isConflict"
+              type="button"
+              class="save-status-action-btn"
+              @click="conflictModalDocId = activeDoc.id"
+            >
+              查看冲突
+            </button>
+            <button
+              v-else-if="activeSaveSnapshot.status === 'error' || activeSaveSnapshot.status === 'local-draft' || activeSaveSnapshot.status === 'unsaved'"
               type="button"
               class="save-status-action-btn"
               @click="handleRetrySave(activeDoc.id)"
@@ -712,6 +787,51 @@ function handleReloadPage(): void { // 定义重连刷新函数
               </button>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="conflictContext" class="lark-modal-backdrop" @click.self="conflictModalDocId = null">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="多窗口编辑冲突处理">
+        <div class="lark-modal-header">
+          <h3>检测到多窗口编辑冲突</h3>
+          <button type="button" class="topbar-action-btn" @click="conflictModalDocId = null">稍后处理</button>
+        </div>
+        <p class="lark-modal-desc">
+          该文档已在其他标签页或窗口更新，本次保存已暂停以防覆盖他人修改。请对比下方两个版本后选择处理方式：
+        </p>
+        <div class="conflict-compare-grid">
+          <div class="draft-candidate-item">
+            <div class="draft-candidate-head">
+              <span class="draft-candidate-title">当前窗口版本</span>
+              <span class="draft-candidate-time">{{ conflictContext.localDoc.title || '无标题文档' }}</span>
+            </div>
+            <div class="draft-candidate-preview">
+              {{ extractPlainTextPreview(conflictContext.localDoc.content, 220) }}
+            </div>
+          </div>
+          <div class="draft-candidate-item">
+            <div class="draft-candidate-head">
+              <span class="draft-candidate-title">服务端最新版本</span>
+              <span class="draft-candidate-time">
+                {{ conflictContext.serverDoc.title || '无标题文档' }} · {{ formatDraftTime(conflictContext.serverDoc.updatedAt) }}
+              </span>
+            </div>
+            <div class="draft-candidate-preview">
+              {{ extractPlainTextPreview(conflictContext.serverDoc.content, 220) }}
+            </div>
+          </div>
+        </div>
+        <div class="draft-candidate-actions" style="margin-top: 14px">
+          <button type="button" class="topbar-action-btn" @click="handleConflictUseServer">
+            采用服务端版本
+          </button>
+          <button type="button" class="topbar-action-btn is-primary" @click="handleConflictSaveAsCopy">
+            另存为副本
+          </button>
+          <button type="button" class="topbar-action-btn is-danger" @click="handleConflictForceOverwrite">
+            确认覆盖服务端
+          </button>
         </div>
       </div>
     </div>

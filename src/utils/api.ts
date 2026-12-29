@@ -27,18 +27,41 @@ export async function createDocumentApi(
 } // 新建接口结束
 
 /**
- * 局部更新 SQLite 中指定节点的字段（含重命名、移动父目录、正文与置顶）
+ * 前端多窗口版本冲突异常类（对应后端 HTTP 409 Conflict 响应 S08）
+ */
+export class DocumentConflictClientError extends Error { // 导出客户端版本冲突异常类
+  public readonly isConflict = true as const; // 冲突特征标识位（供 saveManager 识别）
+  public readonly serverDoc?: DocItem; // 服务端返回的最新文档快照
+
+  constructor(message: string, serverDoc?: DocItem) { // 构造函数
+    super(message); // 传入错误消息
+    this.name = 'DocumentConflictClientError'; // 设置异常名称
+    this.serverDoc = serverDoc; // 保存服务端文档
+  } // 构造函数结束
+} // 客户端冲突异常类结束
+
+/**
+ * 局部更新 SQLite 中指定节点的字段（含重命名、移动父目录、正文、置顶与乐观锁版本校验 S08）
  */
 export async function updateDocumentApi(
   id: string, // 目标节点 ID
   patch: Partial<Pick<DocItem, 'title' | 'icon' | 'content' | 'pinned' | 'parentId'>>, // 局部更新字段
+  options?: { expectedUpdatedAt?: number; force?: boolean }, // 可选乐观锁参数
 ): Promise<DocItem> { // 导出更新节点接口
+  const payload: Record<string, unknown> = { ...patch }; // 组装请求体
+  if (options?.expectedUpdatedAt !== undefined) payload.expectedUpdatedAt = options.expectedUpdatedAt; // 携带基线版本号
+  if (options?.force) payload.force = true; // 携带强制覆盖标识
+
   const res = await fetch(`/api/docs/${encodeURIComponent(id)}`, { // 发起 PUT 请求
     method: 'PUT', // 请求方法
     headers: { 'Content-Type': 'application/json' }, // 指定 JSON 请求头
-    body: JSON.stringify(patch), // 序列化更新内容
+    body: JSON.stringify(payload), // 序列化更新内容与控制参数
   }); // 请求结束
-  if (!res.ok) { // 状态异常时提取后端错误说明
+  if (res.status === 409) { // 检测到多窗口版本冲突（S08）
+    const conflictBody = (await res.json().catch(() => ({}))) as { error?: string; serverDoc?: DocItem }; // 解析冲突响应
+    throw new DocumentConflictClientError(conflictBody.error || '文档已在其他窗口更新', conflictBody.serverDoc); // 抛出冲突异常
+  } // 冲突判断结束
+  if (!res.ok) { // 其他状态异常时提取后端错误说明
     const errBody = (await res.json().catch(() => ({}))) as { error?: string }; // 尝试读取错误信息
     throw new Error(errBody.error || '保存失败'); // 抛出明确错误
   } // 错误判断结束
