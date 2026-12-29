@@ -8,6 +8,9 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "typecheck:client": "vue-tsc --noEmit",
+    "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
+    "check": "npm run typecheck:client && npm run typecheck:server && vite build",
     "preview": "vite preview",
     "backup:pre-migration": "tsx scripts/backup-verify.ts",
     "test:save": "tsx --test tests/save-recovery.test.ts"
