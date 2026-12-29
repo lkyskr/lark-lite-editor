@@ -1,6 +1,6 @@
-import fs from 'node:fs'; // 引入文件系统模块用于读写标准 .db 文件
+import fs from 'node:fs'; // 引入文件系统模块用于确保数据与上传目录存在
 import path from 'node:path'; // 引入路径处理模块
-import initSqlJs, { type Database } from 'sql.js'; // 引入纯 WebAssembly 版标准 SQLite 3 引擎
+import { DatabaseSync } from 'node:sqlite'; // 引入 Node.js 原生内置 SQLite 3 同步驱动（D02）
 
 /**
  * 数据库树节点记录模型接口（统一承载文件夹与文档，支持无限层级嵌套）
@@ -17,15 +17,26 @@ export interface DbDocument { // 导出文档/文件夹节点接口
   updatedAt: number; // 最后更新时间戳（毫秒）
 } // 接口定义结束
 
+/**
+ * 多窗口并发编辑版本冲突异常类（携带服务端最新文档快照供前端展示对比 S08）
+ */
+export class DocumentConflictError extends Error { // 导出版本冲突异常类
+  public readonly serverDoc: DbDocument; // 服务端当前最新文档记录
+
+  constructor(serverDoc: DbDocument) { // 构造函数
+    super('文档已在其他窗口被修改，请查看冲突后选择另存副本或确认覆盖'); // 友好中文报错
+    this.name = 'DocumentConflictError'; // 设置异常名称
+    this.serverDoc = serverDoc; // 保存服务端快照
+  } // 构造函数结束
+} // 冲突异常类结束
+
 export const DATA_DIR = process.env.LARK_DATA_DIR // 优先使用环境变量指定的隔离数据目录（供测试或自定义存储）
   ? path.resolve(process.env.LARK_DATA_DIR) // 解析自定义数据目录绝对路径
   : path.resolve(process.cwd(), 'data'); // 默认使用项目根目录下的 data/ 目录
 export const UPLOADS_DIR = path.join(DATA_DIR, 'uploads'); // 定义本地图片上传目录（data/uploads/）
 export const DB_FILE_PATH = path.join(DATA_DIR, 'lark_lite.db'); // 定义标准 SQLite 3 单文件数据库路径
 
-fs.mkdirSync(UPLOADS_DIR, { recursive: true }); // 确保 data/ 与 data/uploads/ 目录已创建
-
-let dbInstance: Database | null = null; // 持有全局已初始化的 SQLite 数据库实例
+let dbInstance: DatabaseSync | null = null; // 持有全局复用的原生 SQLite 数据库连接（D02）
 
 /**
  * 生成全局唯一的节点 ID（区分目录前缀与文档前缀）
@@ -37,28 +48,37 @@ function generateId(isFolder = false): string { // 定义 ID 生成函数
 } // ID 生成函数结束
 
 /**
- * 获取已就绪的 SQLite 实例（未初始化时抛出明确异常）
+ * 获取已就绪的原生 SQLite 连接实例（未初始化时抛出明确异常）
  */
-function getDb(): Database { // 定义数据库实例访问器
+export function getDb(): DatabaseSync { // 导出数据库实例访问器
   if (!dbInstance) { // 尚未初始化保护
     throw new Error('SQLite 数据库尚未初始化，请先调用 initDatabase()'); // 抛出异常
   } // 判空结束
-  return dbInstance; // 返回实例
+  return dbInstance; // 返回复用连接
 } // 访问器结束
 
 /**
- * 将内存中的 SQLite 数据库通过临时文件原子替换落盘到 data/lark_lite.db
+ * 在单个原子写事务内执行回调，任意步骤抛错时自动整体回滚（D05）
  */
-function persistDatabaseToDisk(): void { // 定义数据库落盘函数
-  const db = getDb(); // 获取数据库实例
-  const binary = db.export(); // 导出标准 SQLite 3 二进制字节流
-  const tempPath = `${DB_FILE_PATH}.tmp`; // 构造临时文件路径防止写入中断损坏主库
-  fs.writeFileSync(tempPath, Buffer.from(binary)); // 先写入临时文件
-  fs.renameSync(tempPath, DB_FILE_PATH); // 原子重命名覆盖目标 .db 文件
-} // 落盘函数结束
+export function runInTransaction<T>(fn: (db: DatabaseSync) => T): T { // 导出原子事务包装函数
+  const db = getDb(); // 获取复用连接
+  db.exec('BEGIN IMMEDIATE'); // 开启立即写锁事务避免并发升级死锁
+  try { // 执行事务体
+    const result = fn(db); // 执行业务写入逻辑
+    db.exec('COMMIT'); // 全部成功则提交事务
+    return result; // 返回执行结果
+  } catch (err) { // 任意异常立即回滚
+    try { // 保护性回滚避免掩盖原始异常
+      db.exec('ROLLBACK'); // 回滚本次事务全部变更
+    } catch { // 若事务已自动回滚则忽略
+      // 忽略二次回滚错误
+    } // 保护性回滚结束
+    throw err; // 向上抛出原始错误
+  } // 捕获结束
+} // 原子事务包装函数结束
 
 /**
- * 将 sql.js 查出的行对象映射为标准驼峰 DbDocument
+ * 将原生 node:sqlite 查出的行对象映射为标准驼峰 DbDocument
  */
 function mapRowObject(row: Record<string, unknown>): DbDocument { // 定义查询行映射函数
   return { // 返回标准化节点对象
@@ -75,41 +95,35 @@ function mapRowObject(row: Record<string, unknown>): DbDocument { // 定义查�
 } // 映射函数结束
 
 /**
- * 自动检测并补全旧版数据库表缺失的多层级目录字段（is_folder 与 parent_id）
+ * 在单个原子事务内自动检测并补全旧版数据库表缺失的多层级目录字段（D03 / D05）
  */
 function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函数
-  const db = getDb(); // 获取数据库实例
-  const stmt = db.prepare('PRAGMA table_info(documents)'); // 查询现有表字段信息
-  const existingCols = new Set<string>(); // 收集已有列名集合
-  while (stmt.step()) { // 遍历字段描述行
-    const row = stmt.getAsObject(); // 读取单行元信息
-    if (row.name) existingCols.add(String(row.name)); // 记录列名
-  } // 遍历结束
-  stmt.free(); // 释放句柄
+  runInTransaction((db) => { // 整个结构升级纳入原子事务
+    const cols = db.prepare('PRAGMA table_info(documents)').all() as Array<Record<string, unknown>>; // 查询现有表字段信息
+    const existingCols = new Set<string>(cols.map((c) => String(c.name ?? ''))); // 收集已有列名集合
 
-  if (!existingCols.has('is_folder')) { // 缺失文件夹标识列时自动增量添加
-    db.run('ALTER TABLE documents ADD COLUMN is_folder INTEGER NOT NULL DEFAULT 0'); // 添加 is_folder 列
-  } // is_folder 检查结束
-  if (!existingCols.has('parent_id')) { // 缺失父节点列时自动增量添加
-    db.run('ALTER TABLE documents ADD COLUMN parent_id TEXT DEFAULT NULL'); // 添加 parent_id 列
-  } // parent_id 检查结束
-  db.run('CREATE INDEX IF NOT EXISTS idx_documents_parent ON documents (parent_id)'); // 为父节点外键建立索引加速树构建
+    if (!existingCols.has('is_folder')) { // 缺失文件夹标识列时自动增量添加
+      db.exec('ALTER TABLE documents ADD COLUMN is_folder INTEGER NOT NULL DEFAULT 0'); // 添加 is_folder 列
+    } // is_folder 检查结束
+    if (!existingCols.has('parent_id')) { // 缺失父节点列时自动增量添加
+      db.exec('ALTER TABLE documents ADD COLUMN parent_id TEXT DEFAULT NULL'); // 添加 parent_id 列
+    } // parent_id 检查结束
+    db.exec('CREATE INDEX IF NOT EXISTS idx_documents_parent ON documents (parent_id)'); // 为父节点外键建立索引加速树构建
+  }); // 事务结束
 } // 表结构迁移函数结束
 
 /**
  * 当数据库首次为空时，自动写入一篇 SQLite 版欢迎引导文档
  */
 function seedWelcomeDocumentIfEmpty(): void { // 定义默认种子文档初始化函数
-  const db = getDb(); // 获取数据库实例
-  const stmt = db.prepare('SELECT COUNT(*) AS total FROM documents'); // 统计节点总数
-  stmt.step(); // 读取首行
-  const total = Number(stmt.getAsObject().total ?? 0); // 提取数量
-  stmt.free(); // 释放语句句柄
-  if (total > 0) return; // 已有数据时跳过
+  const db = getDb(); // 获取数据库连接
+  const row = db.prepare('SELECT COUNT(*) AS total FROM documents').get() as Record<string, unknown> | undefined; // 统计节点总数
+  const total = Number(row?.total ?? 0); // 提取数量
+  if (total > 0) return; // 已有数据时跳过，避免重复插入（D03）
 
   const now = Date.now(); // 获取当前时间戳
   const welcomeHtml = [ // 组装默认欢迎引导 HTML
-    '<p>欢迎使用 <strong>LarkLite</strong>！当前已接入 <strong>SQLite 本地数据库</strong>，并支持左侧<strong>多层级文件夹 / 文档目录树</strong>。</p>', // 说明段落
+    '<p>欢迎使用 <strong>LarkLite</strong>！当前已接入 <strong>原生 SQLite 本地数据库</strong>，并支持左侧<strong>多层级文件夹 / 文档目录树</strong>。</p>', // 说明段落
     '<div data-callout="true" data-theme="blue" data-emoji="📁"><p><strong>多层级目录使用技巧：</strong>点击左侧顶部的文件夹图标可创建目录；鼠标悬停在文件夹上可直接新建子文档、子文件夹或重命名；还可以直接拖拽文档到任意文件夹中归类！</p></div>', // 蓝色高亮块
     '<h2>✨ 已支持的类飞书能力</h2>', // 二级标题
     '<ul data-type="taskList">', // 待办列表开始
@@ -119,59 +133,84 @@ function seedWelcomeDocumentIfEmpty(): void { // 定义默认种子文档初始�
     '</ul>', // 待办列表结束
   ].join(''); // 拼接 HTML
 
-  db.run( // 写入欢迎文档
+  db.prepare( // 写入欢迎文档
     'INSERT INTO documents (id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [generateId(false), '欢迎使用 LarkLite（SQLite 版）', '📘', welcomeHtml, 1, 0, null, now, now], // 绑定参数数组
-  ); // 插入结束
-  persistDatabaseToDisk(); // 立即落盘保存
+  ).run(generateId(false), '欢迎使用 LarkLite（SQLite 版）', '📘', welcomeHtml, 1, 0, null, now, now); // 执行参数化插入
 } // 种子初始化函数结束
 
 /**
- * 异步初始化 SQLite 3 引擎、加载已有 .db 文件并确保表结构就绪
+ * 初始化原生 SQLite 文件直连引擎、配置 WAL/FULL/锁等待参数并确保表结构就绪（D02/D03/D06）
+ * 若已有连接处于打开状态则复用；若打开或初始化失败不会覆盖原有磁盘文件
  */
-export async function initDatabase(): Promise<void> { // 导出异步初始化入口
-  const SQL = await initSqlJs(); // 加载 SQLite 3 WebAssembly 运行时
-  if (fs.existsSync(DB_FILE_PATH)) { // 若硬盘已存在历史数据库文件则加载
-    const fileBuffer = fs.readFileSync(DB_FILE_PATH); // 读取二进制 .db 文件
-    dbInstance = new SQL.Database(new Uint8Array(fileBuffer)); // 恢复完整 SQLite 数据库
-  } else { // 首次启动时创建全新数据库
-    dbInstance = new SQL.Database(); // 初始化空库
-  } // 加载判断结束
+export async function initDatabase(customDbPath?: string): Promise<void> { // 导出异步初始化入口（保持向后兼容签名）
+  if (dbInstance) return; // 已初始化时直接复用现有连接（D02）
 
-  dbInstance.run(`
-    CREATE TABLE IF NOT EXISTS documents (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL DEFAULT '无标题文档',
-      icon TEXT NOT NULL DEFAULT '📄',
-      content TEXT NOT NULL DEFAULT '<p></p>',
-      pinned INTEGER NOT NULL DEFAULT 0,
-      is_folder INTEGER NOT NULL DEFAULT 0,
-      parent_id TEXT DEFAULT NULL,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_documents_sort ON documents (pinned DESC, updated_at DESC);
-  `); // 初始化主表与排序索引
+  const targetDbPath = customDbPath ? path.resolve(customDbPath) : DB_FILE_PATH; // 确定数据库目标路径
+  fs.mkdirSync(path.dirname(targetDbPath), { recursive: true }); // 确保数据库父目录存在
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true }); // 确保上传图片目录存在
 
-  migrateSchemaIfNeeded(); // 自动兼容旧库升级目录字段
-  seedWelcomeDocumentIfEmpty(); // 若为空库则写入默认欢迎文档
-  persistDatabaseToDisk(); // 确保物理 .db 文件已落盘
+  let opened: DatabaseSync | null = null; // 临时持有待初始化连接
+  try { // 初始化失败时确保关闭句柄且不覆盖原文件（D02）
+    opened = new DatabaseSync(targetDbPath); // 直连物理 .db 文件（空目录自动建库，已有库直接打开）
+    opened.exec('PRAGMA busy_timeout = 5000;'); // 设置 5 秒锁等待上限（D06）
+    opened.exec('PRAGMA journal_mode = WAL;'); // 启用预写日志模式提升并发读写与崩溃安全性（D06）
+    opened.exec('PRAGMA synchronous = FULL;'); // 开启完整同步落盘保障单机断电/强杀数据安全（D06）
+
+    opened.exec(`
+      CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '无标题文档',
+        icon TEXT NOT NULL DEFAULT '📄',
+        content TEXT NOT NULL DEFAULT '<p></p>',
+        pinned INTEGER NOT NULL DEFAULT 0,
+        is_folder INTEGER NOT NULL DEFAULT 0,
+        parent_id TEXT DEFAULT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_documents_sort ON documents (pinned DESC, updated_at DESC);
+    `); // 初始化主表与排序索引
+
+    dbInstance = opened; // 登记全局复用连接
+    migrateSchemaIfNeeded(); // 原子事务兼容旧库升级目录字段（D03/D05）
+    seedWelcomeDocumentIfEmpty(); // 仅空库时写入默认欢迎文档（D03）
+  } catch (err) { // 启动失败安全释放句柄
+    dbInstance = null; // 重置全局引用
+    if (opened) { // 关闭半初始化连接
+      try { opened.close(); } catch { /* 忽略关闭异常 */ } // 安全关闭
+    } // 关闭判断结束
+    throw err; // 抛出异常由调用方处理
+  } // 捕获结束
 } // 初始化入口结束
+
+/**
+ * 优雅关闭原生 SQLite 数据库连接（D06：供进程退出与测试清理使用）
+ */
+export function closeDatabase(): void { // 导出数据库关闭函数
+  if (!dbInstance) return; // 未打开直接返回
+  const current = dbInstance; // 暂存实例
+  dbInstance = null; // 清空全局引用
+  current.close(); // 关闭连接并触发 WAL 正常收尾
+} // 关闭函数结束
+
+/**
+ * 执行 SQLite 数据库完整性检查（PRAGMA integrity_check）
+ */
+export function checkDatabaseIntegrity(): string { // 导出完整性检查函数
+  const db = getDb(); // 获取连接
+  const row = db.prepare('PRAGMA integrity_check').get() as Record<string, unknown> | undefined; // 执行完整性检查
+  return String(Object.values(row ?? {})[0] ?? 'unknown'); // 返回检查结论（正常为 'ok'）
+} // 完整性检查结束
 
 /**
  * 查询全部节点（文件夹与文档），排序规则：置顶优先、文件夹优先、最近更新优先
  */
 export function listDocuments(): DbDocument[] { // 导出节点列表查询函数
-  const db = getDb(); // 获取数据库实例
-  const stmt = db.prepare( // 准备排序查询语句
+  const db = getDb(); // 获取复用连接
+  const rows = db.prepare( // 执行排序查询
     'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at FROM documents ORDER BY pinned DESC, is_folder DESC, updated_at DESC',
-  ); // 预编译结束
-  const docs: DbDocument[] = []; // 结果数组
-  while (stmt.step()) { // 逐行遍历查询结果
-    docs.push(mapRowObject(stmt.getAsObject())); // 映射并推入数组
-  } // 遍历结束
-  stmt.free(); // 释放语句资源
-  return docs; // 返回完整列表
+  ).all() as Array<Record<string, unknown>>; // 读取全部结果行
+  return rows.map(mapRowObject); // 映射并返回标准数组
 } // 查询列表函数结束
 
 /**
@@ -194,12 +233,12 @@ function isDescendantOrSelf(nodeId: string, targetParentId: string | null): bool
 } // 防环检测函数结束
 
 /**
- * 新建一个文件夹或文档节点并持久化到 SQLite
+ * 新建一个文件夹或文档节点并直连写入 SQLite
  */
 export function createDocument(
   input?: Partial<Pick<DbDocument, 'id' | 'title' | 'icon' | 'content' | 'pinned' | 'isFolder' | 'parentId'>>, // 可选初始字段
 ): DbDocument { // 导出新建节点函数
-  const db = getDb(); // 获取数据库实例
+  const db = getDb(); // 获取复用连接
   const now = Date.now(); // 当前时间戳
   const isFolder = Boolean(input?.isFolder); // 判断是否新建目录文件夹
   const icons = ['📝', '📄', '📑', '🗒️', '📌', '💡', '🚀', '📚']; // 随机默认文档图标池
@@ -215,26 +254,21 @@ export function createDocument(
     updatedAt: now, // 更新时间
   }; // 节点对象结束
 
-  db.run( // 执行插入语句
+  db.prepare( // 执行直连插入语句
     'INSERT INTO documents (id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [doc.id, doc.title, doc.icon, doc.content, doc.pinned ? 1 : 0, doc.isFolder ? 1 : 0, doc.parentId, doc.createdAt, doc.updatedAt], // 参数数组
+  ).run(
+    doc.id, // 节点 ID
+    doc.title, // 标题
+    doc.icon, // 图标
+    doc.content, // 正文 HTML
+    doc.pinned ? 1 : 0, // 置顶标记
+    doc.isFolder ? 1 : 0, // 文件夹标记
+    doc.parentId, // 父目录 ID
+    doc.createdAt, // 创建时间
+    doc.updatedAt, // 更新时间
   ); // 插入结束
-  persistDatabaseToDisk(); // 立即落盘到 data/lark_lite.db
   return doc; // 返回新建节点
 } // 新建函数结束
-
-/**
- * 多窗口并发编辑版本冲突异常类（携带服务端最新文档快照供前端展示对比 S08）
- */
-export class DocumentConflictError extends Error { // 导出版本冲突异常类
-  public readonly serverDoc: DbDocument; // 服务端当前最新文档记录
-
-  constructor(serverDoc: DbDocument) { // 构造函数
-    super('文档已在其他窗口被修改，请查看冲突后选择另存副本或确认覆盖'); // 友好中文报错
-    this.name = 'DocumentConflictError'; // 设置异常名称
-    this.serverDoc = serverDoc; // 保存服务端快照
-  } // 构造函数结束
-} // 冲突异常类结束
 
 /**
  * 局部更新指定 ID 节点的字段（含重命名、移动父目录与乐观锁冲突检测 S08）并刷新修改时间
@@ -244,18 +278,13 @@ export function updateDocument(
   patch: Partial<Pick<DbDocument, 'title' | 'icon' | 'content' | 'pinned' | 'parentId'>>, // 待更新字段
   options?: { expectedUpdatedAt?: number; force?: boolean }, // 可选乐观锁版本校验参数
 ): DbDocument | null { // 返回更新后的节点或 null
-  const db = getDb(); // 获取数据库实例
-  const stmt = db.prepare( // 查询旧记录
+  const db = getDb(); // 获取复用连接
+  const rawRow = db.prepare( // 查询旧记录
     'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at FROM documents WHERE id = ?',
-  ); // 预编译结束
-  stmt.bind([id]); // 绑定 ID 参数
-  const found = stmt.step(); // 执行步进
-  if (!found) { // 节点不存在时释放并返回空
-    stmt.free(); // 释放句柄
-    return null; // 返回 null
-  } // 不存在判断结束
-  const existing = mapRowObject(stmt.getAsObject()); // 提取旧记录
-  stmt.free(); // 释放句柄
+  ).get(id) as Record<string, unknown> | undefined; // 按 ID 查询
+  if (!rawRow) return null; // 节点不存在直接返回 null
+
+  const existing = mapRowObject(rawRow); // 映射旧记录
 
   if ( // 多窗口乐观锁校验：非强制覆盖且携带了预期版本号时，版本号不一致直接抛出冲突异常
     !options?.force && // 未显式强制覆盖
@@ -285,54 +314,70 @@ export function updateDocument(
     updatedAt: Math.max(Date.now(), existing.updatedAt + 1), // 保证每次更新版本号严格单调递增
   }; // 合并结束
 
-  db.run( // 提交 SQL 更新
+  db.prepare( // 提交 SQL 更新
     'UPDATE documents SET title = ?, icon = ?, content = ?, pinned = ?, parent_id = ?, updated_at = ? WHERE id = ?',
-    [nextDoc.title, nextDoc.icon, nextDoc.content, nextDoc.pinned ? 1 : 0, nextDoc.parentId, nextDoc.updatedAt, id], // 参数数组
+  ).run(
+    nextDoc.title, // 标题
+    nextDoc.icon, // 图标
+    nextDoc.content, // 正文
+    nextDoc.pinned ? 1 : 0, // 置顶状态
+    nextDoc.parentId, // 父目录 ID
+    nextDoc.updatedAt, // 新更新时间
+    id, // 条件 ID
   ); // 更新结束
-  persistDatabaseToDisk(); // 立即落盘到 data/lark_lite.db
   return nextDoc; // 返回最新节点
 } // 更新函数结束
 
 /**
- * 删除指定节点；若是文件夹则自动递归级联删除其下所有子文件夹和子文档
+ * 原子事务删除指定节点；若是文件夹则递归级联删除其下所有子文件夹和子文档（D05）
+ * 支持可选钩子用于测试中途异常回滚验证
  */
-export function deleteDocument(id: string): string[] { // 导出级联删除函数，返回全部被删 ID 列表
-  const db = getDb(); // 获取数据库实例
-  const all = listDocuments(); // 读取全部节点以查找所有后代
-  const toDelete = new Set<string>([id]); // 收集待删除节点 ID 集合
+export function deleteDocument(
+  id: string, // 目标节点 ID
+  onBeforeDeleteEach?: (targetId: string, index: number) => void, // 可选测试钩子（正常业务不传）
+): string[] { // 导出级联删除函数，返回全部被删 ID 列表
+  return runInTransaction((db) => { // 整棵子树删除放入单个原子事务（D05）
+    const all = listDocuments(); // 在事务锁内读取全部节点
+    const toDelete = new Set<string>([id]); // 收集待删除节点 ID 集合
 
-  let expanded = true; // 迭代查找全部层级子孙节点
-  while (expanded) { // 广度优先向下收集
-    expanded = false; // 本轮默认无新增
-    for (const item of all) { // 遍历全量节点
-      if (item.parentId && toDelete.has(item.parentId) && !toDelete.has(item.id)) { // 父节点已在待删集合内
-        toDelete.add(item.id); // 加入待删集合
-        expanded = true; // 标记继续深入下一层
-      } // 匹配结束
-    } // 循环结束
-  } // 迭代结束
+    let expanded = true; // 迭代查找全部层级子孙节点
+    while (expanded) { // 广度优先向下收集
+      expanded = false; // 本轮默认无新增
+      for (const item of all) { // 遍历全量节点
+        if (item.parentId && toDelete.has(item.parentId) && !toDelete.has(item.id)) { // 父节点已在待删集合内
+          toDelete.add(item.id); // 加入待删集合
+          expanded = true; // 标记继续深入下一层
+        } // 匹配结束
+      } // 循环结束
+    } // 迭代结束
 
-  const deletedIds = Array.from(toDelete); // 转为数组执行删除
-  for (const targetId of deletedIds) { // 逐一删除
-    db.run('DELETE FROM documents WHERE id = ?', [targetId]); // 删除单条记录
-  } // 删除循环结束
-  persistDatabaseToDisk(); // 统一原子落盘
-  return deletedIds; // 返回所有已被删除的节点 ID
+    const deletedIds = Array.from(toDelete); // 转为数组执行删除
+    const deleteStmt = db.prepare('DELETE FROM documents WHERE id = ?'); // 复用预编译删除语句
+    deletedIds.forEach((targetId, index) => { // 逐一删除
+      onBeforeDeleteEach?.(targetId, index); // 触发可选钩子
+      deleteStmt.run(targetId); // 执行删除
+    }); // 删除循环结束
+    return deletedIds; // 返回所有已被删除的节点 ID
+  }); // 事务结束
 } // 级联删除函数结束
 
 /**
- * 批量迁移旧版浏览器 localStorage 文档到 SQLite（已存在同 ID 时自动跳过，返回实际新增条数）
+ * 原子事务批量迁移旧版浏览器 localStorage 文档到 SQLite（已存在同 ID 时跳过，返回实际新增条数 D05）
+ * 支持可选钩子用于测试中途异常整体回滚验证
  */
-export function importDocumentsBatch(docs: DbDocument[]): number { // 导出批量迁移函数
-  const db = getDb(); // 获取数据库实例
-  const existingIds = new Set(listDocuments().map((item) => item.id)); // 预先读取已存在 ID 集合用于准确统计新增数
-  let insertedCount = 0; // 统计实际新增条数（不含重复跳过项）
-  for (const item of docs) { // 遍历待迁移文档
-    const targetId = item.id || generateId(Boolean(item.isFolder)); // 确定节点 ID
-    if (existingIds.has(targetId)) continue; // 已存在同 ID 时跳过，避免重复导入产生重复文档（S05）
-    db.run( // 防重复插入
+export function importDocumentsBatch(
+  docs: DbDocument[], // 待导入文档数组
+  onBeforeInsertEach?: (item: DbDocument, index: number) => void, // 可选测试钩子（正常业务不传）
+): number { // 导出批量迁移函数
+  return runInTransaction((db) => { // 批量导入放入单个原子事务（D05）
+    const insertStmt = db.prepare( // 预编译幂等插入语句
       'INSERT OR IGNORE INTO documents (id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [
+    ); // 预编译结束
+    let insertedCount = 0; // 统计实际新增条数（不含重复跳过项）
+    docs.forEach((item, index) => { // 遍历待迁移文档
+      onBeforeInsertEach?.(item, index); // 触发可选钩子
+      const targetId = item.id || generateId(Boolean(item.isFolder)); // 确定节点 ID
+      const result = insertStmt.run( // 执行防重复插入并读取影响行数
         targetId, // 节点 ID
         item.title || '无标题文档', // 标题
         item.icon || '📄', // 图标
@@ -342,11 +387,11 @@ export function importDocumentsBatch(docs: DbDocument[]): number { // 导出批�
         item.parentId ?? null, // 父目录 ID
         item.createdAt || Date.now(), // 创建时间
         item.updatedAt || Date.now(), // 更新时间
-      ], // 参数数组结束
-    ); // 单条插入结束
-    existingIds.add(targetId); // 记录已插入 ID 防止同批次内重复
-    insertedCount += 1; // 递增实际新增计数
-  } // 循环结束
-  persistDatabaseToDisk(); // 统一原子落盘
-  return insertedCount; // 返回实际新增数量
+      ); // 插入结束
+      if (Number(result.changes) > 0) { // 仅当实际写入新行时累加计数（准确区分重复跳过）
+        insertedCount += 1; // 递增实际新增数
+      } // 变化判断结束
+    }); // 循环结束
+    return insertedCount; // 返回实际新增数量
+  }); // 事务结束
 } // 批量迁移函数结束

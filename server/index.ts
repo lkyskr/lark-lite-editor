@@ -3,6 +3,8 @@ import path from 'node:path'; // 引入路径模块
 import crypto from 'node:crypto'; // 引入加密模块生成随机唯一文件名
 import express, { type Request, type Response } from 'express'; // 引入 Express 框架与请求响应类型
 import {
+  checkDatabaseIntegrity, // 数据库完整性检查
+  closeDatabase, // 优雅关闭数据库连接
   createDocument, // 新建文档
   DB_FILE_PATH, // 数据库路径常量
   deleteDocument, // 删除文档
@@ -13,7 +15,7 @@ import {
   updateDocument, // 更新文档
   UPLOADS_DIR, // 本地图片存储目录
   type DbDocument, // 文档类型
-} from './db'; // 从 SQLite 数据访问层导入函数
+} from './db'; // 从原生 SQLite 数据访问层导入函数
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
@@ -22,10 +24,10 @@ app.use(express.json({ limit: '25mb' })); // 启用 JSON 请求体解析，支�
 app.use('/uploads', express.static(UPLOADS_DIR)); // 将 data/uploads 目录挂载为静态图片访问路由
 
 /**
- * 健康检查接口，返回当前 SQLite 数据库物理路径
+ * 健康检查接口，返回当前原生 SQLite 数据库物理路径与完整性状态
  */
 app.get('/api/health', (_req: Request, res: Response) => { // 注册健康检查路由
-  res.json({ ok: true, dbPath: DB_FILE_PATH }); // 返回运行状态与数据库文件位置
+  res.json({ ok: true, dbPath: DB_FILE_PATH, integrity: checkDatabaseIntegrity() }); // 返回运行状态、路径与完整性
 }); // 健康检查路由结束
 
 /**
@@ -149,14 +151,25 @@ app.post('/api/upload', (req: Request, res: Response) => { // 注册图片上传
 }); // 上传路由结束
 
 /**
- * 先初始化 SQLite 数据库引擎，再启动 Express 本地监听服务
+ * 先初始化原生 SQLite 数据库引擎，再启动 Express 本地监听服务并注册优雅退出钩子（D06）
  */
 async function startServer(): Promise<void> { // 定义异步启动函数
-  await initDatabase(); // 加载并初始化 SQLite 3 数据库与表结构
-  app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
+  await initDatabase(); // 加载并初始化原生 SQLite 3 数据库与表结构
+  const server = app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
     console.log(`[LarkLite SQLite API] 服务已启动: http://127.0.0.1:${PORT}`); // 输出启动地址日志
     console.log(`[LarkLite SQLite API] 数据库位置: ${DB_FILE_PATH}`); // 输出 SQLite 物理文件路径
   }); // 服务监听结束
+
+  const shutdown = (signal: string): void => { // 定义优雅关闭函数（D06）
+    console.log(`[LarkLite SQLite API] 收到 ${signal} 信号，正在关闭服务与数据库连接...`); // 输出关闭日志
+    server.close(() => { // 停止接收新请求并等待现有请求完成
+      closeDatabase(); // 关闭原生 SQLite 连接并清理 WAL 状态
+      process.exit(0); // 正常退出
+    }); // server.close 结束
+  }; // shutdown 结束
+
+  process.on('SIGINT', () => shutdown('SIGINT')); // 响应 Ctrl+C 中断信号
+  process.on('SIGTERM', () => shutdown('SIGTERM')); // 响应终止信号
 } // 启动函数结束
 
 void startServer(); // 执行服务端启动流程
