@@ -2005,37 +2005,35 @@ html, body, #root { /* 根容器满屏铺开 */
 .lark-prosemirror-content .tableWrapper { /* TipTap 表格外层滚动包裹容器 */
   position: relative; /* 供顶部与左侧浅灰装饰条定位 */
   margin: 18px 0; /* 上下充裕留白 */
-  padding: 14px 0 0 14px; /* 为飞书风格顶部和左侧浅灰条预留空间 */
+  padding: 18px; /* 四边为拖动手柄与快速追加按钮预留空间。 */
   overflow-x: auto; /* 超宽表格横向平滑滚动 */
 } /* 表格包裹容器结束 */
 
-.lark-prosemirror-content .tableWrapper::before { /* 飞书同款顶部浅灰圆角列控制条 */
-  content: ''; /* 伪元素装饰条 */
-  position: absolute; /* 绝对定位 */
-  top: 0; /* 贴齐顶部 */
-  left: 14px; /* 与表格左边缘对齐 */
-  right: 0; /* 延伸至表格右边缘 */
-  height: 10px; /* 纤细控制条高度 */
-  border-radius: 4px 4px 0 0; /* 顶部柔和圆角 */
-  background-color: var(--bg-sidebar); /* 柔和浅灰底色 */
-  border: 1px solid var(--border-color); /* 细腻浅边框 */
-  border-bottom: none; /* 与表格顶线无缝贴合 */
-  pointer-events: none; /* 不拦截点击 */
-} /* 顶部装饰条结束 */
-
-.lark-prosemirror-content .tableWrapper::after { /* 飞书同款左侧浅灰圆角行控制条 */
-  content: ''; /* 伪元素装饰条 */
-  position: absolute; /* 绝对定位 */
-  top: 14px; /* 与表格顶边缘对齐 */
-  left: 0; /* 贴齐左侧 */
-  bottom: 0; /* 延伸至表格底边缘 */
-  width: 10px; /* 纤细控制条宽度 */
-  border-radius: 4px 0 0 4px; /* 左侧柔和圆角 */
-  background-color: var(--bg-sidebar); /* 柔和浅灰底色 */
-  border: 1px solid var(--border-color); /* 细腻浅边框 */
-  border-right: none; /* 与表格左线无缝贴合 */
-  pointer-events: none; /* 不拦截点击 */
-} /* 左侧装饰条结束 */
+.table-edges > button { /* 四边工具条仅在表格外框内定位。 */
+  position: absolute; /* 不挤占单元格布局。 */
+  border: 0; /* 由背景区分工具条和表格。 */
+  padding: 0; /* 让窄条上的符号保持居中。 */
+  border-radius: 4px; /* 与现有按钮圆角一致。 */
+  line-height: 14px; /* 加号不超出按钮高度。 */
+  background: var(--bg-sidebar); /* 复用明暗主题背景。 */
+  color: inherit; /* 与文档颜色一致。 */
+  cursor: pointer; /* 追加按钮可点击。 */
+}
+.table-edges .edge-rows { inset: 18px auto 18px 0; width: 15px; } /* 左边沿每一行都可起拖。 */
+.table-edges .edge-columns { inset: 0 18px auto; height: 15px; } /* 上边沿对齐各列。 */
+.table-edges .edge-add-row { inset: auto 18px 0; height: 15px; } /* 底边追加一行。 */
+.table-edges .edge-add-column { inset: 18px 0 18px auto; width: 15px; } /* 右边追加一列。 */
+.table-edges button[draggable="true"] { cursor: grab; } /* 区分排序和追加。 */
+.table-edges button:disabled { cursor: not-allowed; opacity: .45; } /* 提示合并表格无法排序。 */
+.table-edges button:hover:not(:disabled) { background: #3370ff; color: white; } /* 高亮可用边缘。 */
+.table-edges .edge-line-row, .table-edges .edge-line-column { /* 指示排序后的目标边界。 */
+  position: absolute; /* 相对表格外框定位。 */
+  pointer-events: none; /* 不阻挡放置。 */
+  background: #3370ff; /* 与顶层块落点使用同色。 */
+  z-index: 2; /* 显示在单元格上方。 */
+}
+.table-edges .edge-line-row { height: 2px; right: 18px; } /* 水平行落点线。 */
+.table-edges .edge-line-column { width: 2px; bottom: 18px; } /* 垂直列落点线。 */
 
 .lark-prosemirror-content table { /* 表格本体 */
   width: 100%; /* 铺满可用宽度 */

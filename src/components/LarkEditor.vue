@@ -13,6 +13,7 @@ import Highlight from '@tiptap/extension-highlight'; // 引入背景高亮扩展
 import Link from '@tiptap/extension-link'; // 引入超链接扩展
 import TaskList from '@tiptap/extension-task-list'; // 引入待办任务列表扩展
 import TaskItem from '@tiptap/extension-task-item'; // 引入待办复选框扩展
+import { SortableTableView } from '../extensions/SortableTableView'; // 在可调列宽视图上提供边缘排序和追加。
 import Table from '@tiptap/extension-table'; // 引入表格核心扩展
 import TableRow from '@tiptap/extension-table-row'; // 引入表格行扩展
 import TableCell from '@tiptap/extension-table-cell'; // 引入普通单元格扩展
@@ -118,7 +119,7 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
     Link.configure({ openOnClick: true, autolink: true }), // 超链接
     TaskList, // 待办清单容器
     TaskItem.configure({ nested: true }), // 嵌套待办项
-    Table.configure({ resizable: true }), // 可调列宽表格
+    Table.configure({ resizable: true, View: SortableTableView }), // 保留列宽调整并启用自定义表格视图。
     TableRow, // 表格行
     TableHeader, // 表头单元格
     TableCell, // 普通单元格
