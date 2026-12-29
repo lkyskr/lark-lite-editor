@@ -30,9 +30,14 @@ import {
 } from './utils/api'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './utils/markdown'; // 引入 Markdown 转换工具
 import { DocumentSaveManager, type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
-
-const LEGACY_DOCS_KEY = 'lark_lite_documents_v1'; // 旧版浏览器本地文档键名
-const MIGRATED_FLAG_KEY = 'lark_lite_migrated_to_sqlite_v1'; // 旧数据迁移完成标记
+import {
+  detectDraftRecoveryCandidates, // 启动时检测可恢复草稿
+  loadAllDrafts, // 读取本地全部草稿
+  removeLocalDraft, // 清除单篇草稿
+  saveLocalDraft, // 保存单篇草稿
+  type DraftRecoveryCandidate, // 草稿恢复候选类型
+} from './utils/draftStorage'; // 引入异常退出草稿存储工具（S04）
+import { runLegacyMigration, type LegacyMigrationResult } from './utils/legacyMigration'; // 引入安全旧数据迁移工具（S05）
 
 const documents = ref<DocItem[]>([]); // 全量文件夹与文档节点数组
 const activeDocId = ref(''); // 当前激活文档 ID
@@ -46,17 +51,32 @@ const headings = ref<OutlineHeading[]>([]); // 当前文档大纲标题列表
 const wordCount = ref(0); // 当前文档字数统计
 const saveSnapshots = ref<Record<string, DocSaveSnapshot>>({}); // 按文档 ID 存储的保存状态快照映射（S03/S07）
 const failedPopoverOpen = ref(false); // 控制其他失败文档定位浮层开关（S07）
+const draftCandidates = ref<DraftRecoveryCandidate[]>([]); // 启动时检测到的可恢复本地草稿候选列表（S04）
+const draftModalOpen = ref(false); // 控制草稿预览与恢复弹窗开关（S04）
+const migrationIssue = ref<Extract<LegacyMigrationResult, { status: 'parse-error' | 'request-error' }> | null>(null); // 旧数据迁移异常提示（S05）
+const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05）
+const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
 
 const editorRef = ref<Editor | null>(null); // 编辑器实例引用
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏 Markdown 文件选择器引用
 
 /**
- * 实例化按文档隔离的串行保存队列管理器（S01/S02/S03/S06/S07）
+ * 同步更新本地记录的服务端文档版本号映射表
+ */
+function syncServerVersions(docs: DocItem[]): void { // 定义服务端版本号同步函数
+  for (const doc of docs) { // 遍历文档
+    serverUpdatedAtMap.set(doc.id, doc.updatedAt); // 记录服务端时间戳
+  } // 遍历结束
+} // 同步函数结束
+
+/**
+ * 实例化按文档隔离的串行保存队列管理器（S01/S02/S03/S04/S06/S07）
  */
 const saveManager = new DocumentSaveManager({ // 创建保存管理器实例
   debounceMs: 600, // 保持 600ms 防抖间隔
   persist: (docId, patch) => updateDocumentApi(docId, patch), // 绑定 SQLite PUT 更新接口
   onSaved: (docId, savedDoc) => { // 服务端保存成功时同步更新本地元数据时间戳
+    serverUpdatedAtMap.set(docId, savedDoc.updatedAt); // 更新已知服务端版本号
     documents.value = documents.value.map((item) => // 仅同步服务端时间戳，避免覆盖期间新输入的本地文本
       item.id === docId ? { ...item, updatedAt: savedDoc.updatedAt } : item, // 更新 updatedAt
     ); // 映射结束
@@ -64,6 +84,14 @@ const saveManager = new DocumentSaveManager({ // 创建保存管理器实例
   onStateChange: (snapshots) => { // 任意文档保存状态变化时刷新响应式快照
     saveSnapshots.value = snapshots; // 更新全量快照字典
   }, // onStateChange 结束
+  onDraftChange: (docId, mergedPatch) => { // 本地存在未落盘脏数据时即时写入草稿防异常退出丢失（S04）
+    const baseUpdatedAt = serverUpdatedAtMap.get(docId) ?? Date.now(); // 读取编辑基线时间戳
+    saveLocalDraft(docId, mergedPatch, baseUpdatedAt); // 按文档落盘草稿
+  }, // onDraftChange 结束
+  onDraftClear: (docId) => { // 全部落盘或文档删除时清理本地草稿（S04）
+    removeLocalDraft(docId); // 移除草稿记录
+    draftCandidates.value = draftCandidates.value.filter((c) => c.docId !== docId); // 同步移除恢复候选
+  }, // onDraftClear 结束
 }); // 保存管理器实例化结束
 
 const activeDoc = computed<DocItem | undefined>(() => { // 计算当前打开的普通文档对象
@@ -168,18 +196,12 @@ onMounted(async () => { // 首屏加载 SQLite 数据并绑定关闭前保存保
   try { // 捕获连接异常
     let docs = await fetchDocumentsApi(); // 拉取 SQLite 全量节点
 
-    const alreadyMigrated = localStorage.getItem(MIGRATED_FLAG_KEY) === 'true'; // 检查旧数据迁移标记
-    const legacyRaw = localStorage.getItem(LEGACY_DOCS_KEY); // 读取旧版 localStorage
-    if (!alreadyMigrated && legacyRaw) { // 自动迁移旧文档
-      try { // 捕获解析错误
-        const legacyDocs = JSON.parse(legacyRaw) as DocItem[]; // 反序列化
-        if (Array.isArray(legacyDocs) && legacyDocs.length > 0) { // 校验非空
-          docs = await migrateLocalDocsApi(legacyDocs); // 批量导入 SQLite
-        } // 校验结束
-        localStorage.setItem(MIGRATED_FLAG_KEY, 'true'); // 标记已迁移
-      } catch { // 损坏忽略
-        localStorage.setItem(MIGRATED_FLAG_KEY, 'true'); // 标记跳过
-      } // 异常结束
+    const migrationResult = await runLegacyMigration(localStorage, migrateLocalDocsApi); // 执行安全旧数据迁移（S05）
+    if (migrationResult.status === 'success') { // 迁移成功更新列表
+      docs = migrationResult.docs; // 采用迁移后完整列表
+      migrationIssue.value = null; // 清除异常提示
+    } else if (migrationResult.status === 'parse-error' || migrationResult.status === 'request-error') { // 失败保留原数据并提示
+      migrationIssue.value = migrationResult; // 展示顶部迁移异常横幅
     } // 迁移判断结束
 
     let editableDocs = docs.filter((item) => !item.isFolder); // 筛选可编辑文档
@@ -189,11 +211,18 @@ onMounted(async () => { // 首屏加载 SQLite 数据并绑定关闭前保存保
       editableDocs = [created]; // 更新文档数组
     } // 兜底结束
 
+    syncServerVersions(docs); // 记录所有文档的服务端基准版本号
     documents.value = docs; // 写入状态
     const lastId = loadActiveDocId(); // 尝试恢复上次文档
     const matched = lastId && editableDocs.some((d) => d.id === lastId); // 校验存在
     activeDocId.value = matched ? lastId : editableDocs[0].id; // 设定当前激活 ID
     loadError.value = null; // 清除错误
+
+    const candidates = detectDraftRecoveryCandidates(docs, loadAllDrafts()); // 启动时检测未提交草稿（S04）
+    if (candidates.length > 0) { // 存在待恢复草稿时提示用户预览确认，绝不静默覆盖
+      draftCandidates.value = candidates; // 记录候选清单
+      draftModalOpen.value = true; // 自动打开恢复预览弹窗
+    } // 草稿检测结束
   } catch (err) { // 连接失败处理
     console.error('连接 SQLite 后端失败:', err); // 打印日志
     loadError.value = '无法连接到本地 SQLite 服务（请确认已通过 npm run dev 启动前后端）'; // 友好报错
@@ -248,6 +277,61 @@ function handleLocateIssueDoc(docId: string): void { // 定义失败文档定位
 } // 定位函数结束
 
 /**
+ * 确认恢复指定文档的本地未提交草稿到编辑器（S04：恢复后标记为 local-draft，由用户确认或点击同步）
+ */
+function handleRestoreDraft(candidate: DraftRecoveryCandidate): void { // 定义草稿恢复函数
+  if (candidate.hasNewerServerVersion) { // 服务端有更新版本时再次显式确认，禁止静默覆盖
+    const ok = window.confirm('该文档在服务端已有更新版本，确定要用本地草稿覆盖当前内容吗？'); // 二次确认弹窗
+    if (!ok) return; // 取消恢复
+  } // 二次确认结束
+  documents.value = documents.value.map((item) => // 将草稿字段应用到内存文档
+    item.id === candidate.docId ? { ...item, ...candidate.draft.patch } : item, // 合并草稿字段
+  ); // 映射结束
+  activeDocId.value = candidate.docId; // 切换打开该文档
+  saveManager.markLocalDraft(candidate.docId, candidate.draft.patch); // 标记为“仅存本地草稿”状态（S07）
+  draftCandidates.value = draftCandidates.value.filter((c) => c.docId !== candidate.docId); // 移出待决策候选
+  if (draftCandidates.value.length === 0) draftModalOpen.value = false; // 全部处理完毕后关闭弹窗
+} // 恢复草稿函数结束
+
+/**
+ * 丢弃指定文档的本地草稿并保留服务端版本（S04）
+ */
+function handleDiscardDraft(docId: string): void { // 定义丢弃草稿函数
+  removeLocalDraft(docId); // 从本地存储移除该草稿
+  draftCandidates.value = draftCandidates.value.filter((c) => c.docId !== docId); // 移出待决策候选
+  if (draftCandidates.value.length === 0) draftModalOpen.value = false; // 全部处理完毕后关闭弹窗
+} // 丢弃草稿函数结束
+
+/**
+ * 重试旧版 localStorage 文档迁移（S05：失败后保留原数据，可随时重试且后端幂等防重复）
+ */
+async function handleRetryLegacyMigration(): Promise<void> { // 定义重试迁移函数
+  if (isRetryingMigration.value) return; // 防止重复点击
+  isRetryingMigration.value = true; // 开启加载态
+  try { // 执行迁移
+    const result = await runLegacyMigration(localStorage, migrateLocalDocsApi); // 重新运行安全迁移
+    if (result.status === 'success') { // 迁移成功
+      syncServerVersions(result.docs); // 同步最新版本号
+      documents.value = result.docs; // 刷新列表
+      migrationIssue.value = null; // 关闭提示横幅
+    } else if (result.status === 'none') { // 无需迁移
+      migrationIssue.value = null; // 关闭提示横幅
+    } else { // 仍然失败时更新提示原因
+      migrationIssue.value = result; // 更新异常信息
+    } // 结果分支结束
+  } finally { // 结束加载态
+    isRetryingMigration.value = false; // 关闭加载态
+  } // finally 结束
+} // 重试迁移函数结束
+
+/**
+ * 格式化草稿时间戳为可读本地时间字符串
+ */
+function formatDraftTime(ts: number): string { // 定义时间格式化函数
+  return new Date(ts).toLocaleString('zh-CN', { hour12: false }); // 返回本地日期时间
+} // 格式化函数结束
+
+/**
  * 在指定父目录（或根目录）下新建空白文档（不阻塞或丢弃其他文档的未保存状态 S03）
  */
 async function handleCreateDoc(parentId: string | null = null): Promise<void> { // 定义新建文档函数
@@ -255,6 +339,7 @@ async function handleCreateDoc(parentId: string | null = null): Promise<void> { 
   if (prevId) void saveManager.flush(prevId); // 触发旧文档后台冲刷（失败时旧文档保留脏数据不阻断新建）
   try { // 调用后端新建接口
     const created = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId }); // 写入 SQLite
+    serverUpdatedAtMap.set(created.id, created.updatedAt); // 记录新建文档基线版本号
     documents.value = [created, ...documents.value]; // 插入列表
     activeDocId.value = created.id; // 立即打开
   } catch (err) { // 异常处理
@@ -302,6 +387,7 @@ async function handleDuplicateDoc(source: DocItem): Promise<void> { // 定义创
       parentId: latestSource.parentId, // 保留相同父目录
     }); // 创建结束
     documents.value = [copy, ...documents.value]; // 加入列表
+    serverUpdatedAtMap.set(copy.id, copy.updatedAt); // 记录副本基线版本号
     activeDocId.value = copy.id; // 立即打开副本
   } catch (err) { // 异常处理
     console.error('复制文档副本失败:', err); // 打印日志
@@ -552,6 +638,31 @@ function handleReloadPage(): void { // 定义重连刷新函数
         </div>
       </header>
 
+      <div v-if="migrationIssue" class="lark-alert-banner is-warning">
+        <span>
+          <strong>旧版数据迁移未完成（{{ migrationIssue.status === 'parse-error' ? '数据解析失败' : '同步请求失败' }}）：</strong>
+          {{ migrationIssue.error }}
+        </span>
+        <div class="alert-banner-actions">
+          <button
+            type="button"
+            class="topbar-action-btn"
+            :disabled="isRetryingMigration"
+            @click="handleRetryLegacyMigration"
+          >
+            {{ isRetryingMigration ? '重试中...' : '重试迁移' }}
+          </button>
+          <button type="button" class="topbar-action-btn" @click="migrationIssue = null">稍后处理</button>
+        </div>
+      </div>
+
+      <div v-if="draftCandidates.length > 0 && !draftModalOpen" class="lark-alert-banner is-info">
+        <span>检测到 {{ draftCandidates.length }} 篇文档有未提交的本地草稿，可预览并决定是否恢复。</span>
+        <div class="alert-banner-actions">
+          <button type="button" class="topbar-action-btn" @click="draftModalOpen = true">预览并恢复</button>
+        </div>
+      </div>
+
       <div class="lark-content-stage">
         <LarkEditor
           :doc="activeDoc"
@@ -567,6 +678,41 @@ function handleReloadPage(): void { // 定义重连刷新函数
           :is-open="outlineOpen"
           @jump="handleJumpToHeading"
         />
+      </div>
+    </div>
+
+    <div v-if="draftModalOpen && draftCandidates.length > 0" class="lark-modal-backdrop" @click.self="draftModalOpen = false">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="恢复未提交的本地草稿">
+        <div class="lark-modal-header">
+          <h3>发现未提交的本地草稿（{{ draftCandidates.length }} 篇）</h3>
+          <button type="button" class="topbar-action-btn" @click="draftModalOpen = false">稍后处理</button>
+        </div>
+        <p class="lark-modal-desc">
+          以下文档在上次关闭、刷新或断网前存在尚未同步到 SQLite 的修改。请选择预览后恢复或丢弃，系统不会静默覆盖服务端数据。
+        </p>
+        <div class="draft-candidate-list">
+          <div v-for="item in draftCandidates" :key="item.docId" class="draft-candidate-item">
+            <div class="draft-candidate-head">
+              <span class="draft-candidate-title">{{ item.doc.icon || '📄' }} {{ item.previewTitle }}</span>
+              <span class="draft-candidate-time">草稿时间：{{ formatDraftTime(item.draft.savedAt) }}</span>
+            </div>
+            <div v-if="item.hasNewerServerVersion" class="draft-newer-warning">
+              注意：服务端已存在更新版本（{{ formatDraftTime(item.doc.updatedAt) }}），恢复草稿将替换当前编辑器中的内容。
+            </div>
+            <div class="draft-candidate-preview">{{ item.previewSnippet }}</div>
+            <div class="draft-candidate-actions">
+              <button type="button" class="topbar-action-btn" @click="handleSelectDoc(item.docId); draftModalOpen = false">
+                查看服务端版本
+              </button>
+              <button type="button" class="topbar-action-btn is-primary" @click="handleRestoreDraft(item)">
+                恢复此草稿
+              </button>
+              <button type="button" class="topbar-action-btn is-danger" @click="handleDiscardDraft(item.docId)">
+                丢弃草稿
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

@@ -419,6 +419,146 @@ html, body, #root { /* 根容器满屏铺开 */
   to { transform: rotate(360deg); } /* 终止角度 */
 } /* 关键帧结束 */
 
+.lark-alert-banner { /* 顶栏下方全局告警/提示横幅（S04/S05/S08） */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 12px; /* 间距 */
+  padding: 8px 16px; /* 内边距 */
+  font-size: 12.5px; /* 字号 */
+  border-bottom: 1px solid var(--border-color); /* 底部分割线 */
+} /* 横幅结束 */
+
+.lark-alert-banner.is-warning { /* 警告横幅配色 */
+  background-color: rgba(245, 166, 35, 0.14); /* 淡琥珀底色 */
+  color: #8c5200; /* 深琥珀文字 */
+} /* 警告横幅结束 */
+
+.lark-alert-banner.is-info { /* 信息提示横幅配色 */
+  background-color: rgba(51, 112, 255, 0.08); /* 淡蓝底色 */
+  color: var(--brand-primary); /* 品牌蓝文字 */
+} /* 信息横幅结束 */
+
+.alert-banner-actions { /* 横幅右侧操作组 */
+  display: inline-flex; /* 行内弹性布局 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 按钮间距 */
+  flex-shrink: 0; /* 禁止压缩 */
+} /* 横幅操作组结束 */
+
+.lark-modal-backdrop { /* 模态弹窗遮罩层（S04/S08） */
+  position: fixed; /* 固定定位铺满视口 */
+  inset: 0; /* 四边贴合 */
+  background-color: rgba(15, 23, 42, 0.45); /* 半透明深色遮罩 */
+  display: flex; /* 居中容器 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  padding: 20px; /* 安全边距 */
+  z-index: 500; /* 高层级遮罩 */
+} /* 遮罩结束 */
+
+.lark-modal-card { /* 模态弹窗主卡片 */
+  width: 100%; /* 响应宽度 */
+  max-width: 620px; /* 最大宽度 */
+  max-height: 82vh; /* 限制最大高度 */
+  overflow-y: auto; /* 超出滚动 */
+  background-color: var(--bg-surface); /* 表面背景色 */
+  border: 1px solid var(--border-color); /* 边框 */
+  border-radius: 12px; /* 圆角 */
+  box-shadow: var(--shadow-popup); /* 阴影 */
+  padding: 20px; /* 内边距 */
+} /* 弹窗卡片结束 */
+
+.lark-modal-header { /* 弹窗标题行 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 12px; /* 间距 */
+  margin-bottom: 10px; /* 下间距 */
+} /* 弹窗标题行结束 */
+
+.lark-modal-header h3 { /* 弹窗标题 */
+  margin: 0; /* 清除默认外边距 */
+  font-size: 16px; /* 字号 */
+  color: var(--text-primary); /* 主文字色 */
+} /* 弹窗标题结束 */
+
+.lark-modal-desc { /* 弹窗说明文字 */
+  margin: 0 0 14px; /* 外边距 */
+  font-size: 13px; /* 字号 */
+  line-height: 1.5; /* 行高 */
+  color: var(--text-secondary); /* 次要文字色 */
+} /* 弹窗说明结束 */
+
+.draft-candidate-list { /* 草稿候选列表 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 垂直排列 */
+  gap: 12px; /* 卡片间距 */
+} /* 候选列表结束 */
+
+.draft-candidate-item { /* 单条草稿恢复卡片 */
+  border: 1px solid var(--border-color); /* 细边框 */
+  border-radius: 8px; /* 圆角 */
+  padding: 12px; /* 内边距 */
+  background-color: var(--bg-page); /* 页面底色 */
+} /* 单条卡片结束 */
+
+.draft-candidate-head { /* 卡片头行 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 8px; /* 间距 */
+  margin-bottom: 6px; /* 下间距 */
+} /* 头行结束 */
+
+.draft-candidate-title { /* 草稿标题 */
+  font-weight: 600; /* 半粗体 */
+  font-size: 14px; /* 字号 */
+  color: var(--text-primary); /* 主文字色 */
+} /* 草稿标题结束 */
+
+.draft-candidate-time { /* 草稿时间 */
+  font-size: 12px; /* 小字号 */
+  color: var(--text-muted); /* 弱化色 */
+} /* 草稿时间结束 */
+
+.draft-newer-warning { /* 服务端存在更新版本警告框 */
+  margin-bottom: 8px; /* 下间距 */
+  padding: 6px 10px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  background-color: rgba(245, 74, 69, 0.1); /* 淡红告警底 */
+  color: var(--danger-color); /* 警示红文字 */
+  font-size: 12px; /* 字号 */
+} /* 警告框结束 */
+
+.draft-candidate-preview { /* 草稿纯文本摘要框 */
+  padding: 8px 10px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  background-color: var(--bg-code); /* 浅灰代码底 */
+  color: var(--text-secondary); /* 次要文字 */
+  font-size: 12.5px; /* 字号 */
+  line-height: 1.5; /* 行高 */
+  margin-bottom: 10px; /* 下间距 */
+  word-break: break-word; /* 自动换行 */
+} /* 摘要框结束 */
+
+.draft-candidate-actions { /* 草稿操作按钮组 */
+  display: flex; /* 横向布局 */
+  justify-content: flex-end; /* 右对齐 */
+  gap: 8px; /* 按钮间距 */
+} /* 操作按钮组结束 */
+
+.topbar-action-btn.is-primary { /* 主操作蓝色按钮变体 */
+  background-color: var(--brand-primary); /* 品牌蓝底 */
+  border-color: var(--brand-primary); /* 品牌蓝边框 */
+  color: #ffffff; /* 白色文字 */
+} /* 主按钮结束 */
+
+.topbar-action-btn.is-danger { /* 危险红色按钮变体 */
+  color: var(--danger-color); /* 警示红文字 */
+  border-color: rgba(245, 74, 69, 0.4); /* 淡红边框 */
+} /* 危险按钮结束 */
+
 .topbar-word-count { /* 字数统计标签 */
   font-size: 12px; /* 小字号 */
   color: var(--text-muted); /* 弱化灰字 */

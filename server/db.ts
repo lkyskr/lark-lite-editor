@@ -299,16 +299,19 @@ export function deleteDocument(id: string): string[] { // 导出级联删除函�
 } // 级联删除函数结束
 
 /**
- * 批量迁移旧版浏览器 localStorage 文档到 SQLite（已存在同 ID 时自动跳过）
+ * 批量迁移旧版浏览器 localStorage 文档到 SQLite（已存在同 ID 时自动跳过，返回实际新增条数）
  */
 export function importDocumentsBatch(docs: DbDocument[]): number { // 导出批量迁移函数
   const db = getDb(); // 获取数据库实例
-  let count = 0; // 统计尝试导入条数
+  const existingIds = new Set(listDocuments().map((item) => item.id)); // 预先读取已存在 ID 集合用于准确统计新增数
+  let insertedCount = 0; // 统计实际新增条数（不含重复跳过项）
   for (const item of docs) { // 遍历待迁移文档
+    const targetId = item.id || generateId(Boolean(item.isFolder)); // 确定节点 ID
+    if (existingIds.has(targetId)) continue; // 已存在同 ID 时跳过，避免重复导入产生重复文档（S05）
     db.run( // 防重复插入
       'INSERT OR IGNORE INTO documents (id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       [
-        item.id || generateId(Boolean(item.isFolder)), // 节点 ID
+        targetId, // 节点 ID
         item.title || '无标题文档', // 标题
         item.icon || '📄', // 图标
         item.content || '<p></p>', // 正文 HTML
@@ -319,8 +322,9 @@ export function importDocumentsBatch(docs: DbDocument[]): number { // 导出批�
         item.updatedAt || Date.now(), // 更新时间
       ], // 参数数组结束
     ); // 单条插入结束
-    count += 1; // 递增计数
+    existingIds.add(targetId); // 记录已插入 ID 防止同批次内重复
+    insertedCount += 1; // 递增实际新增计数
   } // 循环结束
   persistDatabaseToDisk(); // 统一原子落盘
-  return count; // 返回处理数量
+  return insertedCount; // 返回实际新增数量
 } // 批量迁移函数结束
