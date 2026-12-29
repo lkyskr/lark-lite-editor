@@ -1,5 +1,5 @@
 /** 创建工作区独享的文档、版本基线、草稿与串行保存队列，返回状态及保存操作。 */
-import { ref } from 'vue'; // 每次调用创建独立响应式状态。
+import { ref, shallowReactive } from 'vue'; // 每次调用创建独立响应式状态。
 import type { DocItem } from '../../types/document'; // 文档与文件夹共享模型。
 import { DocumentSaveManager, type DocSaveSnapshot } from '../../utils/saveManager'; // 消费编辑补丁并广播状态。
 import { updateDocumentApi } from '../../utils/api'; // 使用统一传输层提交修改。
@@ -13,7 +13,7 @@ export function useDocuments() {
   const draftCandidates = ref<DraftRecoveryCandidate[]>([]); // 启动时检测到的可恢复本地草稿候选列表（S04）
   const conflictModalDocId = ref<string | null>(null); // 当前正在展示冲突处理弹窗的文档 ID（S08）
   const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
-  const loadedContentIds = new Set<string>(); // 记录已加载完整正文的文档 ID 集合（M05 按需加载）
+  const loadedContentIds = shallowReactive(new Set<string>()); // 记录已加载完整正文的文档 ID 集合（M05 按需加载）
   /**
    * 同步更新本地记录的服务端文档版本号映射表
    */

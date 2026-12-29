@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express'; // 使用独立�
 import { log } from '../logger'; // 统一记录脱敏异常。
 import {
   getTrashSubtreeImpact, // 统计彻底删除影响数量（M02）
-  listDocuments, // 查询未删除文档列表
+  listDocumentMetas, // 查询未删除文档列表
   listTrashDocuments, // 查询回收站列表（M01）
   purgeFromTrash, // 彻底永久删除（M02）
   restoreFromTrash, // 从回收站恢复（M01）
@@ -44,7 +44,7 @@ trashRouter.post('/api/trash/:id/restore', (req: Request, res: Response) => { //
     const id = String(req.params.id); // 节点 ID
     const body = (req.body ?? {}) as { targetParentId?: string | null }; // 读取可选目标目录
     const result = restoreFromTrash(id, body.targetParentId); // 执行原子恢复
-    res.json({ ok: true, ...result, docs: listDocuments(), trash: listTrashDocuments() }); // 返回最新正常列表与回收站
+    res.json({ ok: true, ...result, docs: listDocumentMetas(), trash: listTrashDocuments() }); // 返回最新正常列表与回收站
   } catch (err) { // 异常处理
     log('error', '恢复回收站节点失败', err); // 仅记录操作与安全错误分类。
     res.status(400).json({ error: err instanceof Error ? err.message : '恢复失败' }); // 返回 400

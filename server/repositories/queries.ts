@@ -38,10 +38,10 @@ export function getDocumentById(id: string): DbDocument | null { // 导出单文
 /**
  * 查询全部节点（含回收站，仅供内部子树收集使用）
  */
-export function listAllRawDocuments(): DbDocument[] { // 定义全量节点内部查询函数
+export function listAllMetas(): DbDocument[] { // 定义全量节点内部查询函数
   const db = getDb(); // 获取连接
   const rows = db.prepare( // 查询全部记录
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents',
+    'SELECT id, title, icon, pinned, is_folder, parent_id, sort_order, created_at, updated_at, deleted_at FROM documents',
   ).all() as Array<Record<string, unknown>>; // 读取结果
   return rows.map(mapRowObject); // 映射返回
 } // 内部全量查询结束

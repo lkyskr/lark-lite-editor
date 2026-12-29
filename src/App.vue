@@ -501,6 +501,7 @@ async function handleConflictSaveAsCopy(): Promise<void> { // 定义另存冲突
     ]; // 列表更新结束
     saveManager.discardPending(ctx.localDoc.id); // 清理原文档冲突与待发补丁
     conflictModalDocId.value = null; // 关闭冲突弹窗
+    loadedContentIds.add(copy.id); // 副本已包含正文。
     activeDocId.value = copy.id; // 切换到新保存的冲突副本供继续编辑
   } catch (err) { // 异常处理
     console.error('另存冲突副本失败:', err); // 打印日志
@@ -671,10 +672,12 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
     if (remainingDocs.length === 0) { // 文档删空时自动兜底新建一篇
       const fresh = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId: null }); // 新建兜底
       documents.value = [fresh, ...remaining]; // 更新列表
+      loadedContentIds.add(fresh.id); // 新建兜底记录已有正文。
+      syncServerVersions([fresh]);
       activeDocId.value = fresh.id; // 激活新文档
     } else { // 还有剩余文档
       documents.value = remaining; // 更新列表
-      if (deletedSet.has(activeDocId.value)) activeDocId.value = remainingDocs[0].id; // 自动切换
+      if (deletedSet.has(activeDocId.value)) handleSelectDoc(remainingDocs[0].id); // 自动切换
     } // 判断结束
     if (activeView.value === 'trash') { // 若当前正处于回收站页面，实时刷新列表展示新移入条目
       trashItems.value = await fetchTrashApi(); // 拉取最新回收站数据
@@ -734,6 +737,8 @@ function handleImportMarkdown(event: Event): void { // 定义导入 Markdown 函
         parentId: activeDoc.value?.parentId ?? null, // 导入到当前所在目录
       }); // 创建结束
       documents.value = [created, ...documents.value]; // 插入列表
+      loadedContentIds.add(created.id); // 导入结果已包含完整正文。
+      syncServerVersions([created]);
       activeDocId.value = created.id; // 切换打开
     } catch (err) { // 异常处理
       console.error('导入 Markdown 失败:', err); // 打印日志
@@ -1243,7 +1248,10 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
           @close="findBarOpen = false"
         />
         <!-- 按文档 ID 隔离编辑器及撤销栈，避免撤销时把上一篇正文写入当前文档。 -->
+        <!-- 元数据占位时禁止编辑空正文，失败仍可重新加载。 -->
+        <ActionButton v-if="!loadedContentIds.has(activeDoc.id)" @click="ensureDocContentLoaded(activeDoc.id, { forActiveSwitch: true })">加载正文</ActionButton>
         <LarkEditor
+          v-else
           :key="activeDoc.id"
           :doc="activeDoc"
           @change-title="updateActiveDoc({ title: $event })"

@@ -72,8 +72,11 @@ export function useTrash(workspace: ReturnType<typeof useDocuments>, activeView:
           ? undefined // 原父目录存在时直接恢复至原位置
           : (payload.targetParentId ?? null); // 原父目录缺失时采用用户所选目录（null 表示根目录）
         const res = await restoreTrashApi(entry.item.id, targetParentId); // 请求后端原子恢复
-        syncServerVersions(res.docs); // 同步恢复后的文档版本号
-        documents.value = res.docs; // 刷新正常文档树
+        const previous = new Map(documents.value.map((item) => [item.id, item])); // 保留本地正文与未保存修改。
+        const restored = new Set(res.restoredIds); // 恢复节点的正文需要重新加载。
+        for (const id of restored) workspace.loadedContentIds.delete(id);
+        syncServerVersions(res.docs.filter((item) => restored.has(item.id) || !previous.has(item.id))); // 旧正文不能使用新基线。
+        documents.value = res.docs.map((item) => restored.has(item.id) ? item : previous.get(item.id) ?? item); // 新节点仅含元数据。
         trashItems.value = res.trash; // 刷新回收站列表
         saveManager.revive(res.restoredIds); // 解除已恢复节点的删除标记。
         totalRestored += res.restoredIds.length; // 累加恢复项数
