@@ -182,3 +182,61 @@ export async function restoreBackupApi(backupId: string): Promise<{ docs: DocIte
   } // 判断结束
   return (await res.json()) as { docs: DocItem[]; safetyBackup: BackupManifestItem }; // 返回最新文档列表与安全备份信息
 } // 恢复接口结束
+
+/**
+ * 彻底删除影响范围统计类型（M02）
+ */
+export interface TrashImpactInfo { // 导出影响范围接口
+  total: number; // 受影响总节点数
+  folderCount: number; // 受影响文件夹数
+  documentCount: number; // 受影响文档数
+  ids: string[]; // 受影响节点 ID 列表
+} // 影响范围接口结束
+
+/**
+ * 获取回收站全部节点列表（M01）
+ */
+export async function fetchTrashApi(): Promise<DocItem[]> { // 导出回收站查询接口
+  const res = await fetch('/api/trash'); // 发起 GET 请求
+  if (!res.ok) throw new Error('读取回收站失败'); // 校验状态
+  const data = (await res.json()) as { items: DocItem[] }; // 解析 JSON
+  return data.items; // 返回回收站节点数组
+} // 回收站查询结束
+
+/**
+ * 查询彻底删除某回收站节点受影响的文档和文件夹数量（M02）
+ */
+export async function fetchTrashImpactApi(id: string): Promise<TrashImpactInfo> { // 导出影响统计接口
+  const res = await fetch(`/api/trash/${encodeURIComponent(id)}/impact`); // 发起 GET 请求
+  if (!res.ok) throw new Error('获取删除影响范围失败'); // 校验状态
+  return (await res.json()) as TrashImpactInfo; // 返回统计对象
+} // 影响统计结束
+
+/**
+ * 从回收站恢复指定节点及整棵子树（支持原父目录缺失时重选目标目录 M01）
+ */
+export async function restoreTrashApi(
+  id: string, // 目标回收站节点 ID
+  targetParentId?: string | null, // 可选新目标父目录 ID
+): Promise<{ docs: DocItem[]; trash: DocItem[]; restoredIds: string[] }> { // 导出回收站恢复接口
+  const body = targetParentId !== undefined ? { targetParentId } : {}; // 组装可选目标位置
+  const res = await fetch(`/api/trash/${encodeURIComponent(id)}/restore`, { // 发起 POST 请求
+    method: 'POST', // POST
+    headers: { 'Content-Type': 'application/json' }, // JSON 请求头
+    body: JSON.stringify(body), // 序列化参数
+  }); // 请求结束
+  if (!res.ok) { // 错误处理
+    const err = (await res.json().catch(() => ({}))) as { error?: string }; // 读取错误信息
+    throw new Error(err.error || '恢复失败'); // 抛出异常
+  } // 错误结束
+  return (await res.json()) as { docs: DocItem[]; trash: DocItem[]; restoredIds: string[] }; // 返回最新列表
+} // 回收站恢复结束
+
+/**
+ * 彻底永久删除回收站中的节点及整棵子树（M02）
+ */
+export async function purgeTrashApi(id: string): Promise<{ trash: DocItem[]; purgedIds: string[] }> { // 导出彻底删除接口
+  const res = await fetch(`/api/trash/${encodeURIComponent(id)}/purge`, { method: 'DELETE' }); // 发起 DELETE 请求
+  if (!res.ok) throw new Error('彻底删除失败'); // 校验状态
+  return (await res.json()) as { trash: DocItem[]; purgedIds: string[] }; // 返回剩余回收站
+} // 彻底删除结束

@@ -15,6 +15,7 @@ export interface DbDocument { // 导出文档/文件夹节点接口
   parentId: string | null; // 父文件夹 ID（null 表示位于根目录）
   createdAt: number; // 创建时间戳（毫秒）
   updatedAt: number; // 最后更新时间戳（毫秒）
+  deletedAt: number | null; // 移入回收站时间戳（null 表示正常存在，M01）
 } // 接口定义结束
 
 /**
@@ -104,6 +105,7 @@ function mapRowObject(row: Record<string, unknown>): DbDocument { // 定义查�
     parentId: row.parent_id ? String(row.parent_id) : null, // 父文件夹 ID
     createdAt: Number(row.created_at ?? Date.now()), // 创建时间戳
     updatedAt: Number(row.updated_at ?? Date.now()), // 更新时间戳
+    deletedAt: row.deleted_at !== null && row.deleted_at !== undefined ? Number(row.deleted_at) : null, // 回收站删除时间戳（M01）
   }; // 返回结束
 } // 映射函数结束
 
@@ -121,7 +123,11 @@ function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函
     if (!existingCols.has('parent_id')) { // 缺失父节点列时自动增量添加
       db.exec('ALTER TABLE documents ADD COLUMN parent_id TEXT DEFAULT NULL'); // 添加 parent_id 列
     } // parent_id 检查结束
+    if (!existingCols.has('deleted_at')) { // 缺失回收站软删除列时自动增量添加（M01）
+      db.exec('ALTER TABLE documents ADD COLUMN deleted_at INTEGER DEFAULT NULL'); // 添加 deleted_at 列
+    } // deleted_at 检查结束
     db.exec('CREATE INDEX IF NOT EXISTS idx_documents_parent ON documents (parent_id)'); // 为父节点外键建立索引加速树构建
+    db.exec('CREATE INDEX IF NOT EXISTS idx_documents_deleted ON documents (deleted_at)'); // 为回收站过滤建立索引（M01）
   }); // 事务结束
 } // 表结构迁移函数结束
 
@@ -181,7 +187,8 @@ export async function initDatabase(customDbPath?: string): Promise<void> { // �
         is_folder INTEGER NOT NULL DEFAULT 0,
         parent_id TEXT DEFAULT NULL,
         created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER DEFAULT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_documents_sort ON documents (pinned DESC, updated_at DESC);
     `); // 初始化主表与排序索引
@@ -220,15 +227,37 @@ export function checkDatabaseIntegrity(): string { // 导出完整性检查函�
 } // 完整性检查结束
 
 /**
- * 查询全部节点（文件夹与文档），排序规则：置顶优先、文件夹优先、最近更新优先
+ * 查询全部未删除节点（文件夹与文档，自动排除回收站 M01），排序规则：置顶优先、文件夹优先、最近更新优先
  */
 export function listDocuments(): DbDocument[] { // 导出节点列表查询函数
   const db = getDb(); // 获取复用连接
-  const rows = db.prepare( // 执行排序查询
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at FROM documents ORDER BY pinned DESC, is_folder DESC, updated_at DESC',
+  const rows = db.prepare( // 执行排序查询（排除已移入回收站节点）
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE deleted_at IS NULL ORDER BY pinned DESC, is_folder DESC, updated_at DESC',
   ).all() as Array<Record<string, unknown>>; // 读取全部结果行
   return rows.map(mapRowObject); // 映射并返回标准数组
 } // 查询列表函数结束
+
+/**
+ * 查询全部节点（含回收站，仅供内部子树收集使用）
+ */
+function listAllRawDocuments(): DbDocument[] { // 定义全量节点内部查询函数
+  const db = getDb(); // 获取连接
+  const rows = db.prepare( // 查询全部记录
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents',
+  ).all() as Array<Record<string, unknown>>; // 读取结果
+  return rows.map(mapRowObject); // 映射返回
+} // 内部全量查询结束
+
+/**
+ * 查询回收站内全部节点（按删除时间倒序排列 M01）
+ */
+export function listTrashDocuments(): DbDocument[] { // 导出回收站查询函数
+  const db = getDb(); // 获取连接
+  const rows = db.prepare( // 查询已软删除节点
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, is_folder DESC',
+  ).all() as Array<Record<string, unknown>>; // 读取结果
+  return rows.map(mapRowObject); // 映射返回
+} // 回收站查询结束
 
 /**
  * 检查 targetParentId 是否是 nodeId 自身或其子孙节点（防止目录移动成环）
@@ -269,6 +298,7 @@ export function createDocument(
     parentId: input?.parentId ?? null, // 父文件夹 ID
     createdAt: now, // 创建时间
     updatedAt: now, // 更新时间
+    deletedAt: null, // 初始未删除
   }; // 节点对象结束
 
   db.prepare( // 执行直连插入语句
@@ -296,8 +326,8 @@ export function updateDocument(
   options?: { expectedUpdatedAt?: number; force?: boolean }, // 可选乐观锁版本校验参数
 ): DbDocument | null { // 返回更新后的节点或 null
   const db = getDb(); // 获取复用连接
-  const rawRow = db.prepare( // 查询旧记录
-    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at FROM documents WHERE id = ?',
+  const rawRow = db.prepare( // 查询未删除的旧记录（已进回收站节点拒绝直接编辑）
+    'SELECT id, title, icon, content, pinned, is_folder, parent_id, created_at, updated_at, deleted_at FROM documents WHERE id = ? AND deleted_at IS NULL',
   ).get(id) as Record<string, unknown> | undefined; // 按 ID 查询
   if (!rawRow) return null; // 节点不存在直接返回 null
 
@@ -329,6 +359,7 @@ export function updateDocument(
     parentId: nextParentId, // 最新父目录 ID
     createdAt: existing.createdAt, // 保留创建时间
     updatedAt: Math.max(Date.now(), existing.updatedAt + 1), // 保证每次更新版本号严格单调递增
+    deletedAt: null, // 正常文档
   }; // 合并结束
 
   db.prepare( // 提交 SQL 更新
@@ -346,21 +377,21 @@ export function updateDocument(
 } // 更新函数结束
 
 /**
- * 原子事务删除指定节点；若是文件夹则递归级联删除其下所有子文件夹和子文档（D05）
+ * 原子事务将指定节点及整棵子树软删除移入回收站（M01 / D05）
  * 支持可选钩子用于测试中途异常回滚验证
  */
 export function deleteDocument(
   id: string, // 目标节点 ID
   onBeforeDeleteEach?: (targetId: string, index: number) => void, // 可选测试钩子（正常业务不传）
-): string[] { // 导出级联删除函数，返回全部被删 ID 列表
-  return runInTransaction((db) => { // 整棵子树删除放入单个原子事务（D05）
-    const all = listDocuments(); // 在事务锁内读取全部节点
-    const toDelete = new Set<string>([id]); // 收集待删除节点 ID 集合
+): string[] { // 导出级联软删除函数，返回全部移入回收站的 ID 列表
+  return runInTransaction((db) => { // 整棵子树移入回收站放入单个原子事务（D05/M01）
+    const all = listDocuments(); // 在事务锁内读取全部未删除节点
+    const toDelete = new Set<string>([id]); // 收集待移入回收站节点 ID 集合
 
     let expanded = true; // 迭代查找全部层级子孙节点
     while (expanded) { // 广度优先向下收集
       expanded = false; // 本轮默认无新增
-      for (const item of all) { // 遍历全量节点
+      for (const item of all) { // 遍历全量未删除节点
         if (item.parentId && toDelete.has(item.parentId) && !toDelete.has(item.id)) { // 父节点已在待删集合内
           toDelete.add(item.id); // 加入待删集合
           expanded = true; // 标记继续深入下一层
@@ -368,23 +399,114 @@ export function deleteDocument(
       } // 循环结束
     } // 迭代结束
 
-    const deletedIds = Array.from(toDelete); // 转为数组执行删除
-    const deleteStmt = db.prepare('DELETE FROM documents WHERE id = ?'); // 复用预编译删除语句
-    deletedIds.forEach((targetId, index) => { // 逐一删除
+    const deletedIds = Array.from(toDelete); // 转为数组执行软删除
+    const now = Date.now(); // 记录统一删除时间戳
+    const softDeleteStmt = db.prepare('UPDATE documents SET deleted_at = ?, pinned = 0 WHERE id = ? AND deleted_at IS NULL'); // 预编译软删除语句
+    deletedIds.forEach((targetId, index) => { // 逐一标记软删除
       onBeforeDeleteEach?.(targetId, index); // 触发可选钩子
-      deleteStmt.run(targetId); // 执行删除
-    }); // 删除循环结束
-    return deletedIds; // 返回所有已被删除的节点 ID
+      softDeleteStmt.run(now, targetId); // 执行软删除标记
+    }); // 循环结束
+    return deletedIds; // 返回所有已移入回收站的节点 ID
   }); // 事务结束
-} // 级联删除函数结束
+} // 级联软删除函数结束
+
+/**
+ * 统计回收站中指定节点及整棵子树受影响的文件夹与文档数量（供 M02 彻底删除前二次确认展示）
+ */
+export function getTrashSubtreeImpact(id: string): { total: number; folderCount: number; documentCount: number; ids: string[] } { // 导出影响范围统计函数
+  const allTrash = listTrashDocuments(); // 读取全部回收站节点
+  const target = allTrash.find((d) => d.id === id); // 查找目标节点
+  if (!target) return { total: 0, folderCount: 0, documentCount: 0, ids: [] }; // 不存在返回全零
+
+  const selected = new Set<string>([id]); // 收集目标及所有已删除后代
+  let expanded = true; // 广度扩展标记
+  while (expanded) { // 向下查找后代
+    expanded = false; // 默认无新增
+    for (const item of allTrash) { // 遍历回收站节点
+      if (item.parentId && selected.has(item.parentId) && !selected.has(item.id)) { // 命中子节点
+        selected.add(item.id); // 加入集合
+        expanded = true; // 继续下一层
+      } // 判断结束
+    } // 循环结束
+  } // 扩展结束
+
+  const matched = allTrash.filter((item) => selected.has(item.id)); // 过滤出整棵子树
+  const folderCount = matched.filter((item) => item.isFolder).length; // 统计文件夹数量
+  const documentCount = matched.length - folderCount; // 统计文档数量
+  return { total: matched.length, folderCount, documentCount, ids: matched.map((m) => m.id) }; // 返回统计结果
+} // 影响范围统计结束
+
+/**
+ * 从回收站原子恢复指定节点及其整棵子树（M01）
+ * 若原父目录已不存在或仍在回收站中，则使用调用方指定的 targetParentId（默认为根目录 null）
+ */
+export function restoreFromTrash(
+  id: string, // 待恢复的回收站节点 ID
+  targetParentId?: string | null, // 可选新父目录 ID（原父目录不存在时指定）
+): { restoredIds: string[]; usedParentId: string | null } { // 导出回收站恢复函数
+  return runInTransaction((db) => { // 整棵子树恢复放入单个原子事务
+    const all = listAllRawDocuments(); // 读取全量节点（含正常与回收站）
+    const target = all.find((d) => d.id === id && d.deletedAt !== null); // 查找目标回收站节点
+    if (!target) { // 不存在或不在回收站
+      throw new Error('回收站中未找到该节点'); // 抛出异常
+    } // 查找结束
+
+    const activeFolderIds = new Set(all.filter((d) => d.deletedAt === null && d.isFolder).map((d) => d.id)); // 收集所有正常存在的文件夹 ID
+    let nextParentId: string | null = target.parentId; // 默认尝试恢复至原父目录
+
+    if (targetParentId !== undefined) { // 若调用方显式指定了恢复目标位置
+      if (targetParentId !== null && !activeFolderIds.has(targetParentId)) { // 校验目标目录有效
+        throw new Error('指定的目标文件夹不存在或仍在回收站中'); // 拒绝非法目标
+      } // 校验结束
+      nextParentId = targetParentId; // 采用指定位置
+    } else if (nextParentId !== null && !activeFolderIds.has(nextParentId)) { // 原父目录已不存在或仍在回收站时回退至根目录
+      nextParentId = null; // 兜底恢复至根目录
+    } // 父目录决策结束
+
+    const toRestore = new Set<string>([id]); // 收集目标节点及所有回收站后代
+    let expanded = true; // 广度扩展标志
+    while (expanded) { // 向下收集子树
+      expanded = false; // 默认无新增
+      for (const item of all) { // 遍历全量节点
+        if (item.deletedAt !== null && item.parentId && toRestore.has(item.parentId) && !toRestore.has(item.id)) { // 命中回收站子节点
+          toRestore.add(item.id); // 加入恢复集合
+          expanded = true; // 继续下一层
+        } // 匹配结束
+      } // 循环结束
+    } // 扩展结束
+
+    const restoredIds = Array.from(toRestore); // 转为数组
+    const restoreStmt = db.prepare('UPDATE documents SET deleted_at = NULL WHERE id = ?'); // 预编译恢复语句
+    for (const rid of restoredIds) { // 逐一恢复
+      restoreStmt.run(rid); // 清除软删除时间戳
+    } // 循环结束
+    db.prepare('UPDATE documents SET parent_id = ?, updated_at = ? WHERE id = ?').run(nextParentId, Date.now(), id); // 更新根节点父目录位置
+    return { restoredIds, usedParentId: nextParentId }; // 返回恢复结果
+  }); // 事务结束
+} // 恢复函数结束
+
+/**
+ * 原子事务彻底永久删除回收站中的节点及整棵子树（M02）
+ */
+export function purgeFromTrash(id: string): string[] { // 导出彻底删除函数
+  return runInTransaction((db) => { // 放入单个原子事务
+    const impact = getTrashSubtreeImpact(id); // 收集受影响整棵子树
+    if (impact.ids.length === 0) return []; // 无目标直接返回
+    const stmt = db.prepare('DELETE FROM documents WHERE id = ? AND deleted_at IS NOT NULL'); // 仅物理删除回收站内节点
+    for (const targetId of impact.ids) { // 逐一物理移除
+      stmt.run(targetId); // 执行物理删除
+    } // 循环结束
+    return impact.ids; // 返回被永久删除的 ID 列表
+  }); // 事务结束
+} // 彻底删除函数结束
 
 /**
  * 原子事务批量迁移旧版浏览器 localStorage 文档到 SQLite（已存在同 ID 时跳过，返回实际新增条数 D05）
  * 支持可选钩子用于测试中途异常整体回滚验证
  */
 export function importDocumentsBatch(
-  docs: DbDocument[], // 待导入文档数组
-  onBeforeInsertEach?: (item: DbDocument, index: number) => void, // 可选测试钩子（正常业务不传）
+  docs: Array<Omit<DbDocument, 'deletedAt'> & { deletedAt?: number | null }>, // 待导入文档数组（兼容无 deletedAt 字段的旧数据）
+  onBeforeInsertEach?: (item: Omit<DbDocument, 'deletedAt'> & { deletedAt?: number | null }, index: number) => void, // 可选测试钩子（正常业务不传）
 ): number { // 导出批量迁移函数
   return runInTransaction((db) => { // 批量导入放入单个原子事务（D05）
     const insertStmt = db.prepare( // 预编译幂等插入语句

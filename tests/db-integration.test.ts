@@ -10,9 +10,13 @@ import {
   createDocument, // 新建节点
   deleteDocument, // 级联删除节点
   getDb, // 获取底层连接检查 PRAGMA
+  getTrashSubtreeImpact, // 统计彻底删除影响范围（M02）
   importDocumentsBatch, // 批量导入
   initDatabase, // 初始化数据库
   listDocuments, // 查询列表
+  listTrashDocuments, // 查询回收站（M01）
+  purgeFromTrash, // 彻底永久删除（M02）
+  restoreFromTrash, // 从回收站恢复（M01）
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
 import {
@@ -223,3 +227,47 @@ test('Q04/B02/B03: WAL 运行中一键热备份、恢复前校验、损坏备份
     fs.rmSync(backupRoot, { recursive: true, force: true }); // 删除备份目录
   } // finally 结束
 }); // 用例 5 结束
+
+test('Q04/M01/M02: 整棵子树移入回收站、恢复至原位置/新位置与彻底删除影响统计', async () => { // 用例 6：M01 与 M02
+  const ctx = createTempDbPath('lark-q04-m01-'); // 创建隔离目录
+  try { // 执行回收站全流程测试
+    await initDatabase(ctx.dbPath); // 初始化
+    const parentFolder = createDocument({ title: '父目录', isFolder: true }); // 创建父目录
+    const subFolder = createDocument({ title: '子目录', isFolder: true, parentId: parentFolder.id }); // 创建子目录
+    const childDoc = createDocument({ title: '子文档', parentId: subFolder.id, content: '<p>正文</p>' }); // 创建子文档
+    const altFolder = createDocument({ title: '备用目录', isFolder: true }); // 创建备用目标目录
+
+    const softDeleted = deleteDocument(subFolder.id); // M01：将子目录及子文档移入回收站
+    assert.equal(softDeleted.length, 2); // 子目录 + 子文档共 2 项
+    assert.equal(listDocuments().some((d) => d.id === subFolder.id || d.id === childDoc.id), false); // 普通列表隐藏
+    assert.equal(listTrashDocuments().length, 2); // 回收站包含 2 项
+
+    const impact = getTrashSubtreeImpact(subFolder.id); // M02：统计影响范围
+    assert.equal(impact.folderCount, 1); // 1 个文件夹
+    assert.equal(impact.documentCount, 1); // 1 篇文档
+    assert.equal(impact.total, 2); // 共 2 项
+
+    const restoredOrig = restoreFromTrash(subFolder.id); // M01：原父目录存在时恢复至原位置
+    assert.equal(restoredOrig.usedParentId, parentFolder.id); // 恢复至原父目录
+    assert.equal(listTrashDocuments().length, 0); // 回收站清空
+    assert.equal(listDocuments().find((d) => d.id === subFolder.id)?.parentId, parentFolder.id); // 位置准确还原
+
+    // 再次删除整棵父目录，然后只恢复子文档并指定新位置（模拟原父目录不存在时重选位置）
+    deleteDocument(parentFolder.id); // 父目录整棵子树进入回收站
+    const restoredNewLoc = restoreFromTrash(childDoc.id, altFolder.id); // 重选位置到备用目录
+    assert.equal(restoredNewLoc.usedParentId, altFolder.id); // 新位置生效
+    assert.equal(listDocuments().find((d) => d.id === childDoc.id)?.parentId, altFolder.id); // 确认在备用目录下
+
+    // M02：彻底永久删除剩余回收站子树并重启核验
+    const purged = purgeFromTrash(parentFolder.id); // 彻底删除父目录与子目录
+    assert.equal(purged.length, 2); // 永久移除 2 个文件夹
+    assert.equal(listTrashDocuments().length, 0); // 回收站已空
+
+    closeDatabase(); // 重启数据库核验
+    await initDatabase(ctx.dbPath); // 重开
+    assert.equal(listTrashDocuments().length, 0); // 重启后回收站仍为空
+    assert.equal(listDocuments().some((d) => d.id === childDoc.id), true); // 已恢复的子文档完好保留
+  } finally { // 清理资源
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 6 结束

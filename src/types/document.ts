@@ -13,6 +13,7 @@ export interface DocItem { // 导出文档/文件夹节点接口
   parentId: string | null; // 所属父文件夹 ID（null 表示根目录）
   createdAt: number; // 节点创建时间戳（毫秒）
   updatedAt: number; // 节点最后更新时间戳（毫秒）
+  deletedAt?: number | null; // 移入回收站的时间戳（null/undefined 表示正常文档，M01）
 } // 节点接口结束
 
 /**

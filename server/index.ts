@@ -7,11 +7,15 @@ import {
   closeDatabase, // 优雅关闭数据库连接
   createDocument, // 新建文档
   DB_FILE_PATH, // 数据库路径常量
-  deleteDocument, // 删除文档
+  deleteDocument, // 软删除移入回收站（M01）
   DocumentConflictError, // 多窗口版本冲突异常
+  getTrashSubtreeImpact, // 统计彻底删除影响数量（M02）
   importDocumentsBatch, // 批量迁移文档
   initDatabase, // 异步初始化 SQLite 数据库
-  listDocuments, // 查询文档列表
+  listDocuments, // 查询未删除文档列表
+  listTrashDocuments, // 查询回收站列表（M01）
+  purgeFromTrash, // 彻底永久删除（M02）
+  restoreFromTrash, // 从回收站恢复（M01）
   updateDocument, // 更新文档
   UPLOADS_DIR, // 本地图片存储目录
   type DbDocument, // 文档类型
@@ -93,18 +97,72 @@ app.put('/api/docs/:id', (req: Request, res: Response) => { // 注册更新文�
 }); // 更新路由结束
 
 /**
- * 删除指定文档或文件夹（文件夹会自动级联删除全部子节点）接口
+ * 移入回收站接口：软删除指定文档或文件夹（文件夹级联软删除整棵子树 M01）
  */
-app.delete('/api/docs/:id', (req: Request, res: Response) => { // 注册删除路由
+app.delete('/api/docs/:id', (req: Request, res: Response) => { // 注册软删除路由
   try { // 捕获异常
     const docId = String(req.params.id); // 提取目标节点 ID
-    const deletedIds = deleteDocument(docId); // 从 SQLite 级联删除记录
-    res.json({ ok: true, deletedIds }); // 返回全部被删 ID 列表
+    const deletedIds = deleteDocument(docId); // 移入回收站
+    res.json({ ok: true, deletedIds }); // 返回全部移入回收站的 ID 列表
   } catch (err) { // 异常处理
-    console.error('删除文档失败:', err); // 打印错误日志
-    res.status(500).json({ error: '删除文档失败' }); // 返回 500 错误
+    console.error('移入回收站失败:', err); // 打印错误日志
+    res.status(500).json({ error: '移入回收站失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 删除路由结束
+
+/**
+ * 获取回收站全部节点列表接口（M01）
+ */
+app.get('/api/trash', (_req: Request, res: Response) => { // 注册回收站列表路由
+  try { // 捕获异常
+    res.json({ items: listTrashDocuments() }); // 返回回收站节点数组
+  } catch (err) { // 异常处理
+    console.error('读取回收站失败:', err); // 打印日志
+    res.status(500).json({ error: '读取回收站失败' }); // 返回 500
+  } // 捕获结束
+}); // 回收站列表路由结束
+
+/**
+ * 统计彻底删除指定回收站节点将影响的文档与文件夹数量接口（M02）
+ */
+app.get('/api/trash/:id/impact', (req: Request, res: Response) => { // 注册影响范围查询路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 节点 ID
+    res.json(getTrashSubtreeImpact(id)); // 返回影响统计
+  } catch (err) { // 异常处理
+    console.error('统计彻底删除影响失败:', err); // 打印日志
+    res.status(500).json({ error: '统计影响范围失败' }); // 返回 500
+  } // 捕获结束
+}); // 影响查询路由结束
+
+/**
+ * 从回收站恢复指定节点及整棵子树接口（支持原父目录缺失时指定目标目录 M01）
+ */
+app.post('/api/trash/:id/restore', (req: Request, res: Response) => { // 注册恢复路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 节点 ID
+    const body = (req.body ?? {}) as { targetParentId?: string | null }; // 读取可选目标目录
+    const result = restoreFromTrash(id, body.targetParentId); // 执行原子恢复
+    res.json({ ok: true, ...result, docs: listDocuments(), trash: listTrashDocuments() }); // 返回最新正常列表与回收站
+  } catch (err) { // 异常处理
+    console.error('恢复回收站节点失败:', err); // 打印日志
+    res.status(400).json({ error: err instanceof Error ? err.message : '恢复失败' }); // 返回 400
+  } // 捕获结束
+}); // 恢复路由结束
+
+/**
+ * 彻底永久删除回收站中的节点及其子树接口（M02）
+ */
+app.delete('/api/trash/:id/purge', (req: Request, res: Response) => { // 注册彻底删除路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 节点 ID
+    const purgedIds = purgeFromTrash(id); // 执行物理删除
+    res.json({ ok: true, purgedIds, trash: listTrashDocuments() }); // 返回被永久移除的 ID 列表与剩余回收站
+  } catch (err) { // 异常处理
+    console.error('彻底删除失败:', err); // 打印日志
+    res.status(500).json({ error: '彻底删除失败' }); // 返回 500
+  } // 捕获结束
+}); // 彻底删除路由结束
 
 /**
  * 批量迁移旧版 localStorage 文档接口

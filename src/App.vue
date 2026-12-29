@@ -15,6 +15,7 @@ import {
   FileWarning, // 仅存本地草稿状态图标
   Database, // SQLite 数据库图标
   HardDrive, // 备份与恢复图标
+  Trash2, // 回收站图标
   ChevronRight, // 面包屑层级分隔箭头
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
@@ -25,12 +26,16 @@ import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/
 import {
   createBackupApi, // 一键完整备份（B02）
   createDocumentApi, // SQLite 新建文件夹/文档
-  deleteDocumentApi, // SQLite 级联删除
+  deleteDocumentApi, // SQLite 级联软删除移入回收站（M01）
   fetchDocumentsApi, // SQLite 加载全量节点
+  fetchTrashApi, // 加载回收站列表（M01）
+  fetchTrashImpactApi, // 查询彻底删除影响数（M02）
   inspectBackupApi, // 恢复前校验备份（B03）
   listBackupsApi, // 获取本地备份列表
   migrateLocalDocsApi, // 旧版 localStorage 自动迁移
+  purgeTrashApi, // 彻底永久删除（M02）
   restoreBackupApi, // 执行备份恢复（B03）
+  restoreTrashApi, // 从回收站恢复（M01）
   updateDocumentApi, // SQLite 更新节点
   type BackupInspectItem, // 备份校验结果类型
 } from './utils/api'; // 引入 SQLite API 客户端
@@ -67,6 +72,11 @@ const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B
 const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
 const backupBusy = ref(false); // 备份或恢复执行中状态
 const backupFeedback = ref<string | null>(null); // 备份/恢复操作结果反馈
+const trashModalOpen = ref(false); // 控制回收站弹窗开关（M01/M02）
+const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表（M01）
+const trashBusy = ref(false); // 回收站操作执行中状态
+const trashFeedback = ref<string | null>(null); // 回收站操作提示
+const restoreTargetMap = ref<Record<string, string>>({}); // 原父目录缺失时用户选中的新目标文件夹映射（'' 表示根目录）
 const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
 
 const editorRef = ref<Editor | null>(null); // 编辑器实例引用
@@ -159,6 +169,35 @@ const otherIssueDocs = computed<Array<{ doc: DocItem; snapshot: DocSaveSnapshot 
   } // 遍历结束
   return list; // 返回问题列表
 }); // otherIssueDocs 结束
+
+const activeFolders = computed<DocItem[]>(() => documents.value.filter((item) => item.isFolder)); // 当前正常存在的全部文件夹（供回收站重选目标目录 M01）
+
+const trashTopEntries = computed<Array<{ item: DocItem; childCount: number; originalParentExists: boolean }>>(() => { // 仅展示回收站顶层入口节点避免子树重复平铺（M01）
+  const trashIdSet = new Set(trashItems.value.map((t) => t.id)); // 回收站节点 ID 集合
+  const activeFolderSet = new Set(activeFolders.value.map((f) => f.id)); // 正常文件夹 ID 集合
+  const topNodes = trashItems.value.filter((t) => !t.parentId || !trashIdSet.has(t.parentId)); // 过滤出顶层被删入口
+
+  const countDescendants = (rootId: string): number => { // 统计该回收站入口下包含多少已删子项
+    const visited = new Set<string>([rootId]); // 集合
+    let expanded = true; // 扩展标志
+    while (expanded) { // 广度收集
+      expanded = false; // 重置
+      for (const node of trashItems.value) { // 遍历
+        if (node.parentId && visited.has(node.parentId) && !visited.has(node.id)) { // 命中后代
+          visited.add(node.id); // 加入
+          expanded = true; // 继续
+        } // 匹配结束
+      } // 循环结束
+    } // 扩展结束
+    return visited.size - 1; // 排除自身
+  }; // 统计结束
+
+  return topNodes.map((item) => ({ // 组装展示条目
+    item, // 入口节点
+    childCount: countDescendants(item.id), // 包含子项数
+    originalParentExists: item.parentId === null || activeFolderSet.has(item.parentId), // 原父目录是否仍在正常目录树中
+  })); // 映射结束
+}); // trashTopEntries 结束
 
 const breadcrumbFolders = computed<DocItem[]>(() => { // 回溯当前文档的祖先文件夹路径链
   if (!activeDoc.value) return []; // 无文档返回空
@@ -488,9 +527,9 @@ async function handleMoveNode({ id, targetParentId }: { id: string; targetParent
  */
 async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函数
   const target = documents.value.find((d) => d.id === id); // 查找目标节点
-  const confirmMsg = target?.isFolder // 区分文件夹与文档提示文案
-    ? `确定要删除文件夹「${target.title}」及其内部所有子文件夹和文档吗？将从 SQLite 永久移除。` // 文件夹提示
-    : `确定要删除文档「${target?.title || '无标题文档'}」吗？将从 SQLite 数据库永久移除。`; // 文档提示
+  const confirmMsg = target?.isFolder // 区分文件夹与文档移入回收站提示文案（M01）
+    ? `确定要将文件夹「${target.title}」及其内部所有子文件夹和文档移入回收站吗？可随时在回收站恢复。` // 文件夹提示
+    : `确定要将文档「${target?.title || '无标题文档'}」移入回收站吗？可随时在回收站恢复。`; // 文档提示
   if (!window.confirm(confirmMsg)) return; // 取消退出
 
   const subtreeIds = collectSubtreeIds(id); // 预先收集将要被级联删除的全部节点 ID
@@ -659,6 +698,67 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
     backupBusy.value = false; // 关闭忙碌态
   } // finally 结束
 } // 备份恢复结束
+
+/**
+ * 打开回收站弹窗并拉取最新已删除节点列表（M01）
+ */
+async function handleOpenTrashModal(): Promise<void> { // 定义打开回收站函数
+  trashModalOpen.value = true; // 显示弹窗
+  trashFeedback.value = null; // 清除旧提示
+  trashBusy.value = true; // 开启加载态
+  try { // 拉取回收站数据
+    trashItems.value = await fetchTrashApi(); // 请求回收站列表
+  } catch (err) { // 异常处理
+    trashFeedback.value = err instanceof Error ? err.message : '读取回收站失败'; // 错误提示
+  } finally { // 结束加载态
+    trashBusy.value = false; // 关闭加载态
+  } // finally 结束
+} // 打开回收站结束
+
+/**
+ * 从回收站恢复指定节点及整棵子树（原父目录不存在时使用用户选定的目标目录 M01）
+ */
+async function handleRestoreTrashItem(entry: { item: DocItem; originalParentExists: boolean }): Promise<void> { // 定义恢复函数
+  if (trashBusy.value) return; // 防重入
+  trashBusy.value = true; // 开启忙碌态
+  trashFeedback.value = null; // 清除旧提示
+  try { // 执行恢复
+    const targetParentId = entry.originalParentExists // 决定恢复目标父目录
+      ? undefined // 原父目录存在时直接恢复至原位置
+      : (restoreTargetMap.value[entry.item.id] || null); // 原父目录缺失时采用用户所选目录（空串代表根目录）
+    const res = await restoreTrashApi(entry.item.id, targetParentId); // 请求后端原子恢复
+    syncServerVersions(res.docs); // 同步恢复后的文档版本号
+    documents.value = res.docs; // 刷新正常文档树
+    trashItems.value = res.trash; // 刷新回收站列表
+    trashFeedback.value = `已恢复「${entry.item.title || '无标题文档'}」（共恢复 ${res.restoredIds.length} 项）`; // 成功提示
+  } catch (err) { // 异常处理
+    trashFeedback.value = err instanceof Error ? err.message : '恢复失败'; // 错误提示
+  } finally { // 结束忙碌态
+    trashBusy.value = false; // 关闭忙碌态
+  } // finally 结束
+} // 恢复函数结束
+
+/**
+ * 彻底永久删除回收站中的节点：先查询展示受影响的文档与文件夹数，二次确认后才移除（M02）
+ */
+async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻底删除函数
+  if (trashBusy.value) return; // 防重入
+  trashBusy.value = true; // 开启忙碌态
+  trashFeedback.value = null; // 清除旧提示
+  try { // 第一步：查询影响范围
+    const impact = await fetchTrashImpactApi(item.id); // 获取受影响的文档和文件夹数量
+    const confirmMsg = `确定要彻底删除「${item.title || '无标题文档'}」吗？\n\n本次操作将永久移除：${impact.documentCount} 篇文档、${impact.folderCount} 个文件夹（共 ${impact.total} 项），删除后无法恢复！`; // 二次确认文案
+    if (!window.confirm(confirmMsg)) return; // 取消操作不改变任何数据
+
+    const res = await purgeTrashApi(item.id); // 第二步：执行永久物理删除
+    trashItems.value = res.trash; // 刷新回收站列表
+    trashFeedback.value = `已彻底删除 ${res.purgedIds.length} 项`; // 成功提示
+  } catch (err) { // 异常处理
+    trashFeedback.value = err instanceof Error ? err.message : '彻底删除失败'; // 错误提示
+  } finally { // 结束忙碌态
+    trashBusy.value = false; // 关闭忙碌态
+  } // finally 结束
+} // 彻底删除函数结束
 </script>
 
 <template>
@@ -761,6 +861,11 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
             style="display: none"
             @change="handleImportMarkdown"
           />
+          <button type="button" class="topbar-action-btn" title="查看回收站并恢复或彻底删除" @click="handleOpenTrashModal">
+            <Trash2 :size="14" />
+            <span>回收站</span>
+          </button>
+
           <button type="button" class="topbar-action-btn" title="一键备份与恢复本地数据库" @click="handleOpenBackupModal">
             <HardDrive :size="14" />
             <span>备份</span>
@@ -963,6 +1068,68 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
                 @click="handleRestoreBackup(item.backupId)"
               >
                 校验并恢复
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="trashModalOpen" class="lark-modal-backdrop" @click.self="trashModalOpen = false">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" aria-label="文档与文件夹回收站">
+        <div class="lark-modal-header">
+          <h3>回收站（{{ trashTopEntries.length }} 项）</h3>
+          <button type="button" class="topbar-action-btn" @click="trashModalOpen = false">关闭</button>
+        </div>
+        <p class="lark-modal-desc">
+          已删除的文档与文件夹会先保留在回收站中，普通列表与搜索不会显示。你可以恢复至原位置，或在二次确认后彻底删除。
+        </p>
+        <div v-if="trashFeedback" class="draft-candidate-preview" style="margin-bottom: 12px">
+          {{ trashFeedback }}
+        </div>
+        <div class="draft-candidate-list">
+          <div v-if="trashTopEntries.length === 0" class="draft-candidate-preview">
+            回收站为空。
+          </div>
+          <div v-for="entry in trashTopEntries" :key="entry.item.id" class="draft-candidate-item">
+            <div class="draft-candidate-head">
+              <span class="draft-candidate-title">
+                {{ entry.item.icon || (entry.item.isFolder ? '📁' : '📄') }} {{ entry.item.title || '无标题文档' }}
+                <template v-if="entry.childCount > 0">（含 {{ entry.childCount }} 个子项）</template>
+              </span>
+              <span class="draft-candidate-time">
+                删除于：{{ entry.item.deletedAt ? formatDraftTime(entry.item.deletedAt) : '' }}
+              </span>
+            </div>
+            <div v-if="!entry.originalParentExists" class="draft-newer-warning">
+              原父目录已不存在或仍在回收站中，请选择恢复目标位置：
+              <select
+                :value="restoreTargetMap[entry.item.id] ?? ''"
+                style="margin-left: 6px; padding: 2px 6px; border-radius: 4px"
+                @change="restoreTargetMap = { ...restoreTargetMap, [entry.item.id]: ($event.target as HTMLSelectElement).value }"
+              >
+                <option value="">根目录</option>
+                <option v-for="folder in activeFolders" :key="folder.id" :value="folder.id">
+                  📁 {{ folder.title }}
+                </option>
+              </select>
+            </div>
+            <div class="draft-candidate-actions">
+              <button
+                type="button"
+                class="topbar-action-btn is-primary"
+                :disabled="trashBusy"
+                @click="handleRestoreTrashItem(entry)"
+              >
+                {{ entry.originalParentExists ? '恢复至原位置' : '恢复至所选位置' }}
+              </button>
+              <button
+                type="button"
+                class="topbar-action-btn is-danger"
+                :disabled="trashBusy"
+                @click="handlePurgeTrashItem(entry.item)"
+              >
+                彻底删除
               </button>
             </div>
           </div>
