@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { showPrompt } from '../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
+import { blockConversions } from '../utils/blockConversions'; // 统一计算当前块兼容的转换目标。
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import { closeHistory } from '@tiptap/pm/history'; // 将每次块操作与此前输入分成独立撤销步骤。
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
@@ -63,7 +64,7 @@ const MEETING_NOTES_TEMPLATE = [ // 预设“会议纪要”一键插入模板 H
 ].join(''); // 模板拼接结束
 
 const activeBlock = ref<ActiveBlockInfo | null>(null); // 当前锚定的顶层块
-const openMenu = ref<'none' | 'insert' | 'manage'>('none'); // 控制当前展开的是插入面板还是块管理菜单
+const openMenu = ref<'none' | 'insert' | 'manage' | 'convert'>('none'); // 控制当前展开的是插入面板还是块管理菜单
 const wrapperRef = ref<HTMLDivElement | null>(null); // 持有句柄根 DOM 引用
 const imageInputRef = ref<HTMLInputElement | null>(null); // 持有隐藏图片选择框引用
 const isPointerOnHandle = ref(false); // 标记鼠标是否停留在句柄区域防止切行抖动
@@ -373,27 +374,22 @@ function applyBlockAction(action: 'up' | 'down' | 'copy' | 'delete'): void {
   }
 }
 
-/**
- * 将当前块转换为飞书高亮块
- */
-function handleTurnIntoCallout(): void { // 定义转高亮块函数
-  if (!activeBlock.value) return; // 判空退出
-  const doc = props.editor.state.doc; // 文档树
-  const currentNode = doc.child(activeBlock.value.index); // 当前节点
-  const plainText = currentNode.textContent; // 原纯文本
-  props.editor // 链式替换
-    .chain() // 开启事务
-    .focus() // 聚焦
-    .deleteRange({ from: activeBlock.value.pos, to: activeBlock.value.pos + currentNode.nodeSize }) // 删旧块
-    .insertContentAt(activeBlock.value.pos, { // 插高亮块
-      type: 'callout', // 类型
-      attrs: { theme: 'blue', emoji: '💡' }, // 默认蓝色
-      content: [{ type: 'paragraph', content: plainText ? [{ type: 'text', text: plainText }] : [] }], // 保留文案
-    }) // 插入结束
-    .run(); // 执行
-  openMenu.value = 'none'; // 关闭菜单
-} // 转高亮块结束
+// 无参根据当前锁定的单块计算转换映射，多选时返回空值，不修改正文。
+const conversions = computed(() => { // 仅在打开菜单且需要展示转换入口时计算。
+  const range = blockRange.value; // 使用打开菜单时的文档与下标。
+  return range?.count === 1 ? blockConversions(range.doc.child(range.first.index)) : null; // 禁止多选时误改首块。
+});
 
+/** 将选中块原位替换为 label 指定的兼容结构，关闭菜单并提交单个可撤销事务，无返回值。 */
+function convertBlock(label: string): void {
+  const range = blockRange.value; // 获取操作开始时锁定的范围。
+  const nodes = conversions.value?.get(label); // 仅使用已核对兼容性的目标节点。
+  openMenu.value = 'none'; // 无论是否可转换都退出菜单。
+  if (!nodes || !range || range.doc !== props.editor.state.doc) return; // 防止菜单打开后文档变化导致误写。
+  const tr = closeHistory(props.editor.state.tr); // 与此前编辑分开撤销。
+  tr.replaceWith(range.first.pos, range.end, nodes); // 同一位置整体替换，不插入额外空段落。
+  props.editor.view.dispatch(tr); // 触发现有保存、大纲和撤销机制。
+}
 </script>
 
 <template>
@@ -535,15 +531,24 @@ function handleTurnIntoCallout(): void { // 定义转高亮块函数
         <Copy :size="14" />
         <span>{{ blockRange.count > 1 ? '复制所选块' : '复制此块' }}</span>
       </button>
-      <!-- 原有转换仅支持单块。 -->
-      <button v-if="blockRange.count === 1" type="button" class="block-action-item" @click="handleTurnIntoCallout">
-        <Lightbulb :size="14" />
-        <span>转为高亮块</span>
+      <!-- 只有存在安全转换目标时展示二级菜单入口。 -->
+      <button v-if="conversions?.size" type="button" class="block-action-item" @click="openMenu = 'convert'">
+        <ChevronRight :size="14" />
+        <span>转换为</span>
       </button>
       <div class="block-action-divider" />
       <button type="button" class="block-action-item is-danger" @click="applyBlockAction('delete')">
         <Trash2 :size="14" />
         <span>{{ blockRange.count > 1 ? '删除所选块' : '删除此块' }}</span>
+      </button>
+    </div>
+    <!-- label 为可用的目标类型，点击后在原块位置执行替换。 -->
+    <div v-if="openMenu === 'convert' && conversions" class="block-action-menu block-convert-menu" @mousedown.prevent>
+      <!-- 返回原菜单不改变文档。 -->
+      <button type="button" class="block-action-item" @click="openMenu = 'manage'">‹ 返回</button>
+      <!-- 按兼容目标生成菜单项，使用名称作为稳定标识。 -->
+      <button v-for="label in conversions.keys()" :key="label" type="button" class="block-action-item" @click="convertBlock(label)">
+        {{ label }}
       </button>
     </div>
   </div>
@@ -565,5 +570,9 @@ function handleTurnIntoCallout(): void { // 定义转高亮块函数
   background: #3370ff; /* 与选区保持同色系。 */
   pointer-events: none; /* 保持拖动命中下方区域。 */
   z-index: 29; /* 显示在正文上方与手柄下方。 */
+}
+.block-convert-menu { /* 标题、列表和容器转换共用一个可滚动菜单。 */
+  max-height: 45vh; /* 小窗口内限制菜单高度。 */
+  overflow-y: auto; /* 允许访问底部选项。 */
 }
 </style>
