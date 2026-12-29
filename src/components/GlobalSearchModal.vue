@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { showMessage } from '../utils/message'; // 翻页失败提示。
 import { isImeKey } from '../utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Clock, Eye, FileText, Folder, ListFilter, PencilLine, Search, X } from 'lucide-vue-next'; // 引入 Lucide 图标
@@ -21,6 +22,24 @@ const query = ref(''); // 当前输入搜索关键词
 const filterOpen = ref(false); // 右上角筛选条展开开关
 const searchScope = ref<'all' | 'title' | 'content'>('all'); // 搜索范围：全部 / 仅标题 / 仅正文
 const remoteHits = ref<SearchHitItem[]>([]); // 后端返回的全文搜索命中列表
+const hasMore = ref(false); // 当前关键词仍有未加载结果。
+const moreLoading = ref(false); // 单独控制追加，保留前页和滚动位置。
+/** 追加当前范围下一页，切换搜索条件时丢弃旧响应。 */
+async function loadMore(): Promise<void> {
+  if (moreLoading.value || isSearching.value || !hasMore.value) return; // 防重复提交。
+  const sequence = searchSeq; // 保留当前请求序号。
+  moreLoading.value = true;
+  try {
+    const page = await searchDocumentsApi(query.value, searchScope.value, remoteHits.value.length);
+    if (sequence !== searchSeq) return; // 搜索条件已改变。
+    remoteHits.value.push(...page.hits); // 追加而非替换前页。
+    hasMore.value = page.hasMore;
+  } catch {
+    showMessage('加载更多搜索结果失败，请重试', 'error'); // 保留后续重试入口。
+  } finally {
+    moreLoading.value = false; // 解除追加锁。
+  }
+}
 const isSearching = ref(false); // 搜索请求加载态
 const activeRowIndex = ref(0); // 键盘上下导航当前聚焦行下标
 
@@ -110,8 +129,9 @@ watch( // 弹窗打开时自动聚焦搜索框并重置高亮行
 ); // watch 结束
 
 watch( // 监听输入关键词并 150ms 防抖触发后端全文搜索
-  query, // 监听关键词
-  (raw) => { // 变化回调
+  [query, searchScope], // 任一条件变化都从首页搜索。
+  ([raw, scope]) => { // 变化回调
+    hasMore.value = false; // 清空上次分页状态。
     activeRowIndex.value = 0; // 重置选中行
     if (searchTimer !== null) { // 清除旧定时器
       window.clearTimeout(searchTimer); // 取消旧防抖
@@ -129,9 +149,10 @@ watch( // 监听输入关键词并 150ms 防抖触发后端全文搜索
     isSearching.value = true; // 开启搜索态
     searchTimer = window.setTimeout(async () => { // 150ms 防抖调用全文检索
       try { // 发起搜索
-        const hits = await searchDocumentsApi(trimmed); // 调用后端 /api/search
+        const page = await searchDocumentsApi(trimmed, scope); // 调用后端 /api/search
         if (currentSeq !== searchSeq) return; // 丢弃过期旧响应
-        remoteHits.value = hits; // 更新命中结果
+        hasMore.value = page.hasMore;
+        remoteHits.value = page.hits; // 更新命中结果
       } catch (err) { // 异常处理
         console.error('全局搜索失败:', err); // 打印日志
         if (currentSeq === searchSeq) remoteHits.value = []; // 兜底空结果
@@ -247,7 +268,7 @@ function handleModalKeydown(event: KeyboardEvent): void { // 定义键盘事件�
         <template v-if="hasQuery">
           <div class="global-search-section-title">
             <span>全局搜索结果</span>
-            <span v-if="!isSearching">（共 {{ filteredHits.length }} 篇文档）</span>
+            <span v-if="!isSearching">（已加载 {{ filteredHits.length }} 篇文档）</span>
           </div>
 
           <div v-if="isSearching" class="global-search-empty">正在全局检索文档标题与正文...</div>
@@ -330,6 +351,7 @@ function handleModalKeydown(event: KeyboardEvent): void { // 定义键盘事件�
       </div>
 
       <div class="global-search-footer">
+        <button v-if="hasMore" type="button" class="topbar-action-btn" :disabled="moreLoading" @click="loadMore">加载更多</button>
         <Clock :size="14" />
         <span>全局搜索文档（Ctrl + Shift + F / Ctrl + K）· 按 ↑↓ 选择，Enter 打开</span>
       </div>

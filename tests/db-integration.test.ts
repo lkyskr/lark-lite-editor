@@ -338,6 +338,17 @@ test('Q04/M04: 全文搜索支持中文短语与命中摘要，排除 HTML 标�
     assert.equal(phraseHits[0].snippet.includes('<strong'), false); // 摘要不含 HTML 标签
 
     const htmlTagHits = searchDocuments('data-callout'); // 搜索 HTML 属性名不应误命中
+    assert.ok(searchDocuments('本地').some((hit) => hit.id === activeDoc.id)); // 两字关键词使用短词匹配。
+    updateDocument(activeDoc.id, { content: '<p>修改后的关键词</p>' }); // 触发索引更新。
+    assert.equal(searchDocuments('本地优先存储架构').length, 0); // 旧正文不再命中。
+    deleteDocument(activeDoc.id); // 软删除同步移除索引。
+    assert.equal(searchDocuments('修改后的关键词').length, 0);
+    restoreFromTrash(activeDoc.id); // 还原后重新参与搜索。
+    assert.equal(searchDocuments('修改后的关键词').length, 1);
+    for (let index = 0; index < 35; index += 1) createDocument({ title: '分页关键词' + index }); // 制造同时间多页结果。
+    const joined = [...searchDocuments('分页关键词', 0, 30), ...searchDocuments('分页关键词', 30, 30)]; // 模拟客户端连续读取两页。
+    assert.equal(new Set(joined.map((item) => item.id)).size, 35); // 稳定排序不漏项。
+    assert.equal(searchDocuments('分页关键词', 0, 30, 'content').length, 0); // 标题命中不污染正文范围。
     assert.equal(htmlTagHits.length, 0); // 成功排除 HTML 标签与属性
   } finally { // 清理资源
     ctx.cleanup(); // 清理

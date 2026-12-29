@@ -13,8 +13,14 @@ export const searchRouter = Router(); // 由服务入口统一挂载。
 searchRouter.get('/api/search', (req: Request, res: Response) => { // 注册全文搜索路由
   try { // 捕获异常
     const q = typeof req.query.q === 'string' ? req.query.q : ''; // 提取查询参数 q
-    const hits = searchDocuments(q); // 执行全文搜索
-    res.json({ query: q, hits }); // 返回命中列表
+    const offset = Number(req.query.offset ?? 0); // 从零开始的结果偏移量。
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      res.status(400).json({ error: '分页位置无效' }); // 无效页不执行查询。
+      return;
+    }
+    const scope = String(req.query.scope ?? 'all'); // 标题、正文或全部。
+    const hits = searchDocuments(q, offset, 31, scope, req.query.docsOnly === '1'); // 每页 30 条，额外一条判断是否还有下一页。
+    res.json({ query: q, hits: hits.slice(0, 30), hasMore: hits.length > 30 }); // 保留原响应字段。
   } catch (err) { // 异常处理
     log('error', '全文搜索失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '全文搜索失败' }); // 返回 500
