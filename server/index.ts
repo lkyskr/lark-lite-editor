@@ -34,6 +34,22 @@ import {
   listBackups, // 查询本地备份列表
   restoreFromBackup, // 自动备份当前库并安全恢复（B03）
 } from './backup'; // 从备份模块导入函数
+import {
+  ackTaskReminderSent, // 确认任务提醒已发送
+  claimDueTaskReminders, // 服务端原子领取到期提醒
+  createTask, // 新建任务
+  createTaskList, // 新建任务清单
+  deleteTask, // 删除任务
+  deleteTaskList, // 删除非默认清单并迁移任务
+  listTaskLists, // 查询任务清单列表
+  listTasks, // 查询任务列表（含提醒计划）
+  markTaskReminderRead, // 标记提醒用户已读
+  releaseTaskReminderClaim, // 发送失败释放提醒租约
+  snoozeTaskReminder, // 10 分钟后稍后提醒
+  updateTask, // 更新任务及提醒计划
+  updateTaskList, // 更新任务清单
+  type TaskMutationInput, // 任务写入入参类型
+} from './tasks'; // 从任务模块导入数据访问函数
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
@@ -431,6 +447,204 @@ app.post('/api/backups/:id/restore', async (req: Request, res: Response) => { //
     res.status(400).json({ error: err instanceof Error ? err.message : '恢复备份失败' }); // 返回 400 与原因
   } // 捕获结束
 }); // 恢复路由结束
+
+/**
+ * 获取全部任务清单接口
+ */
+app.get('/api/task-lists', (_req: Request, res: Response) => { // 注册查询任务清单路由
+  try { // 捕获异常
+    res.json({ lists: listTaskLists() }); // 返回排序后的清单列表
+  } catch (err) { // 异常处理
+    console.error('读取任务清单失败:', err); // 打印日志
+    res.status(500).json({ error: '读取任务清单失败' }); // 返回 500
+  } // 捕获结束
+}); // 清单列表路由结束
+
+/**
+ * 新建任务清单接口
+ */
+app.post('/api/task-lists', (req: Request, res: Response) => { // 注册新建任务清单路由
+  try { // 捕获异常
+    const body = (req.body ?? {}) as { name?: string; color?: string }; // 读取名称与颜色
+    const list = createTaskList({ name: String(body.name ?? ''), color: body.color }); // 写入 SQLite
+    res.status(201).json({ list }); // 返回新建清单
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '新建任务清单失败' }); // 返回校验错误
+  } // 捕获结束
+}); // 新建清单路由结束
+
+/**
+ * 更新任务清单名称、颜色或排序接口
+ */
+app.put('/api/task-lists/:id', (req: Request, res: Response) => { // 注册更新任务清单路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 读取清单 ID
+    const body = (req.body ?? {}) as { name?: string; color?: string; sortOrder?: number }; // 读取补丁字段
+    const list = updateTaskList(id, body); // 执行更新
+    if (!list) { // 未找到返回 404
+      res.status(404).json({ error: '任务清单不存在' }); // 返回 404
+      return; // 终止处理
+    } // 判空结束
+    res.json({ list }); // 返回更新后的清单
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '更新任务清单失败' }); // 返回错误
+  } // 捕获结束
+}); // 更新清单路由结束
+
+/**
+ * 删除非默认任务清单并将名下任务迁移至默认清单接口
+ */
+app.delete('/api/task-lists/:id', (req: Request, res: Response) => { // 注册删除任务清单路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 读取清单 ID
+    const result = deleteTaskList(id); // 事务迁移并删除
+    res.json({ ok: true, ...result, lists: listTaskLists(), tasks: listTasks() }); // 返回迁移摘要与最新数据
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '删除任务清单失败' }); // 返回错误
+  } // 捕获结束
+}); // 删除清单路由结束
+
+/**
+ * 获取全部任务及提醒计划接口
+ */
+app.get('/api/tasks', (_req: Request, res: Response) => { // 注册任务列表路由
+  try { // 捕获异常
+    res.json({ tasks: listTasks(), lists: listTaskLists() }); // 一次返回任务与清单数据
+  } catch (err) { // 异常处理
+    console.error('读取任务列表失败:', err); // 打印日志
+    res.status(500).json({ error: '读取任务列表失败' }); // 返回 500
+  } // 捕获结束
+}); // 任务列表路由结束
+
+/**
+ * 新建任务接口
+ */
+app.post('/api/tasks', (req: Request, res: Response) => { // 注册新建任务路由
+  try { // 捕获异常
+    const body = (req.body ?? {}) as TaskMutationInput; // 解析任务入参
+    const task = createTask(body); // 事务创建任务与提醒计划
+    res.status(201).json({ task }); // 返回新建任务
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '新建任务失败' }); // 返回参数错误
+  } // 捕获结束
+}); // 新建任务路由结束
+
+/**
+ * 更新任务及提醒计划接口
+ */
+app.put('/api/tasks/:id', (req: Request, res: Response) => { // 注册更新任务路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 任务 ID
+    const body = (req.body ?? {}) as TaskMutationInput; // 解析更新字段
+    const task = updateTask(id, body); // 事务更新任务与提醒计划
+    if (!task) { // 任务不存在返回 404
+      res.status(404).json({ error: '任务不存在' }); // 返回 404
+      return; // 终止处理
+    } // 判空结束
+    res.json({ task }); // 返回更新后的任务
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '更新任务失败' }); // 返回校验错误
+  } // 捕获结束
+}); // 更新任务路由结束
+
+/**
+ * 删除任务并取消关联提醒计划接口
+ */
+app.delete('/api/tasks/:id', (req: Request, res: Response) => { // 注册删除任务路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 任务 ID
+    const removed = deleteTask(id); // 事务删除
+    if (!removed) { // 不存在返回 404
+      res.status(404).json({ error: '任务不存在' }); // 返回 404
+      return; // 终止处理
+    } // 判空结束
+    res.json({ ok: true, id }); // 返回删除成功
+  } catch (err) { // 异常处理
+    console.error('删除任务失败:', err); // 打印日志
+    res.status(500).json({ error: '删除任务失败' }); // 返回 500
+  } // 捕获结束
+}); // 删除任务路由结束
+
+/**
+ * 稍后提醒接口（默认 10 分钟后再提醒，仅移动通知时刻不改截止时间）
+ */
+app.post('/api/tasks/:id/snooze', (req: Request, res: Response) => { // 注册稍后提醒路由
+  try { // 捕获异常
+    const id = String(req.params.id); // 任务 ID
+    const minutes = Number((req.body as { minutes?: number } | undefined)?.minutes ?? 10); // 读取延迟分钟数
+    const task = snoozeTaskReminder(id, { minutes }); // 更新提醒计划
+    if (!task) { // 任务不存在返回 404
+      res.status(404).json({ error: '任务不存在' }); // 返回 404
+      return; // 终止处理
+    } // 判空结束
+    res.json({ task }); // 返回最新任务
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '设置稍后提醒失败' }); // 返回错误
+  } // 捕获结束
+}); // 稍后提醒路由结束
+
+/**
+ * 原子领取当前已到点的任务提醒接口（避免多标签并发重复发送）
+ */
+app.post('/api/tasks/reminders/claim', (req: Request, res: Response) => { // 注册原子领取路由
+  try { // 捕获异常
+    const body = (req.body ?? {}) as { clientId?: string; leaseMs?: number }; // 读取客户端标识与租约
+    const items = claimDueTaskReminders({ clientId: String(body.clientId ?? ''), leaseMs: body.leaseMs }); // 原子领取
+    res.json({ items }); // 返回本次领取到的提醒数组
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '领取任务提醒失败' }); // 返回错误
+  } // 捕获结束
+}); // 原子领取路由结束
+
+/**
+ * 确认已领取的提醒送达成功接口（不自动标记用户已读）
+ */
+app.post('/api/tasks/reminders/ack', (req: Request, res: Response) => { // 注册确认发送路由
+  try { // 捕获异常
+    const body = (req.body ?? {}) as { taskId?: string; planVersion?: number; clientId?: string }; // 读取标识参数
+    const ok = ackTaskReminderSent({ // 写入 sent_at
+      taskId: String(body.taskId ?? ''), // 任务 ID
+      planVersion: Number(body.planVersion ?? 0), // 计划版本
+      clientId: String(body.clientId ?? ''), // 客户端标识
+    }); // 调用结束
+    res.json({ ok }); // 返回结果
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '确认提醒发送失败' }); // 返回错误
+  } // 捕获结束
+}); // 确认发送路由结束
+
+/**
+ * 提醒发送失败释放租约接口（允许重试）
+ */
+app.post('/api/tasks/reminders/release', (req: Request, res: Response) => { // 注册释放领取路由
+  try { // 捕获异常
+    const body = (req.body ?? {}) as { taskId?: string; planVersion?: number; clientId?: string }; // 读取标识参数
+    const ok = releaseTaskReminderClaim({ // 释放租约
+      taskId: String(body.taskId ?? ''), // 任务 ID
+      planVersion: Number(body.planVersion ?? 0), // 计划版本
+      clientId: String(body.clientId ?? ''), // 客户端标识
+    }); // 调用结束
+    res.json({ ok }); // 返回结果
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '释放提醒租约失败' }); // 返回错误
+  } // 捕获结束
+}); // 释放领取路由结束
+
+/**
+ * 标记任务提醒已读接口（用户点击查看或关闭提醒后调用）
+ */
+app.post('/api/tasks/reminders/read', (req: Request, res: Response) => { // 注册标记已读路由
+  try { // 捕获异常
+    const body = (req.body ?? {}) as { taskId?: string; planVersion?: number }; // 读取任务与版本
+    const ok = markTaskReminderRead({ // 写入已读时间
+      taskId: String(body.taskId ?? ''), // 任务 ID
+      planVersion: Number(body.planVersion ?? 0), // 计划版本
+    }); // 调用结束
+    res.json({ ok }); // 返回结果
+  } catch (err) { // 异常处理
+    res.status(400).json({ error: err instanceof Error ? err.message : '标记提醒已读失败' }); // 返回错误
+  } // 捕获结束
+}); // 标记已读路由结束
 
 /**
  * 先初始化原生 SQLite 数据库引擎，再启动 Express 本地监听服务并注册优雅退出钩子（D06）

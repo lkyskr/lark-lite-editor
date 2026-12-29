@@ -22,6 +22,8 @@ export interface BackupManifest { // 导出备份清单接口
   totalNodes: number; // 总节点数
   folderCount: number; // 文件夹数量
   documentCount: number; // 文档数量
+  taskListCount?: number; // 任务清单数量（兼容不含任务表的旧备份）
+  taskCount?: number; // 任务数量（兼容不含任务表的旧备份）
   uploadFileCount: number; // 备份图片文件数
   referencedUploads: string[]; // 正文引用的图片列表
   missingUploads: string[]; // 引用但缺失的图片列表
@@ -124,6 +126,15 @@ export function inspectBackup(backupId: string, customRoot?: string): BackupInsp
       const folderCount = rows.filter((r) => Number(r.is_folder ?? 0) === 1).length; // 统计文件夹数
       const documentCount = rows.length - folderCount; // 统计文档数
 
+      const hasTaskListsTable = Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='task_lists'").get()); // 检查是否包含任务清单表
+      const hasTasksTable = Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='tasks'").get()); // 检查是否包含任务表
+      const taskListCount = hasTaskListsTable // 读取任务清单数量（旧备份记为 0）
+        ? Number((db.prepare('SELECT COUNT(*) AS total FROM task_lists').get() as Record<string, unknown> | undefined)?.total ?? 0) // 统计清单数
+        : 0; // 旧库默认 0
+      const taskCount = hasTasksTable // 读取任务数量（旧备份记为 0）
+        ? Number((db.prepare('SELECT COUNT(*) AS total FROM tasks').get() as Record<string, unknown> | undefined)?.total ?? 0) // 统计任务数
+        : 0; // 旧库默认 0
+
       const refSet = new Set<string>(); // 收集正文引用图片
       for (const row of rows) { // 遍历正文
         for (const ref of extractUploadRefs(String(row.content ?? ''))) { // 提取引用
@@ -156,6 +167,8 @@ export function inspectBackup(backupId: string, customRoot?: string): BackupInsp
           totalNodes: rows.length, // 总节点数
           folderCount, // 文件夹数
           documentCount, // 文档数
+          taskListCount, // 任务清单数
+          taskCount, // 任务数
           uploadFileCount: countFiles(uploadsDir), // 图片文件数
           referencedUploads, // 引用列表
           missingUploads, // 缺失图片列表

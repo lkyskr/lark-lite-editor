@@ -15,7 +15,8 @@
     "backup:pre-migration": "tsx scripts/backup-verify.ts",
     "test:save": "tsx --test tests/save-recovery.test.ts",
     "test:db": "tsx --test tests/db-integration.test.ts",
-    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts"
+    "test:tasks": "tsx --test tests/tasks.test.ts",
+    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts tests/tasks.test.ts"
   },
   "dependencies": {
     "@tiptap/extension-code-block-lowlight": "^2.11.5",

@@ -144,6 +144,8 @@ export interface BackupManifestItem { // 导出备份清单类型
   totalNodes: number; // 总节点数
   folderCount: number; // 文件夹数
   documentCount: number; // 文档数
+  taskListCount?: number; // 任务清单数
+  taskCount?: number; // 任务数
   uploadFileCount: number; // 图片数
   referencedUploads: string[]; // 引用图片
   missingUploads: string[]; // 缺失图片

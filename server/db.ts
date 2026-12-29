@@ -1,6 +1,7 @@
 import fs from 'node:fs'; // 引入文件系统模块用于确保数据与上传目录存在
 import path from 'node:path'; // 引入路径处理模块
 import { DatabaseSync } from 'node:sqlite'; // 引入 Node.js 原生内置 SQLite 3 同步驱动（D02）
+import { migrateTaskSchema, seedDefaultTaskListsIfEmpty } from './tasks'; // 引入任务模块表结构迁移与默认清单初始化
 
 /**
  * 数据库树节点记录模型接口（统一承载文件夹与文档，支持无限层级嵌套）
@@ -157,6 +158,7 @@ function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函
       );
       CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions (doc_id, created_at DESC);
     `); // 确保历史版本表与索引存在（M03）
+    migrateTaskSchema(db); // 在同一原子迁移事务内补齐任务清单、任务与提醒计划表
   }); // 事务结束
 } // 表结构迁移函数结束
 
@@ -227,6 +229,7 @@ export async function initDatabase(customDbPath?: string): Promise<void> { // �
     activeUploadsDir = targetUploadsDir; // 更新活动图片目录
     migrateSchemaIfNeeded(); // 原子事务兼容旧库升级目录字段（D03/D05）
     seedWelcomeDocumentIfEmpty(); // 仅空库时写入默认欢迎文档（D03）
+    seedDefaultTaskListsIfEmpty(); // 仅任务清单为空时初始化默认清单
   } catch (err) { // 启动失败安全释放句柄
     dbInstance = null; // 重置全局引用
     if (opened) { // 关闭半初始化连接
