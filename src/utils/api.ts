@@ -107,22 +107,21 @@ export async function migrateLocalDocsApi(docs: DocItem[]): Promise<DocItem[]> {
 } // 批量迁移结束
 
 /**
- * 上传图片 DataURL 到本地硬盘 data/uploads/ 并返回轻量访问路径（失败时自动回退 DataURL）
+ * 上传 dataUrl 图片数据，signal 用于用户取消或切换文档时中止请求。
+ * 返回本地图片路径的 Promise，网络失败、取消、接口拒绝或缺少路径时抛错。
  */
-export async function uploadImageApi(dataUrl: string): Promise<string> { // 导出图片上传接口
-  try { // 优先调用后端落盘接口
-    const res = await fetch('/api/upload', { // 发起图片上传请求
-      method: 'POST', // 请求方法
-      headers: { 'Content-Type': 'application/json' }, // JSON 请求头
-      body: JSON.stringify({ dataUrl }), // 发送图片 DataURL
-    }); // 请求结束
-    if (!res.ok) return dataUrl; // 上传失败时静默降级为内联 DataURL
-    const data = (await res.json()) as { url?: string }; // 解析返回的静态路径
-    return data.url || dataUrl; // 返回轻量路径
-  } catch { // 网络异常兜底
-    return dataUrl; // 降级返回原 DataURL 保证不丢图
-  } // 异常捕获结束
-} // 图片上传结束
+export async function uploadImageApi(dataUrl: string, signal: AbortSignal): Promise<string> {
+  const res = await fetch('/api/upload', { // 向本地服务提交图片。
+    method: 'POST', // 使用上传接口要求的提交方式。
+    headers: { 'Content-Type': 'application/json' }, // 声明 JSON 请求体。
+    body: JSON.stringify({ dataUrl }), // 序列化图片数据。
+    signal, // 关联当前任务的取消信号。
+  });
+  if (!res.ok) throw new Error('图片上传失败'); // 拒绝将失败的图片内联进正文。
+  const data = await res.json() as { url?: string }; // url 为服务端落盘后的访问路径。
+  if (!data.url) throw new Error('缺少图片路径'); // 缺失路径时允许用户重试。
+  return data.url; // 交给来源编辑器插入。
+}
 
 /**
  * 备份清单类型定义（供前端备份与恢复弹窗展示 B02/B03）

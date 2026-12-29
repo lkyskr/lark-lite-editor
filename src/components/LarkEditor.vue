@@ -44,7 +44,7 @@ import {
   Trash2, // 删除图标
   CheckCheck, // 全选图标
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
-import { uploadImageApi } from '../utils/api'; // 引入图片落盘上传接口
+import { useImageUploads } from '../utils/useImageUploads'; // 两个图片入口共享当前文档的上传队列。
 import type { DocItem, OutlineHeading } from '../types/document'; // 引入文档与大纲类型
 
 const props = defineProps<{ // 定义核心编辑器画布 Props
@@ -92,6 +92,9 @@ function countCharacters(instance: CoreEditor): number { // 定义字数统计�
   return instance.state.doc.textContent.replace(/\s+/g, '').length; // 过滤空白符计数
 } // 统计函数结束
 
+// 无参读取当前文档 ID，返回字符串供队列监听，切换文档时取消旧任务。
+const { uploads, start, run, cancel } = useImageUploads(() => props.doc.id); // uploads 展示任务，start 新建，run 重试，cancel 取消。
+
 const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
   extensions: [ // 注册全套类飞书扩展
     StarterKit.configure({ // 基础套件
@@ -132,15 +135,11 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
           const file = item.getAsFile(); // 提取图片文件
           if (!file) continue; // 无效跳过
           event.preventDefault(); // 拦截默认粘贴
-          const reader = new FileReader(); // 创建读取器
-          reader.onload = async () => { // 读取完成上传落盘
-            const rawDataUrl = typeof reader.result === 'string' ? reader.result : ''; // 提取 DataURL
-            if (!rawDataUrl) return; // 判空退出
-            const savedUrl = await uploadImageApi(rawDataUrl); // 落盘到 data/uploads/ 获取轻量 URL
-            const node = view.state.schema.nodes.customImage?.create({ src: savedUrl, alt: '粘贴的图片' }); // 创建图片节点
-            if (node) view.dispatch(view.state.tr.replaceSelectionWith(node)); // 插入图片
-          }; // onload 结束
-          reader.readAsDataURL(file); // 转为 DataURL
+          // 上传剪贴板文件，回调接收落盘路径 savedUrl 并修改当前选区，无返回值，异常由队列处理。
+          start(file, (savedUrl) => { // 仅在来源文档仍有效时执行。
+            const node = view.state.schema.nodes.customImage?.create({ src: savedUrl, alt: '粘贴的图片' }); // 用路径和替代文本构造图片节点。
+            if (node) view.dispatch(view.state.tr.replaceSelectionWith(node)); // 保持原有选区替换行为。
+          });
           return true; // 已消费粘贴事件
         } // 图片判断结束
       } // 遍历结束
@@ -286,6 +285,18 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
 
 <template>
   <main class="lark-editor-scroll-area">
+    <!-- 任务区固定在滚动容器顶部，长文档编辑时仍可取消。 -->
+    <div v-if="uploads.size" role="status" style="position: sticky; top: 0; z-index: 5; background: Canvas; color: CanvasText; text-align: center">
+      <!-- task 为单张图片任务，index 用作无内部状态的展示行序号。 -->
+      <div v-for="(task, index) in uploads" :key="index">
+        <!-- 显示文件名并区分进行中与失败状态。 -->
+        {{ task.file.name }} · {{ task.failed ? '图片上传失败' : '正在上传图片…' }}
+        <!-- 失败时允许重读原文件。 -->
+        <button v-if="task.failed" type="button" @click="run(task)">重试</button>
+        <!-- 取消后丢弃异步返回结果。 -->
+        <button type="button" @click="cancel(task)">取消</button>
+      </div>
+    </div>
     <article class="lark-editor-paper">
       <header class="lark-doc-header">
         <div class="doc-emoji-picker-anchor">
@@ -328,7 +339,8 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
 
       <div ref="editorContainerRef" class="lark-editor-body" @contextmenu="handleEditorContextMenu">
         <div class="lark-block-handle-slot">
-          <BlockHandle v-if="editor" :editor="editor" :container-el="editorContainerRef" />
+          <!-- 将当前文档的上传入口传给块菜单。 -->
+          <BlockHandle :upload="start" v-if="editor" :editor="editor" :container-el="editorContainerRef" />
         </div>
         <div class="lark-bubble-menu-slot">
           <FloatingBubbleMenu v-if="editor" :editor="editor" />

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
-import { uploadImageApi } from '../utils/api'; // 引入本地图片落盘上传接口
 import {
   Plus, // 飞书风格加号插入图标
   GripVertical, // 飞书风格六点管理句柄图标
@@ -35,6 +34,8 @@ interface ActiveBlockInfo { // 定义当前锚定的顶层块坐标与范围信�
 } // 接口结束
 
 const props = defineProps<{ // 声明接收编辑器实例与外层正文容器引用
+  /** 将 file 图片加入当前文档队列，成功后调用 insert 插入 url 对应图片，两者均无返回值，失败由队列处理。 */
+  upload: (file: File, insert: (url: string) => void) => void;
   editor: Editor; // 当前 TipTap 编辑器实例
   containerEl: HTMLDivElement | null; // 编辑器外层定位容器 DOM
 }>(); // Props 结束
@@ -202,17 +203,13 @@ function handlePickLocalImage(event: Event): void { // 定义选图处理函数
   const input = event.target as HTMLInputElement; // 强转输入元素
   const file = input.files?.[0]; // 获取首个图片文件
   if (!file) return; // 未选退出
-  const reader = new FileReader(); // 创建文件读取器
-  reader.onload = async () => { // 读取完成回调
-    const dataUrl = typeof reader.result === 'string' ? reader.result : ''; // 提取 DataURL
-    if (dataUrl) { // 有效时上传落盘
-      const savedUrl = await uploadImageApi(dataUrl); // 保存到本地硬盘并拿到轻量 URL
-      runInsertAction(() => { // 插入图片节点
-        props.editor.chain().focus().insertImage({ src: savedUrl, alt: file.name }).run(); // 执行插入
-      }); // 调度结束
-    } // 判空结束
-  }; // onload 结束
-  reader.readAsDataURL(file); // 转 DataURL 读取
+  // 上传选中的文件，回调接收落盘路径 savedUrl，调度插入且无返回值，异常交由队列处理。
+  props.upload(file, (savedUrl) => { // 复用编辑器的上传与取消逻辑。
+    // 无参执行块插入命令，修改正文且无返回值。
+    runInsertAction(() => { // 按现有块菜单规则插入。
+      props.editor.chain().focus().insertImage({ src: savedUrl, alt: file.name }).run(); // src 使用落盘路径，alt 沿用原文件名。
+    });
+  });
   input.value = ''; // 清空值以便重复选图
 } // 选图函数结束
 
