@@ -5,7 +5,7 @@ import path from 'node:path'; // 引入路径处理模块
 import { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 驱动构造旧库
 import test from 'node:test'; // 引入 Node.js 原生测试框架
 import { checkDatabaseIntegrity, closeDatabase, initDatabase } from '../server/db'; // 引入数据库生命周期函数
-import { createConsistentBackup, inspectBackup, restoreFromBackup } from '../server/backup'; // 引入备份恢复函数
+import { createConsistentBackup, inspectBackup, restoreFromBackup } from '../server/services/backup/backup'; // 引入备份恢复函数
 import {
   ackTaskReminderSent, // 确认提醒已发送
   claimDueTaskReminders, // 原子领取到期提醒
@@ -21,14 +21,14 @@ import {
   snoozeTaskReminder, // 稍后提醒
   updateTask, // 更新任务
   updateTaskList, // 更新清单
-} from '../server/tasks'; // 引入任务数据访问层
+} from '../server/services/tasks/tasks'; // 引入任务数据访问层
 import {
   computeTaskDashboardStats, // 仪表盘指标计算
   countTasksForScope, // 侧栏计数
   getLocalDayString, // 本地日历日工具
   getTaskDueBucket, // 列表截止分组
   isTaskOverdue, // 逾期判断
-} from '../src/utils/taskHelpers'; // 引入前端任务计算纯函数
+} from '../src/features/tasks/taskHelpers'; // 引入前端任务计算纯函数
 
 /**
  * 创建隔离临时测试数据库路径并返回自动清理函数

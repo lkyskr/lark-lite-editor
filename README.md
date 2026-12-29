@@ -139,3 +139,12 @@ npm run dev:server
 ## 图片空间管理
 
 打开「更多 → 备份与恢复 → 预览未引用图片」。仅扫描超过 24 小时的应用上传文件，保留正文、回收站和历史版本引用。当前浏览器有草稿时会停止。其他浏览器的草稿无法自动核对，请先保存所有窗口中的修改。移除前创建完整备份，因此预览字节数仅表示活动图库减少的大小，备份目录仍占用空间。
+
+## 项目目录
+
+- [.agents/](.agents/README.md) · 开发助手配置
+- [docs/](docs/README.md) · 设计与验证资料
+- [scripts/](scripts/README.md) · 维护脚本
+- [server/](server/README.md) · 服务端
+- [src/](src/README.md) · 前端应用
+- [tests/](tests/README.md) · 自动化测试

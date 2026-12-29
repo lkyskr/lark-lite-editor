@@ -1,7 +1,7 @@
 /** 停服后统计孤立快照，只有显式指定 --apply 时才在备份成功后清理。 */
 import { DatabaseSync } from 'node:sqlite'; // 默认只读，避免预览时建库或执行迁移。
 import { DB_FILE_PATH, initDatabase, closeDatabase, runInTransaction } from '../server/db'; // 应用模式复用项目事务。
-import { createConsistentBackup } from '../server/backup'; // 清理前保存可恢复的完整副本。
+import { createConsistentBackup } from '../server/services/backup/backup'; // 清理前保存可恢复的完整副本。
 
 const condition = 'NOT EXISTS (SELECT 1 FROM documents WHERE id = document_versions.doc_id)'; // 回收站文档仍有主表记录。
 const preview = new DatabaseSync(DB_FILE_PATH, { readOnly: true }); // 只打开现有库。

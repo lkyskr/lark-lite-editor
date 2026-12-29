@@ -2,16 +2,16 @@
 import express from 'express'; // 创建本地 HTTP 服务。
 import { initDatabase, closeDatabase, UPLOADS_DIR } from './db'; // 统一管理连接和静态图片目录。
 import { log } from './logger'; // 记录启动和退出事件。
-import { startBackupSchedule } from './services/backupSchedule'; // 监听成功后启动备份调度。
+import { startBackupSchedule } from './services/backup/backupSchedule'; // 监听成功后启动备份调度。
 import { healthRouter } from './routes/health'; // 健康检查。
-import { documentsRouter } from './routes/documents'; // 文档读写、排序与迁移。
-import { historyRouter } from './routes/history'; // 历史版本。
-import { searchRouter } from './routes/search'; // 全文检索。
-import { trashRouter } from './routes/trash'; // 回收站。
-import { uploadRouter } from './routes/upload'; // 图片上传。
-import { backupsRouter } from './routes/backups'; // 备份与恢复。
-import { tasksRouter } from './routes/tasks'; // 任务与清单。
-import { remindersRouter } from './routes/reminders'; // 任务提醒。
+import { documentsRouter } from './routes/documents/documents'; // 文档读写、排序与迁移。
+import { historyRouter } from './routes/documents/history'; // 历史版本。
+import { searchRouter } from './routes/documents/search'; // 全文检索。
+import { trashRouter } from './routes/documents/trash'; // 回收站。
+import { uploadRouter } from './routes/storage/upload'; // 图片上传。
+import { backupsRouter } from './routes/storage/backups'; // 备份与恢复。
+import { tasksRouter } from './routes/tasks/tasks'; // 任务与清单。
+import { remindersRouter } from './routes/tasks/reminders'; // 任务提醒。
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001

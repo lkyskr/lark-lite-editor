@@ -12,13 +12,13 @@ import {
   removeLocalDraft, // 引入草稿清理函数
   saveLocalDraft, // 引入草稿写入函数
   type KeyValueStorageLike, // 引入存储接口类型
-} from '../src/utils/draftStorage'; // 引入草稿存储模块（S04）
+} from '../src/features/documents/draftStorage'; // 引入草稿存储模块（S04）
 import {
   LEGACY_DOCS_KEY, // 旧数据键名
   MIGRATED_FLAG_KEY, // 迁移完成标记键名
   runLegacyMigration, // 安全迁移主函数
-} from '../src/utils/legacyMigration'; // 引入旧数据迁移模块（S05）
-import { DocumentSaveManager, type DocPatch } from '../src/utils/saveManager'; // 引入保存队列管理器
+} from '../src/features/documents/legacyMigration'; // 引入旧数据迁移模块（S05）
+import { DocumentSaveManager, type DocPatch } from '../src/features/documents/saveManager'; // 引入保存队列管理器
 import { createLogger } from '../server/logger'; // 验证轮转和异常脱敏，不启动额外服务。
 
 /**

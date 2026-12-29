@@ -1,5 +1,5 @@
 /** 统一初始化文档与任务表，保留原异步启动接口供服务和恢复流程调用。 */
-import { migrateTaskSchema, seedDefaultTaskListsIfEmpty } from '../tasks'; // 复用任务模块的表结构和默认项。
+import { migrateTaskSchema, seedDefaultTaskListsIfEmpty } from '../services/tasks/tasks'; // 复用任务模块的表结构和默认项。
 import { getDb, openDatabase, runInTransaction } from './connection'; // 迁移复用唯一连接与事务入口。
 import { generateId } from './documents'; // 欢迎文档与普通文档使用相同标识规则。
 

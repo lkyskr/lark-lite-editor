@@ -1,34 +1,34 @@
 <script setup lang="ts">
-import ActionButton from './components/ActionButton.vue'; // 复用原生操作按钮和焦点样式。
-import { isImeKey } from './utils/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
-import { showMessage } from './utils/message'; // 引入统一胶囊，展示备份和回收站结果。
-import { showPrompt, showConfirm, showAlert } from './utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import ActionButton from './components/common/ActionButton.vue'; // 复用原生操作按钮和焦点样式。
+import { isImeKey } from './utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showMessage } from './utils/ui/message'; // 引入统一胶囊，展示备份和回收站结果。
+import { showPrompt, showConfirm, showAlert } from './utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
-import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
-import AppRail from './components/AppRail.vue'; // 引入最左侧一级应用导航栏
-const TaskSidebar = defineAsyncComponent(() => import('./components/TaskSidebar.vue')); // 首次显示时再加载 TaskSidebar，后续复用模块。
-import TasksWorkspace from './components/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
-const ReminderCenterModal = defineAsyncComponent(() => import('./components/ReminderCenterModal.vue')); // 首次显示时再加载 ReminderCenterModal，后续复用模块。
-import OutlinePanel from './components/OutlinePanel.vue'; // 引入右侧大纲面板
-import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画布
-import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
-const TrashPage = defineAsyncComponent(() => import('./components/TrashPage.vue')); // 首次显示时再加载 TrashPage，后续复用模块。
-const HistoryViewer = defineAsyncComponent(() => import('./components/HistoryViewer.vue')); // 首次显示时再加载 HistoryViewer，后续复用模块。
-const GlobalSearchModal = defineAsyncComponent(() => import('./components/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
-const DocRefModal = defineAsyncComponent(() => import('./components/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
+import Sidebar from './components/workspace/Sidebar.vue'; // 引入多层级目录树侧边栏
+import AppRail from './components/workspace/AppRail.vue'; // 引入最左侧一级应用导航栏
+const TaskSidebar = defineAsyncComponent(() => import('./components/tasks/TaskSidebar.vue')); // 首次显示时再加载 TaskSidebar，后续复用模块。
+import TasksWorkspace from './components/tasks/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
+const ReminderCenterModal = defineAsyncComponent(() => import('./components/tasks/ReminderCenterModal.vue')); // 首次显示时再加载 ReminderCenterModal，后续复用模块。
+import OutlinePanel from './components/editor/OutlinePanel.vue'; // 引入右侧大纲面板
+import LarkEditor from './components/editor/LarkEditor.vue'; // 引入核心文档画布
+import FindReplaceBar from './components/editor/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
+const TrashPage = defineAsyncComponent(() => import('./components/documents/TrashPage.vue')); // 首次显示时再加载 TrashPage，后续复用模块。
+const HistoryViewer = defineAsyncComponent(() => import('./components/documents/HistoryViewer.vue')); // 首次显示时再加载 HistoryViewer，后续复用模块。
+const GlobalSearchModal = defineAsyncComponent(() => import('./components/documents/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
+const DocRefModal = defineAsyncComponent(() => import('./components/documents/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
-import { resolveDocRefTarget, type ParsedDocRef } from './utils/docRef'; // 引入内部引用目标解析工具（M09）
-import { TaskReminderScheduler } from './utils/taskReminder'; // 引入任务提醒调度工具
-import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/storage'; // 引入界面偏好工具
-import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './utils/api'; // 引入 SQLite API 客户端
-import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './utils/markdown'; // 引入 Markdown 转换工具
+import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/docRef'; // 引入内部引用目标解析工具（M09）
+import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入任务提醒调度工具
+import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/preferences/storage'; // 引入界面偏好工具
+import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
+import { downloadMarkdownFile, htmlToMarkdown, markdownToHtml } from './features/editor/markdown'; // 引入 Markdown 转换工具
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
-import { type DocPatch, type DocSaveSnapshot } from './utils/saveManager'; // 引入按文档隔离的串行保存队列管理器
-import { detectDraftRecoveryCandidates, extractPlainTextPreview, loadAllDrafts, removeLocalDraft, type DraftRecoveryCandidate } from './utils/draftStorage'; // 引入异常退出草稿存储工具（S04）
-import { runLegacyMigration, type LegacyMigrationResult } from './utils/legacyMigration'; // 引入安全旧数据迁移工具（S05）
-import { loadRecentDocEntries, recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs, type RecentDocEntry } from './utils/recentDocs'; // 引入最近访问记录工具（M08）
+import { type DocPatch, type DocSaveSnapshot } from './features/documents/saveManager'; // 引入按文档隔离的串行保存队列管理器
+import { detectDraftRecoveryCandidates, extractPlainTextPreview, loadAllDrafts, removeLocalDraft, type DraftRecoveryCandidate } from './features/documents/draftStorage'; // 引入异常退出草稿存储工具（S04）
+import { runLegacyMigration, type LegacyMigrationResult } from './features/documents/legacyMigration'; // 引入安全旧数据迁移工具（S05）
+import { loadRecentDocEntries, recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs, type RecentDocEntry } from './features/documents/recentDocs'; // 引入最近访问记录工具（M08）
 import { useTasks } from './features/tasks/useTasks'; // 引入独立业务模块。
 import { useHistory } from './features/history/useHistory'; // 引入独立业务模块。
 import { useTrash } from './features/trash/useTrash'; // 引入独立业务模块。

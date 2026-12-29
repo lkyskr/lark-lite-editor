@@ -1,4 +1,4 @@
-import { scanUnusedImages, cleanupImages } from '../server/services/imageCleanup'; // 验证清理前二次核对。
+import { scanUnusedImages, cleanupImages } from '../server/services/images/imageCleanup'; // 验证清理前二次核对。
 import { historyDetail, historyPage } from '../server/repositories/history'; // 校验分页面与按需正文。
 import assert from 'node:assert/strict'; // 引入严格断言模块
 import fs from 'node:fs'; // 引入文件系统模块
@@ -28,15 +28,15 @@ import {
   searchDocuments, // 全文搜索（M04）
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
-import { buildVersionDiff } from '../src/utils/versionDiff'; // 导入版本差异对比工具（M03）
-import { buildDocRefHref, extractHeadingsFromHtml, parseDocRefHref, resolveDocRefTarget } from '../src/utils/docRef'; // 导入内部文档与标题引用工具（M09）
-import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/utils/recentDocs'; // 导入最近访问工具（M08）
+import { buildVersionDiff } from '../src/features/history/versionDiff'; // 导入版本差异对比工具（M03）
+import { buildDocRefHref, extractHeadingsFromHtml, parseDocRefHref, resolveDocRefTarget } from '../src/features/documents/docRef'; // 导入内部文档与标题引用工具（M09）
+import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/features/documents/recentDocs'; // 导入最近访问工具（M08）
 import {
   createConsistentBackup, // WAL 一致性完整备份（B02）
   createScheduledBackup, // 定时快照轮换与故障保护（B04）。
   inspectBackup, // 恢复前校验（B03）
   restoreFromBackup, // 安全恢复（B03）
-} from '../server/backup'; // 导入备份与恢复模块
+} from '../server/services/backup/backup'; // 导入备份与恢复模块
 
 /**
  * 创建独立临时数据库文件路径并在结束时自动清理

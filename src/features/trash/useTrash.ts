@@ -1,11 +1,11 @@
-import { showMessage } from '../../utils/message'; // 引入统一胶囊，展示备份和回收站结果。
-import { showConfirm } from '../../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { showMessage } from '../../utils/ui/message'; // 引入统一胶囊，展示备份和回收站结果。
+import { showConfirm } from '../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { computed, ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
-import { type TrashTopEntry } from '../../components/TrashPage.vue'; // 引入全屏回收站页面组件
+import { type TrashTopEntry } from '../../components/documents/TrashPage.vue'; // 引入全屏回收站页面组件
 import type { DocItem } from '../../types/document'; // 引入类型定义
-import { fetchTrashApi, fetchTrashImpactApi, purgeTrashApi, restoreTrashApi } from '../../utils/api'; // 引入 SQLite API 客户端
+import { fetchTrashApi, fetchTrashImpactApi, purgeTrashApi, restoreTrashApi } from '../../api/documentApi'; // 引入 SQLite API 客户端
 
-import { useDocuments } from '../../features/documents/useDocuments'; // 组合文档与保存状态。
+import { useDocuments } from '../documents/useDocuments'; // 组合文档与保存状态。
 
 /** 回收站子树操作。参数 workspace、activeView、activeDoc、findBarOpen、failedPopoverOpen 由根组件注入，返回视图状态与操作。 */
 export function useTrash(workspace: ReturnType<typeof useDocuments>, activeView: Ref<'editor' | 'trash' | 'tasks'>, activeDoc: Readonly<Ref<DocItem | undefined>>, findBarOpen: Ref<boolean>, failedPopoverOpen: Ref<boolean>) {

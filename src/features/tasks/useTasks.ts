@@ -1,12 +1,12 @@
-import { showMessage } from '../../utils/message'; // 引入统一胶囊，展示备份和回收站结果。
-import { showPrompt, showConfirm } from '../../utils/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { showMessage } from '../../utils/ui/message'; // 引入统一胶囊，展示备份和回收站结果。
+import { showPrompt, showConfirm } from '../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { computed, ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
-import TasksWorkspace from '../../components/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
+import TasksWorkspace from '../../components/tasks/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
 
 import type { ClaimedTaskReminderItem, ReminderInboxItem, TaskGroupMode, TaskItem, TaskListItem, TaskSavePayload, TaskScopeKey, TaskStatusFilter, TaskSubTab } from '../../types/task'; // 引入任务模块类型定义
-import { createTaskApi, createTaskListApi, deleteTaskApi, deleteTaskListApi, fetchTasksBundleApi, markTaskReminderReadApi, snoozeTaskApi, updateTaskApi, updateTaskListApi } from '../../utils/taskApi'; // 引入任务 API 客户端
-import { TASK_LIST_COLOR_PALETTE, formatTaskScheduleCell, matchesTaskScope } from '../../utils/taskHelpers'; // 引入任务辅助函数
-import { getDesktopNotificationPermission, requestDesktopNotificationPermission } from '../../utils/taskReminder'; // 引入任务提醒调度工具
+import { createTaskApi, createTaskListApi, deleteTaskApi, deleteTaskListApi, fetchTasksBundleApi, markTaskReminderReadApi, snoozeTaskApi, updateTaskApi, updateTaskListApi } from '../../api/taskApi'; // 引入任务 API 客户端
+import { TASK_LIST_COLOR_PALETTE, formatTaskScheduleCell, matchesTaskScope } from './taskHelpers'; // 引入任务辅助函数
+import { getDesktopNotificationPermission, requestDesktopNotificationPermission } from './taskReminder'; // 引入任务提醒调度工具
 
 /** 任务列表与提醒交互。参数 activeView、handleSwitchAppModule 由根组件注入，返回视图状态与操作。 */
 export function useTasks(activeView: Ref<'editor' | 'trash' | 'tasks'>, handleSwitchAppModule: (target: 'tasks') => Promise<void>) {
