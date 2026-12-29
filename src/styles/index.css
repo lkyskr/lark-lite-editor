@@ -577,6 +577,62 @@ html, body, #root { /* 根容器满屏铺开 */
   word-break: break-word; /* 自动换行 */
 } /* 搜索摘要样式结束 */
 
+.find-replace-bar { /* 文档内悬浮查找替换面板（E01） */
+  position: absolute; /* 相对编辑舞台右上角悬浮定位 */
+  top: 12px; /* 顶部间距 */
+  right: 20px; /* 右侧间距 */
+  z-index: 120; /* 位于正文画布之上 */
+  width: 390px; /* 面板宽度 */
+  background-color: var(--bg-surface); /* 卡片表面背景色 */
+  border: 1px solid var(--border-color); /* 细腻边框 */
+  border-radius: 10px; /* 圆角 */
+  box-shadow: var(--shadow-popup); /* 柔和阴影 */
+  padding: 10px; /* 内边距 */
+  display: flex; /* 纵向布局 */
+  flex-direction: column; /* 上查找下替换 */
+  gap: 8px; /* 行间距 */
+} /* 查找替换面板结束 */
+
+.find-replace-row { /* 查找或替换单行控件组 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+} /* 单行控件组结束 */
+
+.find-input-wrap { /* 输入框与计数器外包装 */
+  flex: 1; /* 撑满剩余宽度 */
+  display: flex; /* 横向排列 */
+  align-items: center; /* 垂直居中 */
+  gap: 6px; /* 间距 */
+  height: 30px; /* 紧凑高度 */
+  padding: 0 8px; /* 左右内边距 */
+  border-radius: 6px; /* 圆角 */
+  border: 1px solid var(--border-color); /* 边框 */
+  background-color: var(--bg-page); /* 输入框背景 */
+} /* 输入包装结束 */
+
+.find-replace-input { /* 查找替换输入框本体 */
+  flex: 1; /* 撑满宽度 */
+  min-width: 0; /* 允许收缩 */
+  border: none; /* 去边框 */
+  outline: none; /* 去默认焦点框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 12.5px; /* 字号 */
+} /* 输入框本体结束 */
+
+.find-match-counter { /* 匹配计数指示器 */
+  font-size: 11px; /* 小字号 */
+  color: var(--text-muted); /* 弱化灰字 */
+  white-space: nowrap; /* 单行不换行 */
+} /* 计数指示器结束 */
+
+.find-replace-note { /* 全部替换后的简要反馈提示 */
+  font-size: 11.5px; /* 小字号 */
+  color: var(--brand-primary); /* 品牌蓝提示 */
+  padding-left: 2px; /* 微距 */
+} /* 反馈提示结束 */
+
 .topbar-word-count { /* 字数统计标签 */
   font-size: 12px; /* 小字号 */
   color: var(--text-muted); /* 弱化灰字 */

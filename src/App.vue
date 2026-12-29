@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import {
   PanelLeft, // 侧边栏折叠图标
@@ -16,11 +16,13 @@ import {
   Database, // SQLite 数据库图标
   HardDrive, // 备份与恢复图标
   Trash2, // 回收站图标
+  Search, // 文档内查找替换图标
   ChevronRight, // 面包屑层级分隔箭头
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import Sidebar from './components/Sidebar.vue'; // 引入多层级目录树侧边栏
 import OutlinePanel from './components/OutlinePanel.vue'; // 引入右侧大纲面板
 import LarkEditor from './components/LarkEditor.vue'; // 引入核心文档画布
+import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/storage'; // 引入界面偏好工具
 import {
@@ -78,11 +80,13 @@ const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表�
 const trashBusy = ref(false); // 回收站操作执行中状态
 const trashFeedback = ref<string | null>(null); // 回收站操作提示
 const restoreTargetMap = ref<Record<string, string>>({}); // 原父目录缺失时用户选中的新目标文件夹映射（'' 表示根目录）
+const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
+const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
 const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
 const loadedContentIds = new Set<string>(); // 记录已加载完整正文的文档 ID 集合（M05 按需加载）
 let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新文档的递增请求序号（M05）
 
-const editorRef = ref<Editor | null>(null); // 编辑器实例引用
+const editorRef = shallowRef<Editor | null>(null); // 编辑器实例浅引用（避免深度 Proxy 包装并保持类型一致）
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏 Markdown 文件选择器引用
 
 /**
@@ -289,8 +293,30 @@ async function ensureDocContentLoaded(docId: string, options?: { forActiveSwitch
   } // 捕获结束
 } // 按需加载函数结束
 
+/**
+ * 全局快捷键监听：Ctrl+F 打开查找、Ctrl+H 打开替换、Ctrl+S 立即保存（E01）
+ */
+function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷键处理函数
+  const isMod = event.ctrlKey || event.metaKey; // 兼容 Windows Ctrl 与 macOS Cmd
+  if (!isMod) return; // 非组合键忽略
+  const key = event.key.toLowerCase(); // 标准化按键名
+  if (key === 'f') { // Ctrl+F 唤出文档内查找替换条
+    event.preventDefault(); // 拦截浏览器原生查找
+    findBarFocusReplace.value = false; // 聚焦查找输入框
+    findBarOpen.value = true; // 打开面板
+  } else if (key === 'h') { // Ctrl+H 唤出并聚焦替换框
+    event.preventDefault(); // 拦截浏览器原生历史页
+    findBarFocusReplace.value = true; // 聚焦替换输入框
+    findBarOpen.value = true; // 打开面板
+  } else if (key === 's') { // Ctrl+S 立即保存当前文档
+    event.preventDefault(); // 拦截浏览器保存网页弹窗
+    if (activeDoc.value) void saveManager.flush(activeDoc.value.id); // 立即冲刷保存
+  } // 按键判断结束
+} // 快捷键处理结束
+
 onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正文（M05），并绑定关闭前保存保护
   window.addEventListener('beforeunload', handleBeforeUnload); // 注册卸载保护
+  window.addEventListener('keydown', handleGlobalKeydown); // 注册全局快捷键（E01）
   try { // 捕获连接异常
     let docs = await fetchDocumentsApi({ metaOnly: true }); // M05：首屏仅加载目录元数据
 
@@ -341,6 +367,7 @@ onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正
 
 onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
   window.removeEventListener('beforeunload', handleBeforeUnload); // 解绑卸载钩子
+  window.removeEventListener('keydown', handleGlobalKeydown); // 解绑快捷键监听
   saveManager.dispose(); // 清理防抖定时器
 }); // onBeforeUnmount 结束
 
@@ -950,6 +977,16 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
             style="display: none"
             @change="handleImportMarkdown"
           />
+          <button
+            type="button"
+            class="topbar-action-btn"
+            title="在当前文档内查找与替换 (Ctrl+F / Ctrl+H)"
+            @click="findBarFocusReplace = false; findBarOpen = !findBarOpen"
+          >
+            <Search :size="14" />
+            <span>查找</span>
+          </button>
+
           <button type="button" class="topbar-action-btn" title="查看回收站并恢复或彻底删除" @click="handleOpenTrashModal">
             <Trash2 :size="14" />
             <span>回收站</span>
@@ -1016,7 +1053,13 @@ async function handlePurgeTrashItem(item: DocItem): Promise<void> { // 定义彻
         </div>
       </div>
 
-      <div class="lark-content-stage">
+      <div class="lark-content-stage" style="position: relative">
+        <FindReplaceBar
+          :editor="editorRef"
+          :is-open="findBarOpen"
+          :focus-replace="findBarFocusReplace"
+          @close="findBarOpen = false"
+        />
         <LarkEditor
           :doc="activeDoc"
           @change-title="updateActiveDoc({ title: $event })"
