@@ -152,7 +152,7 @@ watch(openMenu, (mode) => { // 随面板开关动态管理全局点击与 Esc �
     document.addEventListener('mousedown', handleClickOutside); // 注册点击
     document.addEventListener('keydown', handleKeyDown); // 注册按键
   } else { // 关闭时解绑
-    blockRange.value = null; // 菜单关闭时释放文档快照和多块高亮。
+    if (!dragArea) blockRange.value = null; // 菜单转为拖动时继续保留原范围。
     document.removeEventListener('mousedown', handleClickOutside); // 解绑点击
     document.removeEventListener('keydown', handleKeyDown); // 解绑按键
   } // 开关判断结束
@@ -176,6 +176,7 @@ onMounted(() => { // 绑定 TipTap 选区与更新事件
 }); // onMounted 结束
 
 onBeforeUnmount(() => { // 卸载时彻底清理所有事件
+  endDrag(); // 拖动期间退出编辑器时同步清除临时监听。
   props.editor.off('selectionUpdate', syncToSelectionBlock); // 解绑选区
   props.editor.off('update', syncToSelectionBlock); // 解绑更新
   props.editor.off('focus', syncToSelectionBlock); // 解绑聚焦
@@ -258,6 +259,7 @@ const blockRange = shallowRef<ReturnType<typeof getBlockRange>>(null); // 菜单
 
 /** 处理六点按钮点击事件 event，按 Shift 状态锁定单块或多块并切换菜单，无返回值。 */
 function toggleBlockMenu(event: MouseEvent): void {
+  props.editor.view.focus(); // 原生拖动按钮会获得焦点，点击管理时交还编辑器以便直接撤销。
   blockRange.value = getBlockRange(event.shiftKey); // 先读取光标位置，再打开菜单。
   openMenu.value = blockRange.value && openMenu.value !== 'manage' ? 'manage' : 'none'; // 再次点击关闭。
 }
@@ -273,6 +275,84 @@ function moveBlocks(dest: number): void {
   tr.delete(first.pos, end); // 移除原区间。
   tr.insert(tr.mapping.map(dest), content); // 将原始落点映射到删除后的文档。
   props.editor.view.dispatch(tr); // 一次提交，撤销时整体还原。
+  props.editor.view.focus(); // 拖放后恢复编辑器快捷键。
+}
+
+const dropTop = ref<number | null>(null); // 有效落点相对正文容器的纵向像素位置，空值隐藏指示线。
+let dragArea: HTMLElement | null = null; // 仅手柄拖动期间接管当前编辑器滚动区的落点事件。
+
+/** 将客户区纵坐标 y 映射到顶层块之间，更新指示线，返回原文档偏移或无效标记 null。 */
+function locateDrop(y: number): number | null {
+  dropTop.value = null; // 先清除上次位置，避免无效区域残留指示线。
+  const range = blockRange.value; // 拖动开始时冻结的选区与文档。
+  const container = props.containerEl; // 指示线相对定位的正文容器。
+  if (!range || !container || range.doc !== props.editor.state.doc) return null; // 拖动中切换文档或发生编辑则拒绝提交。
+  const blocks = props.editor.view.dom.children; // 仅使用编辑器顶层节点，嵌套列表作为一个整体。
+  let pos = 0; // 当前候选边界在原文档中的位置。
+  let line = 0; // 当前候选边界相对视口的纵坐标，单位像素。
+  for (let index = 0; index < range.doc.childCount; index += 1) { // index 表示正在检查的顶层块下标。
+    const rect = blocks[index]?.getBoundingClientRect(); // 读取滚动后的实时位置。
+    if (!rect || !rect.height) { // 隐藏节点没有独立落点。
+      pos += range.doc.child(index).nodeSize; // 跳过隐藏内容但保留其文档长度。
+      continue; // 在下一个可见块前尝试定位。
+    }
+    if (y < rect.top + rect.height / 2) { // 指针位于块上半部时插入该块之前。
+      line = rect.top; // 显示该块上边界。
+      break; // 已找到最近落点。
+    }
+    pos += range.doc.child(index).nodeSize; // 指针在下半部或更低，继续检查下一块。
+    line = rect.bottom; // 最后一块之后也允许作为落点。
+  }
+  if (pos >= range.first.pos && pos <= range.end) return null; // 排除没有顺序变化的落点。
+  dropTop.value = line - container.getBoundingClientRect().top; // 换算为正文容器内像素。
+  return pos; // 移动时再映射到删除后的坐标。
+}
+
+/** 处理拖动经过事件 event，接管原生放置并在滚动区上下边缘滚动，无返回值。 */
+function previewDrop(event: DragEvent): void {
+  if (!dragArea) return; // 非本组件发起的拖动不处理。
+  event.preventDefault(); // 允许浏览器在滚动区发送 drop。
+  event.stopPropagation(); // 防止编辑器将手柄当作外部内容插入。
+  const bounds = dragArea.getBoundingClientRect(); // 读取可视滚动区域。
+  const y = event.clientY; // 当前鼠标相对视口顶部的像素距离。
+  if (y < bounds.top + 48) dragArea.scrollTop -= 32; // 靠近上沿时逐次向上滚动。
+  else if (y > bounds.bottom - 48) dragArea.scrollTop += 32; // 靠近下沿时逐次向下滚动。
+  const pos = locateDrop(y); // 滚动后重新计算落点。
+  if (event.dataTransfer) event.dataTransfer.dropEffect = pos === null ? 'none' : 'move'; // 通过系统指针提示是否可放置。
+}
+
+/** 无参清理本次拖动的临时监听、指示线和快照，不写入正文，无返回值。 */
+function endDrag(): void {
+  dragArea?.removeEventListener('dragover', previewDrop, true); // 释放临时滚动监听。
+  dragArea?.removeEventListener('drop', commitDrop, true); // 恢复编辑器的正常放置行为。
+  dragArea = null; // 解除对滚动容器的引用。
+  dropTop.value = null; // 隐藏指示线。
+  blockRange.value = null; // 释放文档快照。
+}
+
+/** 处理有效放置事件 event，仅最终落点提交一次移动，结束时清理拖动态，无返回值。 */
+function commitDrop(event: DragEvent): void {
+  event.preventDefault(); // 禁止浏览器额外插入内容。
+  event.stopPropagation(); // 防止 Tiptap 再执行一次放置。
+  const dest = locateDrop(event.clientY); // 以释放瞬间的真实坐标为准。
+  if (dest !== null) moveBlocks(dest); // 复用多块撤销与移动事务。
+  endDrag(); // 提交后立即清理。
+}
+
+/** 处理六点手柄的原生拖动事件 event，冻结块范围并临时监听滚动区，无返回值。 */
+function startDrag(event: DragEvent): void {
+  const area = props.containerEl?.closest<HTMLElement>('.lark-editor-scroll-area'); // 限制可放置区域为当前文档画布。
+  const range = openMenu.value === 'manage' ? blockRange.value : getBlockRange(event.shiftKey); // 已选多块时沿用选择，也可直接 Shift 拖动。
+  if (!area || !range || !event.dataTransfer) { // 缺少有效来源时不进入拖动态。
+    event.preventDefault(); // 取消浏览器拖动。
+    return; // 保留原文档。
+  }
+  dragArea = area; // 菜单关闭时仍保留本次拖动的范围。
+  blockRange.value = range; // 锁定拖动起点。
+  openMenu.value = 'none'; // 隐藏遮挡落点的菜单。
+  event.dataTransfer.effectAllowed = 'move'; // 仅支持移动操作。
+  area.addEventListener('dragover', previewDrop, true); // 在编辑器收到拖动前更新落点。
+  area.addEventListener('drop', commitDrop, true); // 仅在本画布内放下才提交。
 }
 
 /** 执行 action 指定的上移、下移、复制或删除，关闭菜单并按需提交单次事务，无返回值。 */
@@ -325,6 +405,8 @@ function handleTurnIntoCallout(): void { // 定义转高亮块函数
     @change="handlePickLocalImage"
   />
 
+  <!-- 仅在有效块间落点展示蓝色指示线，不参与鼠标命中。 -->
+  <div v-if="dropTop !== null" class="block-drop-line" aria-hidden="true" :style="{ top: dropTop + 'px' }" />
   <!-- 高亮覆盖层只用于显示选区，不修改正文 DOM，也不拦截编辑操作。 -->
   <div v-if="openMenu === 'manage' && blockRange && blockRange.count > 1"
     class="block-range-highlight" aria-hidden="true"
@@ -347,11 +429,14 @@ function handleTurnIntoCallout(): void { // 定义转高亮块函数
       <Plus :size="15" :stroke-width="2.2" />
     </button>
 
+    <!-- 原生拖动从手柄开始，释放或按 Esc 都会触发清理。 -->
     <button
       type="button"
       :class="['block-grip-btn', { 'is-active': openMenu === 'manage' }]"
-      title="点击管理此块，Shift + 点击从光标所在块连续选择"
-      @mousedown.prevent
+      title="拖动排序，点击管理，Shift + 点击从光标所在块连续选择"
+      draggable="true"
+      @dragstart="startDrag"
+      @dragend="endDrag"
       @click="toggleBlockMenu"
     >
       <GripVertical :size="14" />
@@ -471,5 +556,14 @@ function handleTurnIntoCallout(): void { // 定义转高亮块函数
   background: rgb(51 112 255 / 14%); /* 浅蓝色透明背景保留文字对比度。 */
   pointer-events: none; /* 允许直接点击正文退出选择。 */
   border-radius: 4px; /* 区分连续选区和普通文字选择。 */
+}
+.block-grip-btn[draggable] { cursor: grab; } /* 提示六点按钮可以拖动。 */
+.block-drop-line { /* 标记放下后内容的插入位置。 */
+  position: absolute; /* 与正文块共享纵向坐标系。 */
+  inset-inline: 56px 0; /* 仅覆盖正文宽度。 */
+  height: 2px; /* 使用细线避免遮挡相邻正文。 */
+  background: #3370ff; /* 与选区保持同色系。 */
+  pointer-events: none; /* 保持拖动命中下方区域。 */
+  z-index: 29; /* 显示在正文上方与手柄下方。 */
 }
 </style>
