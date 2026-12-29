@@ -93,6 +93,14 @@ const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05�
 const conflictModalDocId = ref<string | null>(null); // 当前正在展示冲突处理弹窗的文档 ID（S08）
 const backupModalOpen = ref(false); // 控制备份与恢复弹窗开关（B02/B03）
 const backupList = ref<BackupInspectItem[]>([]); // 本地备份列表状态（B02/B03）
+const scheduleStatus = ref(''); // 打开或刷新备份窗口时获取的定时任务结果。
+
+/** 无参刷新备份列表和定时状态，返回完成的 Promise，异常交由各操作入口提示。 */
+async function refreshBackups(): Promise<void> {
+  const data = await listBackupsApi(); // 获取同一次请求中的清单与任务状态。
+  backupList.value = data.backups; // 更新可恢复的副本列表。
+  scheduleStatus.value = data.scheduleStatus; // 显示实际周期、目录及最近的执行结果。
+}
 const backupBusy = ref(false); // 备份或恢复执行中状态
 const activeView = ref<'editor' | 'trash'>('editor'); // 主工作区当前视图模式（editor 文档编辑页 / trash 回收站页）
 const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表（M01）
@@ -814,7 +822,7 @@ async function handleOpenBackupModal(): Promise<void> { // 定义打开备份弹
   backupModalOpen.value = true; // 打开弹窗
   backupBusy.value = true; // 开启加载态
   try { // 加载本地备份列表
-    backupList.value = await listBackupsApi(); // 拉取并校验列表
+    await refreshBackups(); // 打开窗口时同步定时状态。
   } catch (err) { // 异常处理
     showMessage(err instanceof Error ? err.message : '读取备份列表失败', 'error'); // 展示错误
   } finally { // 结束加载态
@@ -831,7 +839,7 @@ async function handleCreateBackup(): Promise<void> { // 定义一键备份函数
   try { // 先冲刷当前待保存内容再备份
     await saveManager.flushAll(); // 冲刷未落盘修改
     const manifest = await createBackupApi(); // 触发后端一致性热备份
-    backupList.value = await listBackupsApi(); // 刷新备份列表
+    await refreshBackups(); // 手动备份完成后刷新清单。
     showMessage(`备份成功：${manifest.backupId}（文档 ${manifest.documentCount} 篇，文件夹 ${manifest.folderCount} 个，图片 ${manifest.uploadFileCount} 张）`, 'success'); // 成功提示
   } catch (err) { // 异常处理
     showMessage(err instanceof Error ? err.message : '创建备份失败', 'error'); // 展示错误
@@ -864,7 +872,7 @@ async function handleRestoreBackup(backupId: string): Promise<void> { // 定义�
     documents.value = res.docs; // 替换文档列表
     const editable = res.docs.filter((d) => !d.isFolder); // 筛选可编辑文档
     if (editable.length > 0) activeDocId.value = editable[0].id; // 切换到首篇文档
-    backupList.value = await listBackupsApi(); // 刷新列表（包含刚生成的安全备份）
+    await refreshBackups(); // 恢复后刷新清单，包括刚生成的安全备份。
     showMessage(`恢复成功！当前库已自动留存安全备份：${res.safetyBackup.backupId}`, 'success'); // 反馈成功
   } catch (err) { // 异常处理
     showMessage(err instanceof Error ? err.message : '恢复备份失败', 'error'); // 展示错误
@@ -1367,6 +1375,8 @@ async function handlePurgeTrashItems(items: DocItem[]): Promise<void> { // 定�
         <p class="lark-modal-desc">
           一键备份会使用 SQLite 在线快照机制导出完整数据库、图片及版本清单；恢复前会自动校验完整性并为当前数据创建安全备份，损坏的备份不会被允许覆盖现有数据。
         </p>
+        <!-- 打开时展示定时备份结果，长目录自动换行。 -->
+        <p v-if="scheduleStatus" class="lark-modal-desc" role="status" style="overflow-wrap: anywhere">{{ scheduleStatus }}</p>
         <div class="draft-candidate-actions" style="justify-content: flex-start; margin-bottom: 12px">
           <button type="button" class="topbar-action-btn is-primary" :disabled="backupBusy" @click="handleCreateBackup">
             {{ backupBusy ? '处理中...' : '立即创建完整备份' }}

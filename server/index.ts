@@ -28,6 +28,8 @@ import {
 } from './db'; // 从原生 SQLite 数据访问层导入函数
 import {
   createConsistentBackup, // 一键 WAL 一致性完整备份（B02）
+  createScheduledBackup, // 自动备份与有效副本轮换。
+  resolveBackupRoot, // 与手动备份共用可配置的目录。
   inspectBackup, // 恢复前校验备份（B03）
   listBackups, // 查询本地备份列表
   restoreFromBackup, // 自动备份当前库并安全恢复（B03）
@@ -35,6 +37,23 @@ import {
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
+const minutes = Number(process.env.LARK_BACKUP_MINUTES ?? 0); // 定时备份间隔，单位分钟，零表示不启动。
+const keep = Number(process.env.LARK_BACKUP_KEEP ?? 7); // 每个资料库保留的有效定时副本数量。
+let scheduleStatus = '定时备份未启用'; // 当前进程最近一次运行结果，随备份列表返回。
+
+/** 无参执行一次定时备份，更新状态并记录失败，不向外抛出异常，不返回值。 */
+function runBackup(): void {
+  const policy = `每 ${minutes} 分钟，保留 ${keep} 份，目录 ${resolveBackupRoot()}`; // 方便用户核对实际配置。
+  try { // 定时任务失败不应中断编辑服务。
+    const snapshot = createScheduledBackup(keep); // 同步执行，成功后才轮换旧副本。
+    scheduleStatus = `定时备份成功（${new Date(snapshot.createdAt).toLocaleString('zh-CN')}）。${policy}`; // 使用本地时间显示最近成功记录。
+  } catch (error) { // error 可能来自文件系统、SQLite 或快照校验。
+    const message = error instanceof Error ? error.message : String(error); // 提取错误信息供界面和日志使用。
+    const reason = /ENOSPC|SQLITE_FULL|disk is full|disk full/i.test(message) ? '磁盘空间不足，请释放空间' : message; // 统一常见磁盘不足错误。
+    scheduleStatus = `定时备份失败，${reason}。下个周期重试。${policy}`; // 不掩盖失败，也不停止下一轮。
+    console.error(scheduleStatus); // 未打开备份窗口时仍可在后端查看错误。
+  }
+}
 
 app.use(express.json({ limit: '25mb' })); // 启用 JSON 请求体解析，支持最大 25MB 图文或图片上传
 app.use('/uploads', express.static(UPLOADS_DIR)); // 将 data/uploads 目录挂载为静态图片访问路由
@@ -365,7 +384,7 @@ app.post('/api/upload', (req: Request, res: Response) => { // 注册图片上传
 app.get('/api/backups', (_req: Request, res: Response) => { // 注册备份列表路由
   try { // 捕获异常
     const backups = listBackups(); // 读取并校验本地备份列表
-    res.json({ backups }); // 返回列表
+    res.json({ backups, scheduleStatus }); // 同时返回备份清单和最近的自动任务状态。
   } catch (err) { // 异常处理
     console.error('读取备份列表失败:', err); // 打印日志
     res.status(500).json({ error: '读取备份列表失败' }); // 返回 500
@@ -418,12 +437,22 @@ app.post('/api/backups/:id/restore', async (req: Request, res: Response) => { //
  */
 async function startServer(): Promise<void> { // 定义异步启动函数
   await initDatabase(); // 加载并初始化原生 SQLite 3 数据库与表结构
+  let timer: ReturnType<typeof setInterval> | undefined; // 仅启用定时备份时持有计时器，停服前释放。
   const server = app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
     console.log(`[LarkLite SQLite API] 服务已启动: http://127.0.0.1:${PORT}`); // 输出启动地址日志
     console.log(`[LarkLite SQLite API] 数据库位置: ${DB_FILE_PATH}`); // 输出 SQLite 物理文件路径
+    if (minutes === 0) return; // 默认不创建任何自动副本。
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 35791 || !Number.isSafeInteger(keep) || keep < 1) { // 防止计时器超出 32 位毫秒上限后高频触发。
+      scheduleStatus = '定时备份未启动，请将 LARK_BACKUP_MINUTES 设为 1–35791 的整数，LARK_BACKUP_KEEP 设为正整数'; // 指明错误配置。
+      console.error(scheduleStatus); // 服务继续运行，等待修正配置并重启。
+      return; // 不注册异常周期。
+    }
+    runBackup(); // 服务启动后立即执行，避免短时间使用始终没有副本。
+    timer = setInterval(runBackup, minutes * 60_000); // 将分钟转换为毫秒，随服务定期运行。
   }); // 服务监听结束
 
   const shutdown = (signal: string): void => { // 定义优雅关闭函数（D06）
+    clearInterval(timer); // 在数据库关闭前停止新任务。
     console.log(`[LarkLite SQLite API] 收到 ${signal} 信号，正在关闭服务与数据库连接...`); // 输出关闭日志
     server.close(() => { // 停止接收新请求并等待现有请求完成
       closeDatabase(); // 关闭原生 SQLite 连接并清理 WAL 状态

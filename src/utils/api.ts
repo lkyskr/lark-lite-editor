@@ -160,13 +160,12 @@ export interface BackupInspectItem { // 导出校验结果类型
 } // 校验类型结束
 
 /**
- * 获取本地全部备份列表（B02 / B03）
+ * 无参获取本地备份清单 backups 和定时任务状态 scheduleStatus，返回响应对象的 Promise，网络和解析失败时抛错。
  */
-export async function listBackupsApi(): Promise<BackupInspectItem[]> { // 导出备份列表接口
+export async function listBackupsApi(): Promise<{ backups: BackupInspectItem[]; scheduleStatus: string }> { // 一次请求获取列表和最新任务结果。
   const res = await fetch('/api/backups'); // 发起 GET 请求
   if (!res.ok) throw new Error('读取备份列表失败'); // 校验状态
-  const data = (await res.json()) as { backups: BackupInspectItem[] }; // 解析 JSON
-  return data.backups; // 返回备份数组
+  return res.json(); // 保留服务端返回的任务状态。
 } // 备份列表接口结束
 
 /**

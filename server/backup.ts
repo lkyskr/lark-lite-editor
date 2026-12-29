@@ -187,31 +187,35 @@ export function createConsistentBackup(options?: { prefix?: string; customRoot?:
   const snapshotDbPath = path.join(backupDir, 'lark_lite.db'); // 目标快照文件路径
   const snapshotUploadsDir = path.join(backupDir, 'uploads'); // 目标图片目录路径
 
-  fs.mkdirSync(backupDir, { recursive: true }); // 创建独立备份目录
+  fs.mkdirSync(backupRoot, { recursive: true }); // 允许首次使用尚未创建的根目录。
+  fs.mkdirSync(backupDir); // 独占创建，重名则立即失败，避免错误清理既有副本。
+  try { // 将快照、图片复制和清单写入纳入相同的失败处理。
+    // 使用 SQLite 原生 VACUUM INTO 导出完整一致的单文件快照（包含 WAL 中已提交数据，不直接复制运行中的主库文件）
+    const escapedPath = snapshotDbPath.replace(/'/g, "''"); // 转义单引号用于 SQL 字面量
+    db.exec(`VACUUM INTO '${escapedPath}'`); // 执行一致性在线快照导出
 
-  // 使用 SQLite 原生 VACUUM INTO 导出完整一致的单文件快照（包含 WAL 中已提交数据，不直接复制运行中的主库文件）
-  const escapedPath = snapshotDbPath.replace(/'/g, "''"); // 转义单引号用于 SQL 字面量
-  db.exec(`VACUUM INTO '${escapedPath}'`); // 执行一致性在线快照导出
+    const { uploadsDir } = getActiveDbPaths(); // 读取当前活动图片目录
+    if (fs.existsSync(uploadsDir)) { // 复制全部上传图片资源
+      fs.cpSync(uploadsDir, snapshotUploadsDir, { recursive: true }); // 递归复制
+    } else { // 无图片目录时创建空目录
+      fs.mkdirSync(snapshotUploadsDir, { recursive: true }); // 创建空目录
+    } // 复制结束
 
-  const { uploadsDir } = getActiveDbPaths(); // 读取当前活动图片目录
-  if (fs.existsSync(uploadsDir)) { // 复制全部上传图片资源
-    fs.cpSync(uploadsDir, snapshotUploadsDir, { recursive: true }); // 递归复制
-  } else { // 无图片目录时创建空目录
-    fs.mkdirSync(snapshotUploadsDir, { recursive: true }); // 创建空目录
-  } // 复制结束
+    const inspected = inspectBackup(backupId, options?.customRoot); // 立即对刚生成的快照做完整性核对
+    if (!inspected.valid || !inspected.manifest) { // 校验未通过则清理残缺目录并抛错
+      throw new Error(inspected.error || '备份快照校验失败'); // 抛出异常
+    } // 校验结束
 
-  const inspected = inspectBackup(backupId, options?.customRoot); // 立即对刚生成的快照做完整性核对
-  if (!inspected.valid || !inspected.manifest) { // 校验未通过则清理残缺目录并抛错
-    fs.rmSync(backupDir, { recursive: true, force: true }); // 清理残缺备份
-    throw new Error(inspected.error || '备份快照校验失败'); // 抛出异常
-  } // 校验结束
-
-  const manifest: BackupManifest = { // 生成完整版本清单
-    ...inspected.manifest, // 合并统计数据
-    createdAt: new Date().toISOString(), // 写入精确创建时间
-  }; // 清单结束
-  fs.writeFileSync(path.join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8'); // 落盘版本清单
-  return manifest; // 返回清单对象
+    const manifest: BackupManifest = { // 生成完整版本清单
+      ...inspected.manifest, // 合并统计数据
+      createdAt: new Date().toISOString(), // 写入精确创建时间
+    }; // 清单结束
+    fs.writeFileSync(path.join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8'); // 落盘版本清单
+    return manifest; // 返回清单对象
+  } catch (error) { // error 为本次导出、校验或写入失败的原始异常。
+    fs.rmSync(backupDir, { recursive: true, force: true }); // 仅移除本次独占创建的未完成目录，避免列表误报成功。
+    throw error; // 向调用者保留磁盘不足等具体原因。
+  }
 } // 一致热备份函数结束
 
 /**
