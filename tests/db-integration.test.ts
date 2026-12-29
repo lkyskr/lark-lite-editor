@@ -10,9 +10,11 @@ import {
   createDocument, // 新建节点
   deleteDocument, // 级联删除节点
   getDb, // 获取底层连接检查 PRAGMA
+  getDocumentById, // 单篇按需加载正文（M05）
   getTrashSubtreeImpact, // 统计彻底删除影响范围（M02）
   importDocumentsBatch, // 批量导入
   initDatabase, // 初始化数据库
+  listDocumentMetas, // 目录元数据列表（M05）
   listDocuments, // 查询列表
   listTrashDocuments, // 查询回收站（M01）
   purgeFromTrash, // 彻底永久删除（M02）
@@ -300,3 +302,30 @@ test('Q04/M04: 全文搜索支持中文短语与命中摘要，排除 HTML 标�
     ctx.cleanup(); // 清理
   } // finally 结束
 }); // 用例 7 结束
+
+test('Q04/M05: 目录元数据查询不返回正文大字段，按需单篇查询与全文搜索仍可获取完整正文', async () => { // 用例 8：M05
+  const ctx = createTempDbPath('lark-q04-m05-'); // 创建隔离目录
+  try { // 执行按需加载测试
+    await initDatabase(ctx.dbPath); // 初始化
+    const created = createDocument({ // 创建带长正文的文档
+      title: '长文档样本', // 标题
+      content: '<p>这是一篇用于验证按需加载正文的长文档，包含独特关键词：量子计算蓝图。</p>', // 正文
+    }); // 创建结束
+
+    const metas = listDocumentMetas(); // 仅拉取目录元数据
+    const metaDoc = metas.find((d) => d.id === created.id); // 查找目标
+    assert.ok(metaDoc); // 存在元数据
+    assert.equal(metaDoc.title, '长文档样本'); // 标题完整
+    assert.equal(metaDoc.content, ''); // 元数据接口不含正文大字段
+
+    const fullDoc = getDocumentById(created.id); // 按需拉取单篇完整正文
+    assert.ok(fullDoc); // 存在
+    assert.ok(fullDoc.content.includes('量子计算蓝图')); // 完整正文准确返回
+
+    const hits = searchDocuments('量子计算蓝图'); // 全文搜索依然可直接命中服务端完整正文
+    assert.equal(hits.length, 1); // 准确命中
+    assert.equal(hits[0].id, created.id); // ID 匹配
+  } finally { // 清理资源
+    ctx.cleanup(); // 清理
+  } // finally 结束
+}); // 用例 8 结束

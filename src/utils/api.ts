@@ -1,14 +1,25 @@
 import type { DocItem } from '../types/document'; // 引入文档/文件夹节点接口类型
 
 /**
- * 从本地 SQLite 后端拉取全部文件夹与文档节点列表
+ * 从本地 SQLite 后端拉取文件夹与文档节点列表（支持 metaOnly 仅拉取目录元数据 M05）
  */
-export async function fetchDocumentsApi(): Promise<DocItem[]> { // 导出拉取节点列表接口
-  const res = await fetch('/api/docs'); // 发起 GET 请求
+export async function fetchDocumentsApi(options?: { metaOnly?: boolean }): Promise<DocItem[]> { // 导出拉取节点列表接口
+  const query = options?.metaOnly ? '?metaOnly=1' : ''; // 拼接按需加载查询参数
+  const res = await fetch(`/api/docs${query}`); // 发起 GET 请求
   if (!res.ok) throw new Error('拉取文档列表失败'); // 状态码异常时抛出错误
   const data = (await res.json()) as { docs: DocItem[] }; // 解析 JSON 响应体
   return data.docs; // 返回节点数组
 } // 拉取列表结束
+
+/**
+ * 按文档 ID 按需拉取单篇文档的完整正文内容（M05）
+ */
+export async function fetchDocumentByIdApi(id: string): Promise<DocItem> { // 导出单文档详情接口
+  const res = await fetch(`/api/docs/${encodeURIComponent(id)}`); // 发起 GET 请求
+  if (!res.ok) throw new Error('拉取文档正文失败'); // 校验状态
+  const data = (await res.json()) as { doc: DocItem }; // 解析完整文档
+  return data.doc; // 返回文档对象
+} // 单文档详情接口结束
 
 /**
  * 在 SQLite 中新建一个文件夹或文档节点（支持指定父文件夹 parentId）

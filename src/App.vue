@@ -27,7 +27,8 @@ import {
   createBackupApi, // 一键完整备份（B02）
   createDocumentApi, // SQLite 新建文件夹/文档
   deleteDocumentApi, // SQLite 级联软删除移入回收站（M01）
-  fetchDocumentsApi, // SQLite 加载全量节点
+  fetchDocumentByIdApi, // 按需拉取单篇文档完整正文（M05）
+  fetchDocumentsApi, // SQLite 加载目录元数据或全量节点
   fetchTrashApi, // 加载回收站列表（M01）
   fetchTrashImpactApi, // 查询彻底删除影响数（M02）
   inspectBackupApi, // 恢复前校验备份（B03）
@@ -78,6 +79,8 @@ const trashBusy = ref(false); // 回收站操作执行中状态
 const trashFeedback = ref<string | null>(null); // 回收站操作提示
 const restoreTargetMap = ref<Record<string, string>>({}); // 原父目录缺失时用户选中的新目标文件夹映射（'' 表示根目录）
 const serverUpdatedAtMap = new Map<string, number>(); // 记录每篇文档已知的最新服务端 updatedAt（供 S04/S08 对比版本）
+const loadedContentIds = new Set<string>(); // 记录已加载完整正文的文档 ID 集合（M05 按需加载）
+let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新文档的递增请求序号（M05）
 
 const editorRef = ref<Editor | null>(null); // 编辑器实例引用
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏 Markdown 文件选择器引用
@@ -257,14 +260,44 @@ function handleBeforeUnload(event: BeforeUnloadEvent): void { // 定义卸载前
   } // 判空结束
 } // 钩子结束
 
-onMounted(async () => { // 首屏加载 SQLite 数据并绑定关闭前保存保护
+/**
+ * 按需拉取单篇文档完整正文（带序号防竞态，不覆盖已有未保存本地修改 M05）
+ */
+async function ensureDocContentLoaded(docId: string, options?: { forActiveSwitch?: boolean }): Promise<DocItem | null> { // 定义按需加载正文函数
+  const existing = documents.value.find((d) => d.id === docId); // 查找内存节点
+  if (!existing || existing.isFolder) return existing ?? null; // 文件夹或不存在直接返回
+  if (loadedContentIds.has(docId)) return existing; // 已加载过完整正文直接复用
+
+  const reqSeq = options?.forActiveSwitch ? ++activeContentLoadSeq : activeContentLoadSeq; // 切换文档时分配新序号防旧响应覆盖
+  try { // 请求单篇完整正文
+    const fullDoc = await fetchDocumentByIdApi(docId); // 拉取完整正文
+    if (options?.forActiveSwitch && reqSeq !== activeContentLoadSeq) { // 快速切换时忽略过期的旧请求响应（M05）
+      return null; // 丢弃旧响应
+    } // 竞态拦截结束
+
+    loadedContentIds.add(docId); // 标记正文已加载
+    serverUpdatedAtMap.set(docId, fullDoc.updatedAt); // 同步最新服务端时间戳
+    const snap = saveManager.getSnapshot(docId); // 检查该文档是否存在未同步本地修改
+    if (!snap.hasPendingChanges) { // 仅在无未保存脏数据时写入服务端正文，防止冲掉本地编辑
+      documents.value = documents.value.map((item) => (item.id === docId ? fullDoc : item)); // 更新完整文档
+      return fullDoc; // 返回完整文档
+    } // 保护判断结束
+    return documents.value.find((d) => d.id === docId) ?? fullDoc; // 保留本地脏数据版本
+  } catch (err) { // 异常处理
+    console.error('按需加载文档正文失败:', err); // 打印日志
+    return existing; // 兜底返回已有对象
+  } // 捕获结束
+} // 按需加载函数结束
+
+onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正文（M05），并绑定关闭前保存保护
   window.addEventListener('beforeunload', handleBeforeUnload); // 注册卸载保护
   try { // 捕获连接异常
-    let docs = await fetchDocumentsApi(); // 拉取 SQLite 全量节点
+    let docs = await fetchDocumentsApi({ metaOnly: true }); // M05：首屏仅加载目录元数据
 
     const migrationResult = await runLegacyMigration(localStorage, migrateLocalDocsApi); // 执行安全旧数据迁移（S05）
     if (migrationResult.status === 'success') { // 迁移成功更新列表
       docs = migrationResult.docs; // 采用迁移后完整列表
+      for (const d of docs) if (!d.isFolder) loadedContentIds.add(d.id); // 迁移返回全量内容时标记已加载
       migrationIssue.value = null; // 清除异常提示
     } else if (migrationResult.status === 'parse-error' || migrationResult.status === 'request-error') { // 失败保留原数据并提示
       migrationIssue.value = migrationResult; // 展示顶部迁移异常横幅
@@ -273,6 +306,7 @@ onMounted(async () => { // 首屏加载 SQLite 数据并绑定关闭前保存保
     let editableDocs = docs.filter((item) => !item.isFolder); // 筛选可编辑文档
     if (editableDocs.length === 0) { // 无文档时自动补建一篇
       const created = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId: null }); // 新建兜底文档
+      loadedContentIds.add(created.id); // 新建文档已含完整正文
       docs = [created, ...docs]; // 加入列表
       editableDocs = [created]; // 更新文档数组
     } // 兜底结束
@@ -281,10 +315,18 @@ onMounted(async () => { // 首屏加载 SQLite 数据并绑定关闭前保存保
     documents.value = docs; // 写入状态
     const lastId = loadActiveDocId(); // 尝试恢复上次文档
     const matched = lastId && editableDocs.some((d) => d.id === lastId); // 校验存在
-    activeDocId.value = matched ? lastId : editableDocs[0].id; // 设定当前激活 ID
+    const initialActiveId = matched ? lastId : editableDocs[0].id; // 计算首屏激活文档 ID
+    activeDocId.value = initialActiveId; // 设定当前激活 ID
+    await ensureDocContentLoaded(initialActiveId, { forActiveSwitch: true }); // M05：按需加载当前打开文档的完整正文
     loadError.value = null; // 清除错误
 
-    const candidates = detectDraftRecoveryCandidates(docs, loadAllDrafts()); // 启动时检测未提交草稿（S04）
+    const rawDrafts = loadAllDrafts(); // 读取本地未提交草稿（S04）
+    for (const draftDocId of Object.keys(rawDrafts)) { // 为存在本地草稿的文档按需补齐服务端正文以准确对比差异
+      if (documents.value.some((d) => d.id === draftDocId && !d.isFolder)) { // 存在对应文档
+        await ensureDocContentLoaded(draftDocId); // 按需拉取服务端正文
+      } // 判断结束
+    } // 草稿补齐结束
+    const candidates = detectDraftRecoveryCandidates(documents.value, rawDrafts); // 启动时检测未提交草稿（S04）
     if (candidates.length > 0) { // 存在待恢复草稿时提示用户预览确认，绝不静默覆盖
       draftCandidates.value = candidates; // 记录候选清单
       draftModalOpen.value = true; // 自动打开恢复预览弹窗
@@ -303,7 +345,7 @@ onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
 }); // onBeforeUnmount 结束
 
 /**
- * 切换当前打开文档（独立冲刷上一篇文档，不阻塞新文档也不串状态 S03）
+ * 切换当前打开文档（独立冲刷上一篇文档并按需拉取目标文档正文，快速切换防旧响应覆盖 S03/M05）
  */
 function handleSelectDoc(nextId: string): void { // 定义切换文档函数
   if (nextId === activeDocId.value) return; // 相同文档忽略
@@ -311,6 +353,7 @@ function handleSelectDoc(nextId: string): void { // 定义切换文档函数
   if (prevId) void saveManager.flush(prevId); // 独立冲刷上一篇文档，失败不会影响新文档
   activeDocId.value = nextId; // 立即切换激活 ID
   failedPopoverOpen.value = false; // 关闭问题文档浮层
+  void ensureDocContentLoaded(nextId, { forActiveSwitch: true }); // M05：按需加载目标正文并防旧响应覆盖
 } // 切换函数结束
 
 /**
@@ -455,6 +498,7 @@ async function handleCreateDoc(parentId: string | null = null): Promise<void> { 
   if (prevId) void saveManager.flush(prevId); // 触发旧文档后台冲刷（失败时旧文档保留脏数据不阻断新建）
   try { // 调用后端新建接口
     const created = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId }); // 写入 SQLite
+    loadedContentIds.add(created.id); // 新建文档已含完整正文
     serverUpdatedAtMap.set(created.id, created.updatedAt); // 记录新建文档基线版本号
     documents.value = [created, ...documents.value]; // 插入列表
     activeDocId.value = created.id; // 立即打开
@@ -488,20 +532,21 @@ async function handleRenameNode({ id, title }: { id: string; title: string }): P
 } // 重命名结束
 
 /**
- * 在同级目录下复制指定文档的完整副本（保留原文档隔离状态 S03）
+ * 在同级目录下复制指定文档的完整副本（保留原文档隔离状态并按需确保读取完整正文 S03/M05）
  */
 async function handleDuplicateDoc(source: DocItem): Promise<void> { // 定义创建副本函数
   const prevId = activeDoc.value?.id; // 记录当前文档 ID
   if (prevId) void saveManager.flush(prevId); // 触发旧文档冲刷，不因旧文档失败阻断复制
-  const latestSource = documents.value.find((d) => d.id === source.id) ?? source; // 读取内存最新内容
+  const loadedSource = (await ensureDocContentLoaded(source.id)) ?? source; // M05：复制未打开过的文档前先确保拿到完整正文
   try { // 写入副本
     const copy = await createDocumentApi({ // 拷贝源文档数据
-      title: `${latestSource.title || '无标题文档'}（副本）`, // 副本标题
-      icon: latestSource.icon, // 复用图标
-      content: latestSource.content, // 完整拷贝正文
+      title: `${loadedSource.title || '无标题文档'}（副本）`, // 副本标题
+      icon: loadedSource.icon, // 复用图标
+      content: loadedSource.content, // 完整拷贝正文
       isFolder: false, // 文档类型
-      parentId: latestSource.parentId, // 保留相同父目录
+      parentId: loadedSource.parentId, // 保留相同父目录
     }); // 创建结束
+    loadedContentIds.add(copy.id); // 副本已含完整正文
     documents.value = [copy, ...documents.value]; // 加入列表
     serverUpdatedAtMap.set(copy.id, copy.updatedAt); // 记录副本基线版本号
     activeDocId.value = copy.id; // 立即打开副本
@@ -568,17 +613,18 @@ async function handleTogglePin(id: string): Promise<void> { // 定义置顶切�
 } // 置顶结束
 
 /**
- * 导出指定文档为 Markdown 文件
+ * 导出指定文档为 Markdown 文件（若正文尚未按需加载则先拉取完整正文 M05）
  */
-function handleExportSpecificDoc(doc: DocItem): void { // 定义导出指定文档函数
-  downloadMarkdownFile(doc.title, htmlToMarkdown(doc.content, doc.title)); // 转换并下载
+async function handleExportSpecificDoc(doc: DocItem): Promise<void> { // 定义导出指定文档函数
+  const fullDoc = (await ensureDocContentLoaded(doc.id)) ?? doc; // M05：导出前确保获取完整正文
+  downloadMarkdownFile(fullDoc.title, htmlToMarkdown(fullDoc.content, fullDoc.title)); // 转换并下载
 } // 导出结束
 
 /**
  * 导出当前打开的文档为 Markdown 文件
  */
 function handleExportCurrentMarkdown(): void { // 定义导出当前文档函数
-  if (activeDoc.value) handleExportSpecificDoc(activeDoc.value); // 复用导出逻辑
+  if (activeDoc.value) void handleExportSpecificDoc(activeDoc.value); // 复用导出逻辑
 } // 导出结束
 
 /**
@@ -654,10 +700,11 @@ function locateKeywordInEditor(keyword: string): void { // 定义正文关键词
 } // 关键词定位函数结束
 
 /**
- * 响应侧边栏全文搜索结果点击：切换文档并定位至命中正文位置（M04）
+ * 响应侧边栏全文搜索结果点击：切换文档并等待按需加载正文完成后定位至命中位置（M04/M05）
  */
-function handleSelectSearchHit(payload: { id: string; keyword: string }): void { // 定义搜索命中打开函数
+async function handleSelectSearchHit(payload: { id: string; keyword: string }): Promise<void> { // 定义搜索命中打开函数
   handleSelectDoc(payload.id); // 切换打开目标文档
+  await ensureDocContentLoaded(payload.id, { forActiveSwitch: true }); // 确保正文加载完成
   if (!payload.keyword) return; // 无关键词退出
   window.setTimeout(() => { // 等待编辑器同步文档内容后执行定位
     locateKeywordInEditor(payload.keyword); // 滚动并选中命中文本

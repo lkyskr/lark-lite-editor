@@ -9,9 +9,11 @@ import {
   DB_FILE_PATH, // 数据库路径常量
   deleteDocument, // 软删除移入回收站（M01）
   DocumentConflictError, // 多窗口版本冲突异常
+  getDocumentById, // 按需读取单篇文档完整内容（M05）
   getTrashSubtreeImpact, // 统计彻底删除影响数量（M02）
   importDocumentsBatch, // 批量迁移文档
   initDatabase, // 异步初始化 SQLite 数据库
+  listDocumentMetas, // 仅查询目录元数据列表（M05）
   listDocuments, // 查询未删除文档列表
   listTrashDocuments, // 查询回收站列表（M01）
   purgeFromTrash, // 彻底永久删除（M02）
@@ -42,17 +44,36 @@ app.get('/api/health', (_req: Request, res: Response) => { // 注册健康检查
 }); // 健康检查路由结束
 
 /**
- * 获取全部文档列表接口
+ * 获取全部文档列表接口（支持 ?metaOnly=1 仅返回目录元数据以实现按需加载正文 M05）
  */
-app.get('/api/docs', (_req: Request, res: Response) => { // 注册获取文档列表路由
+app.get('/api/docs', (req: Request, res: Response) => { // 注册获取文档列表路由
   try { // 捕获数据库异常
-    const docs = listDocuments(); // 从 SQLite 查询全部文档
+    const metaOnly = req.query.metaOnly === '1' || req.query.metaOnly === 'true'; // 判断是否仅拉取目录元数据
+    const docs = metaOnly ? listDocumentMetas() : listDocuments(); // 按需查询元数据或全量
     res.json({ docs }); // 返回文档数组
   } catch (err) { // 异常处理
     console.error('查询文档失败:', err); // 打印错误日志
     res.status(500).json({ error: '读取文档列表失败' }); // 返回 500 错误
   } // 异常捕获结束
 }); // 列表路由结束
+
+/**
+ * 按 ID 获取单篇文档完整正文接口（M05 按需加载正文）
+ */
+app.get('/api/docs/:id', (req: Request, res: Response) => { // 注册单文档详情路由
+  try { // 捕获异常
+    const docId = String(req.params.id); // 读取文档 ID
+    const doc = getDocumentById(docId); // 查询完整记录
+    if (!doc) { // 不存在或已进回收站返回 404
+      res.status(404).json({ error: '文档不存在' }); // 返回 404
+      return; // 终止处理
+    } // 判空结束
+    res.json({ doc }); // 返回完整文档
+  } catch (err) { // 异常处理
+    console.error('读取单篇文档失败:', err); // 打印日志
+    res.status(500).json({ error: '读取文档内容失败' }); // 返回 500
+  } // 捕获结束
+}); // 单文档详情路由结束
 
 /**
  * 全文搜索接口：支持中文短语、正文摘要与排除 HTML 标签和回收站内容（M04）
