@@ -9,7 +9,8 @@
     "dev:client": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "backup:pre-migration": "tsx scripts/backup-verify.ts"
+    "backup:pre-migration": "tsx scripts/backup-verify.ts",
+    "test:save": "tsx --test tests/save-recovery.test.ts"
   },
   "dependencies": {
     "@tiptap/extension-code-block-lowlight": "^2.11.5",
