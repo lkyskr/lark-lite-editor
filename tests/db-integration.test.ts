@@ -27,6 +27,7 @@ import {
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
 import { buildVersionDiff } from '../src/utils/versionDiff'; // 导入版本差异对比工具（M03）
+import { buildDocRefHref, extractHeadingsFromHtml, parseDocRefHref, resolveDocRefTarget } from '../src/utils/docRef'; // 导入内部文档与标题引用工具（M09）
 import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/utils/recentDocs'; // 导入最近访问工具（M08）
 import {
   createConsistentBackup, // WAL 一致性完整备份（B02）
@@ -474,3 +475,49 @@ test('Q04/M06: 同级手动排序（前后插入）、跨目录落点、循环�
     ctx.cleanup(); // 释放并删除
   } // finally 结束
 }); // 用例 12 结束
+
+test('Q04/M09: 内部文档与标题引用在重命名、移动后仍可解析，移入回收站与彻底删除准确区分', async () => { // 用例 13：M09 回归
+  const ctx = createTempDbPath('lark-m09-'); // 创建隔离库
+  try { // 执行测试
+    await initDatabase(ctx.dbPath); // 初始化空库
+    const folder = createDocument({ title: '归档目录', isFolder: true, parentId: null }); // 新建目录
+    const target = createDocument({
+      title: '设计评审', // 原标题
+      isFolder: false, // 文档
+      parentId: null, // 根目录
+      content: '<h1>总体架构</h1><p>正文</p><h2><strong>核心</strong>流程</h2><h3>细节</h3>', // 含 H1~H3 标题
+    }); // 创建目标文档
+
+    const headings = extractHeadingsFromHtml(target.content); // 提取章节标题
+    assert.deepEqual(headings, [ // 核对提取结果（剥离内联 strong 标签）
+      { level: 1, text: '总体架构' },
+      { level: 2, text: '核心流程' },
+      { level: 3, text: '细节' },
+    ]); // 断言结束
+
+    const href = buildDocRefHref(target.id, '核心流程'); // 构造带章节的内部引用链接
+    const parsed = parseDocRefHref(href); // 解析链接
+    assert.deepEqual(parsed, { docId: target.id, headingText: '核心流程' }); // 核对往返一致
+
+    // 重命名并移动到文件夹后，仍能通过稳定 ID 精确跳转
+    updateDocument(target.id, { title: '设计评审 v2（已重命名）', parentId: folder.id }); // 重命名并移动
+    const afterMove = resolveDocRefTarget(parsed!, listDocuments(), listTrashDocuments()); // 解析目标
+    assert.equal(afterMove.status, 'ok'); // 仍可跳转
+    if (afterMove.status === 'ok') { // 核对已更新后的标题与父目录
+      assert.equal(afterMove.doc.title, '设计评审 v2（已重命名）'); // 标题已更新
+      assert.equal(afterMove.doc.parentId, folder.id); // 父目录已更新
+    } // 核对结束
+
+    // 移入回收站后明确识别为 trashed
+    deleteDocument(target.id); // 软删除
+    const afterTrash = resolveDocRefTarget(parsed!, listDocuments(), listTrashDocuments()); // 解析目标
+    assert.equal(afterTrash.status, 'trashed'); // 识别为已进回收站
+
+    // 彻底删除后明确识别为 missing
+    purgeFromTrash(target.id); // 永久移除
+    const afterPurge = resolveDocRefTarget(parsed!, listDocuments(), listTrashDocuments()); // 解析目标
+    assert.equal(afterPurge.status, 'missing'); // 识别为已彻底删除
+  } finally { // 清理临时目录
+    ctx.cleanup(); // 释放并删除
+  } // finally 结束
+}); // 用例 13 结束

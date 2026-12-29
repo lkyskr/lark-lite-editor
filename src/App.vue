@@ -36,7 +36,9 @@ import FindReplaceBar from './components/FindReplaceBar.vue'; // 引入文档内
 import TrashPage, { type TrashTopEntry } from './components/TrashPage.vue'; // 引入全屏回收站页面组件
 import HistoryViewer from './components/HistoryViewer.vue'; // 引入飞书风格全屏历史记录视图（M03）
 import GlobalSearchModal from './components/GlobalSearchModal.vue'; // 引入类飞书全局搜索文档弹窗
+import DocRefModal from './components/DocRefModal.vue'; // 引入文档与标题引用选择弹窗（M09）
 import type { DocItem, DocVersionItem, OutlineHeading } from './types/document'; // 引入类型定义
+import { resolveDocRefTarget, type ParsedDocRef } from './utils/docRef'; // 引入内部引用目标解析工具（M09）
 import type {
   ClaimedTaskReminderItem, // 已领取任务提醒类型
   ReminderInboxItem, // 提醒中心站内记录类型
@@ -167,6 +169,7 @@ const trashBusy = ref(false); // 回收站操作执行中状态
 const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
 const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
+const docRefModalOpen = ref(false); // 控制文档与标题引用选择弹窗开关（M09）
 const recentDocEntries = ref<RecentDocEntry[]>(loadRecentDocEntries()); // 最近访问记录数组（M08）
 const OPENED_DOCS_STORAGE_KEY = 'lark_lite_opened_docs_v1'; // 左侧历史操作栏已打开文档列表的本地记忆键名
 const openedDocIds = ref<string[]>(loadOpenedDocIds()); // 记录所有已打开的文档 ID（保持访问顺序，支持逐项关闭）
@@ -488,6 +491,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷
 onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正文（M05），并绑定关闭前保存保护
   window.addEventListener('beforeunload', handleBeforeUnload); // 注册卸载保护
   window.addEventListener('keydown', handleGlobalKeydown); // 注册全局快捷键（E01）
+  window.addEventListener('lark:open-doc-ref', handleOpenDocRefPicker); // 监听斜杠菜单唤出文档引用选择器（M09）
   try { // 捕获连接异常
     let docs = await fetchDocumentsApi({ metaOnly: true }); // M05：首屏仅加载目录元数据
 
@@ -551,6 +555,7 @@ onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正
 onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
   window.removeEventListener('beforeunload', handleBeforeUnload); // 解绑卸载钩子
   window.removeEventListener('keydown', handleGlobalKeydown); // 解绑快捷键监听
+  window.removeEventListener('lark:open-doc-ref', handleOpenDocRefPicker); // 解绑文档引用事件（M09）
   if (taskClockTimer !== null) window.clearInterval(taskClockTimer); // 清理任务跨点刷新计时器
   taskReminderScheduler?.dispose(); // 停止工作区级提醒调度器
   saveManager.dispose(); // 清理防抖定时器
@@ -930,6 +935,81 @@ function handleJumpToHeading(pos: number): void { // 定义大纲跳转函数
   const targetNode = domResult.node instanceof HTMLElement ? domResult.node : domResult.node.parentElement; // 获取可滚动元素
   targetNode?.scrollIntoView({ behavior: 'smooth', block: 'center' }); // 平滑滚动居中
 } // 跳转结束
+
+/**
+ * 响应斜杠命令或右键菜单打开文档与标题引用选择器（M09）
+ */
+function handleOpenDocRefPicker(): void { // 定义打开引用选择器函数
+  if (activeView.value !== 'editor') return; // 仅在文档编辑页响应
+  docRefModalOpen.value = true; // 打开弹窗
+} // 打开选择器结束
+
+/**
+ * 将用户选中的文档或章节内部链接插入到当前编辑器光标处（M09）
+ */
+function handleInsertDocRef(payload: { href: string; label: string }): void { // 定义插入内部引用函数
+  docRefModalOpen.value = false; // 关闭弹窗
+  const instance = editorRef.value; // 读取编辑器实例
+  if (!instance) return; // 未就绪退出
+  instance // 插入带 lark-doc:// 链接的文本并补一个空格方便继续打字
+    .chain()
+    .focus()
+    .insertContent([
+      { type: 'text', text: payload.label, marks: [{ type: 'link', attrs: { href: payload.href } }] },
+      { type: 'text', text: ' ' },
+    ])
+    .run(); // 执行插入
+} // 插入内部引用结束
+
+/**
+ * 点击正文中的内部文档或标题引用链接：重命名/移动后仍按 ID 跳转，目标被删除时明确提示（M09）
+ */
+async function handleOpenDocRef(target: ParsedDocRef): Promise<void> { // 定义内部引用跳转函数
+  let resolved = resolveDocRefTarget(target, documents.value, trashItems.value); // 先用内存数据解析
+  if (resolved.status === 'missing') { // 未在正常目录找到时查询一次最新回收站以给出精准提示
+    try { // 拉取最新回收站
+      const latestTrash = await fetchTrashApi(); // 请求回收站列表
+      trashItems.value = latestTrash; // 同步状态
+      resolved = resolveDocRefTarget(target, documents.value, latestTrash); // 重新解析
+    } catch { // 忽略网络异常，按缺失提示
+      // 兜底按缺失处理
+    } // 捕获结束
+  } // 回收站复核结束
+
+  if (resolved.status === 'trashed') { // 目标已移入回收站
+    showMessage(`引用的文档「${resolved.doc.title || '无标题文档'}」已移入回收站，恢复后即可跳转`, 'error'); // 明确提示
+    return; // 终止跳转
+  } // 回收站提示结束
+
+  if (resolved.status === 'missing') { // 目标已被彻底删除
+    showMessage('引用的目标文档已被删除，无法跳转', 'error'); // 明确提示
+    return; // 终止跳转
+  } // 缺失提示结束
+
+  handleSelectDoc(resolved.doc.id); // 按稳定 ID 切入目标文档（不受重命名或移动目录影响）
+  await ensureDocContentLoaded(resolved.doc.id, { forActiveSwitch: true }); // 确保完整正文已加载
+
+  if (!target.headingText) return; // 未指定章节时结束
+  const wantedHeading = target.headingText; // 目标章节纯文本
+  window.setTimeout(() => { // 等待编辑器同步渲染目标文档正文后再定位章节
+    const instance = editorRef.value; // 读取编辑器实例
+    if (!instance) return; // 未就绪退出
+    let matchedPos: number | null = null; // 记录命中的标题位置
+    instance.state.doc.descendants((node, pos) => { // 扫描目标文档内 H1~H3 标题
+      if (matchedPos !== null) return false; // 命中首条即停
+      if (node.type.name === 'heading' && node.textContent.trim() === wantedHeading) { // 精确匹配标题
+        matchedPos = pos; // 记录位置
+        return false; // 停止遍历
+      } // 匹配结束
+      return true; // 继续遍历
+    }); // 遍历结束
+    if (matchedPos !== null) { // 定位到目标章节并平滑滚动
+      handleJumpToHeading(matchedPos); // 跳转高亮章节
+    } else { // 原标题被删除或改名时明确提示但保留已打开的目标文档
+      showMessage(`已打开文档「${resolved.doc.title || '无标题文档'}」，但原引用章节「${wantedHeading}」已不存在`, 'info'); // 温和提示
+    } // 定位结果结束
+  }, 100); // 100ms 等待编辑器完成挂载与内容渲染
+} // 内部引用跳转结束
 
 /**
  * 在当前编辑器文档中查找并定位选中指定关键词的首次命中位置（M04）
@@ -1890,6 +1970,8 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
           @outline-change="headings = $event"
           @word-count-change="wordCount = $event"
           @editor-ready="editorRef = $event"
+          @open-doc-ref="handleOpenDocRef"
+          @request-insert-doc-ref="docRefModalOpen = true"
         />
         <OutlinePanel
           :headings="headings"
@@ -2045,6 +2127,13 @@ function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
       :recent-docs="recentBrowseDocs"
       @close="globalSearchOpen = false"
       @select-doc="handleSelectSearchHit"
+    />
+
+    <DocRefModal
+      :is-open="docRefModalOpen"
+      :documents="documents"
+      @close="docRefModalOpen = false"
+      @insert="handleInsertDocRef"
     />
 
     <ReminderCenterModal

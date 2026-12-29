@@ -47,8 +47,10 @@ import {
   TableCellsSplit, // 拆分单元格图标
   Trash2, // 删除图标
   CheckCheck, // 全选图标
+  Link2, // 引用文档或标题图标（M09）
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import { useImageUploads } from '../utils/useImageUploads'; // 两个图片入口共享当前文档的上传队列。
+import { parseDocRefHref, type ParsedDocRef } from '../utils/docRef'; // 引入内部文档引用解析工具（M09）
 import type { DocItem, OutlineHeading } from '../types/document'; // 引入文档与大纲类型
 
 const props = defineProps<{ // 定义核心编辑器画布 Props
@@ -62,6 +64,8 @@ const emit = defineEmits<{ // 定义向 App 派发的编辑器事件
   (e: 'outline-change', headings: OutlineHeading[]): void; // 大纲变更
   (e: 'word-count-change', count: number): void; // 字数变更
   (e: 'editor-ready', editor: Editor | null): void; // 实例就绪
+  (e: 'open-doc-ref', target: ParsedDocRef): void; // 点击内部文档或标题引用链接跳转（M09）
+  (e: 'request-insert-doc-ref'): void; // 右键菜单请求弹出文档引用选择器（M09）
 }>(); // Emits 结束
 
 const DOC_EMOJI_OPTIONS = ['📘', '📝', '🚀', '💡', '📌', '📊', '🧠', '🎯', '🛠️', '🌿', '🔥', '📚']; // 文档顶部 Emoji 图标池
@@ -116,7 +120,11 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
     TextStyle, // 文字样式
     Color, // 字体颜色
     Highlight.configure({ multicolor: true }), // 多色背景高亮
-    Link.configure({ openOnClick: true, autolink: true }), // 超链接
+    Link.configure({ // 超链接（允许内部 lark-doc:// 协议并由点击事件统一分派 M09）
+      openOnClick: false, // 禁止默认跳转，交由 handleDOMEvents.click 区分内外链
+      autolink: true, // 自动识别外部 URL
+      validate: (href) => /^(https?:|mailto:|tel:|lark-doc:\/\/)/i.test(href), // 允许内部文档引用协议
+    }), // 超链接配置结束
     TaskList, // 待办清单容器
     TaskItem.configure({ nested: true }), // 嵌套待办项
     Table.configure({ resizable: true, View: SortableTableView }), // 保留列宽调整并启用自定义表格视图。
@@ -131,9 +139,26 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
   ], // 扩展数组结束
   content: props.doc.content, // 加载初始文档 HTML
   editorProps: { // 配置底层 ProseMirror 属性
-    handleDOMEvents: { // 在斜杠菜单和正文快捷键之前识别组合输入，避免菜单放行后正文继续执行回车。
+    handleDOMEvents: { // 在斜杠菜单和正文快捷键之前识别组合输入，并拦截内部文档引用链接点击（M09）
       // _view 为当前编辑器视图，event 为原生键盘事件。返回真时跳过后续编辑命令，保留输入法默认行为。
       keydown: (_view, event) => isImeKey(event), // 仅接管组合输入按键，不调用 preventDefault。
+      click: (_view, event) => { // 拦截链接点击，区分内部文档引用与外部链接
+        const anchor = (event.target as HTMLElement | null)?.closest('a[href]') as HTMLAnchorElement | null; // 查找点击的链接元素
+        if (!anchor) return false; // 非链接放行
+        const href = anchor.getAttribute('href') || ''; // 读取链接地址
+        const docRef = parseDocRefHref(href); // 尝试解析内部文档引用
+        if (docRef) { // 命中内部引用链接
+          event.preventDefault(); // 阻止浏览器导航
+          emit('open-doc-ref', docRef); // 派发给 App.vue 跳转或提示已删除
+          return true; // 消费点击事件
+        } // 内部引用结束
+        if (/^(https?:|mailto:|tel:)/i.test(href)) { // 外部常规链接在新标签打开
+          event.preventDefault(); // 阻止当前页跳转
+          window.open(href, '_blank', 'noopener,noreferrer'); // 新窗口安全打开
+          return true; // 消费事件
+        } // 外部链接结束
+        return false; // 其他放行
+      }, // 点击拦截结束
     },
     attributes: { class: 'lark-prosemirror-content' }, // 绑定排版样式类
     handlePaste: (view, event) => { // 支持 Ctrl+V 直接粘贴剪贴板图片并自动落盘到 data/uploads/
@@ -316,6 +341,7 @@ function handleEditorContextMenu(event: MouseEvent): void { // 定义正文右�
       { id: 'insert-callout', label: '插入高亮块', icon: Lightbulb, onClick: () => instance.chain().focus().insertCallout({ theme: 'blue', emoji: '💡' }).run() }, // 高亮块
       { id: 'insert-code', label: '插入代码块', icon: Code2, onClick: () => instance.chain().focus().toggleCodeBlock().run() }, // 代码块
       { id: 'insert-table', label: '插入表格 (3×4)', icon: TableIcon, onClick: () => instance.chain().focus().insertTable({ rows: 3, cols: 4, withHeaderRow: false }).run() }, // 表格
+      { id: 'insert-doc-ref', label: '引用文档或标题', icon: Link2, onClick: () => emit('request-insert-doc-ref') }, // M09 内部引用
       { id: 'insert-hr', label: '插入分割线', icon: Minus, onClick: () => instance.chain().focus().setHorizontalRule().run() }, // 分割线
     ); // 块操作结束
   } // 非表格判断结束

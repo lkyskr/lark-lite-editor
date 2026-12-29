@@ -139,6 +139,18 @@ export const SLASH_COMMANDS: SlashCommandItem[] = [ // 定义并导出斜杠命�
       editor.chain().focus().deleteRange(range).setHorizontalRule().run(); // 插入水平线
     }, // 动作结束
   },
+  {
+    id: 'docRef', // 文档与标题引用 ID（M09）
+    title: '引用文档或标题', // 标题
+    description: '搜索并插入内部文档或章节链接', // 说明
+    keywords: ['ref', 'link', 'doc', 'mention', '引用', '文档', '链接', '标题'], // 关键词
+    group: '高级块', // 分组
+    iconName: 'link', // 链接图标标识
+    action: ({ editor, range }) => { // 删除触发词并唤出文档引用选择弹窗
+      editor.chain().focus().deleteRange(range).run(); // 先移除 / 触发文本
+      window.dispatchEvent(new CustomEvent('lark:open-doc-ref')); // 通知工作区弹出引用选择器
+    }, // 动作结束
+  },
 ]; // 命令清单结束
 
 /**

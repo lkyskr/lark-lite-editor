@@ -13,6 +13,7 @@ import {
   Lightbulb, // 高亮块图标
   Table, // 表格图标
   Minus, // 分割线图标
+  Link2, // 文档引用链接图标（M09）
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标
 import type { SlashCommandItem } from '../types/document'; // 引入斜杠命令项接口
 
@@ -87,6 +88,7 @@ defineExpose({ onKeyDown }); // 将键盘处理函数暴露给 VueRenderer 实�
             <Lightbulb v-else-if="item.iconName === 'callout'" :size="16" :stroke-width="1.9" />
             <Table v-else-if="item.iconName === 'table'" :size="16" :stroke-width="1.9" />
             <Minus v-else-if="item.iconName === 'divider'" :size="16" :stroke-width="1.9" />
+            <Link2 v-else-if="item.iconName === 'link'" :size="16" :stroke-width="1.9" />
             <Pilcrow v-else :size="16" :stroke-width="1.9" />
           </span>
           <span class="slash-menu-text">
