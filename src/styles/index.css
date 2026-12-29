@@ -298,14 +298,126 @@ html, body, #root { /* 根容器满屏铺开 */
   text-overflow: ellipsis; /* 显示省略号 */
 } /* 标题省略结束 */
 
-.topbar-save-status { /* 自动保存状态胶囊 */
+.topbar-save-status { /* 自动保存状态胶囊（支持五种可辨识状态 S07） */
   display: inline-flex; /* 行内居中 */
   align-items: center; /* 垂直居中 */
-  gap: 4px; /* 图标与字间距 */
+  gap: 5px; /* 图标与字间距 */
   font-size: 12px; /* 小字号 */
-  color: var(--text-muted); /* 弱化灰字 */
+  color: var(--text-muted); /* 默认弱化灰字 */
   margin-left: 4px; /* 左侧微距 */
+  padding: 2px 8px; /* 胶囊内边距 */
+  border-radius: 999px; /* 胶囊圆角 */
+  white-space: nowrap; /* 单行不换行 */
+  flex-shrink: 0; /* 防止被面包屑挤压 */
 } /* 保存状态结束 */
+
+.topbar-save-status.is-saved { /* 已保存状态样式 */
+  color: #1f8b4c; /* 温和绿色 */
+  background-color: rgba(31, 139, 76, 0.08); /* 淡绿底色 */
+} /* 已保存样式结束 */
+
+.topbar-save-status.is-unsaved { /* 有未保存修改状态样式 */
+  color: #b26a00; /* 琥珀提醒色 */
+  background-color: rgba(245, 166, 35, 0.14); /* 淡琥珀底色 */
+} /* 未保存样式结束 */
+
+.topbar-save-status.is-saving { /* 保存中状态样式 */
+  color: var(--brand-primary); /* 品牌蓝 */
+  background-color: rgba(51, 112, 255, 0.1); /* 淡蓝底色 */
+} /* 保存中样式结束 */
+
+.topbar-save-status.is-error { /* 保存失败状态样式 */
+  color: var(--danger-color); /* 警示红 */
+  background-color: rgba(245, 74, 69, 0.12); /* 淡红底色 */
+} /* 失败样式结束 */
+
+.topbar-save-status.is-local-draft { /* 仅存本地草稿状态样式 */
+  color: #7c3aed; /* 紫色草稿标识 */
+  background-color: rgba(124, 58, 237, 0.1); /* 淡紫底色 */
+} /* 本地草稿样式结束 */
+
+.save-status-action-btn { /* 状态胶囊内联重试/同步按钮 */
+  border: none; /* 无边框 */
+  background: rgba(0, 0, 0, 0.08); /* 浅色按钮底 */
+  color: inherit; /* 继承状态文字色 */
+  font-size: 11px; /* 紧凑字号 */
+  font-weight: 600; /* 半粗体 */
+  padding: 1px 7px; /* 按钮内边距 */
+  border-radius: 999px; /* 圆角 */
+  cursor: pointer; /* 手型指针 */
+  margin-left: 2px; /* 微距 */
+  transition: opacity 0.15s; /* 悬停过渡 */
+} /* 内联按钮结束 */
+
+.save-status-action-btn:hover { /* 内联按钮悬停 */
+  opacity: 0.8; /* 轻微变暗反馈 */
+} /* 悬停结束 */
+
+.topbar-failed-badge { /* 其他文档保存失败全局定位徽标（S03/S07） */
+  position: relative; /* 供下拉列表定位 */
+  display: inline-flex; /* 行内居中 */
+  align-items: center; /* 垂直居中 */
+  gap: 4px; /* 间距 */
+  font-size: 12px; /* 小字号 */
+  color: var(--danger-color); /* 警示红 */
+  background-color: rgba(245, 74, 69, 0.12); /* 淡红底色 */
+  border: 1px solid rgba(245, 74, 69, 0.25); /* 细红边框 */
+  padding: 2px 8px; /* 内边距 */
+  border-radius: 999px; /* 圆角 */
+  cursor: pointer; /* 手型指针 */
+  white-space: nowrap; /* 单行显示 */
+  flex-shrink: 0; /* 不被挤压 */
+} /* 失败徽标结束 */
+
+.failed-docs-popover { /* 失败文档定位下拉浮层 */
+  position: absolute; /* 绝对定位 */
+  top: calc(100% + 6px); /* 位于徽标正下方 */
+  left: 0; /* 左对齐 */
+  min-width: 260px; /* 最小宽度 */
+  background: var(--bg-surface); /* 卡片背景色 */
+  border: 1px solid var(--border-color); /* 边框 */
+  border-radius: 8px; /* 圆角 */
+  box-shadow: var(--shadow-popup); /* 阴影 */
+  padding: 6px; /* 内边距 */
+  z-index: 200; /* 高层级浮层 */
+} /* 浮层结束 */
+
+.failed-doc-row { /* 单个失败文档定位条目 */
+  display: flex; /* 横向布局 */
+  align-items: center; /* 垂直居中 */
+  justify-content: space-between; /* 左右分布 */
+  gap: 8px; /* 间距 */
+  padding: 6px 8px; /* 内边距 */
+  border-radius: 6px; /* 圆角 */
+  color: var(--text-primary); /* 主文字色 */
+} /* 条目结束 */
+
+.failed-doc-row:hover { /* 悬停高亮 */
+  background-color: var(--bg-hover); /* 悬停底色 */
+} /* 悬停结束 */
+
+.failed-doc-link { /* 点击定位文档按钮 */
+  flex: 1; /* 占满剩余宽度 */
+  min-width: 0; /* 允许截断 */
+  text-align: left; /* 左对齐 */
+  border: none; /* 无边框 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 主文字色 */
+  font-size: 12px; /* 字号 */
+  white-space: nowrap; /* 单行 */
+  overflow: hidden; /* 超出隐藏 */
+  text-overflow: ellipsis; /* 省略号 */
+  cursor: pointer; /* 手型 */
+} /* 定位按钮结束 */
+
+.spin-icon { /* 保存中加载图标旋转动画 */
+  animation: lark-spin 1s linear infinite; /* 持续旋转 */
+} /* 旋转样式结束 */
+
+@keyframes lark-spin { /* 旋转关键帧 */
+  from { transform: rotate(0deg); } /* 起始角度 */
+  to { transform: rotate(360deg); } /* 终止角度 */
+} /* 关键帧结束 */
 
 .topbar-word-count { /* 字数统计标签 */
   font-size: 12px; /* 小字号 */
