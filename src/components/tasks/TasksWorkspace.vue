@@ -17,7 +17,7 @@ import {
   ListChecks, // 状态筛选按钮图标
   Layers, // 分组方式按钮图标
 } from 'lucide-vue-next'; // 引入 Lucide 图标库
-import LarkSelect from '../common/LarkSelect.vue'; // 引入全局统一下拉框组件
+import LarkSelect from '@/components/common/LarkSelect.vue'; // 引入全局统一下拉框组件
 import TaskSchedulePopover from './modals/TaskSchedulePopover.vue'; // 引入单元格悬浮日历时间选择器
 import TaskListPopover from './modals/TaskListPopover.vue'; // 引入单元格悬浮所属清单选择器
 import type {
@@ -28,7 +28,7 @@ import type {
   TaskScopeKey, // 侧栏范围类型
   TaskStatusFilter, // 状态筛选类型
   TaskSubTab, // 内部页签类型
-} from '../../types/task'; // 引入任务类型定义
+} from '@/types/task'; // 引入任务类型定义
 import {
   computeTaskDashboardStats, // 仪表盘指标计算函数
   formatTaskScheduleCell, // 时间单元格格式化函数
@@ -37,7 +37,7 @@ import {
   isTaskOverdue, // 逾期判断函数
   matchesTaskScope, // 范围匹配函数
   matchesTaskStatusFilter, // 状态匹配函数
-} from '../../features/tasks/taskHelpers'; // 引入任务业务辅助函数
+} from '@/features/tasks/taskHelpers'; // 引入任务业务辅助函数
 
 const props = defineProps<{ // 声明任务主工作区接收的属性
   tasks: TaskItem[]; // 全量任务数组

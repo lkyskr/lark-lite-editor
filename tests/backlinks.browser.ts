@@ -1,10 +1,10 @@
 /** K01 浏览器夹具：真实控制器和模态组件，隔离模拟服务端分页，不访问真实资料库。 */
 import { createApp, h, nextTick, ref } from 'vue'; // 渲染实际弹窗并驱动修订变化。
-import BacklinksModal from '../src/components/documents/modals/BacklinksModal.vue'; // 使用产品组件验证焦点及结果显示。
-import { useBacklinks } from '../src/features/documents/useBacklinks'; // 验证业务异步边界和分页。
-import type { BacklinkSourceResInfo } from '../src/types/document'; // 统一从 src/types/ 引入显式契约构造模拟响应。
-import '../src/styles/common/theme.css'; // 复用真实主题。
-import '../src/styles/documents/backlinks.css'; // 核对窄屏布局及主题应用。
+import BacklinksModal from '@/components/documents/modals/BacklinksModal.vue'; // 使用产品组件验证焦点及结果显示。
+import { useBacklinks } from '@/features/documents/useBacklinks'; // 验证业务异步边界和分页。
+import type { BacklinkSourceResInfo } from '@/types/document'; // 统一从 src/types/ 引入显式契约构造模拟响应。
+import '@/styles/common/theme.css'; // 复用真实主题。
+import '@/styles/documents/backlinks.css'; // 核对窄屏布局及主题应用。
 
 /** condition 为行为条件，message 为失败诊断；不满足时立即终止。 */
 function verify(condition: boolean, message: string): void {

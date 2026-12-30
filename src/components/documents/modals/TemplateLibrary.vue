@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'; // 管理模态窗口生命周期、候选项和提交状态。
-import { createDocumentApi } from '../../../api/documentApi'; // 沿用新建文档与初始版本的原子写入。
-import type { DocItem } from '../../../types/document'; // 复用文档元数据和完整正文契约。
-import { MEETING_NOTES_TEMPLATE, TEMPLATE_PREFIX, WEEKLY_REPORT_TEMPLATE } from '../../../features/documents/templates'; // 共用正文和识别标记。
-import ActionButton from '../../common/ActionButton.vue'; // 复用按钮焦点和禁用样式。
+import { createDocumentApi } from '@/api/documentApi'; // 沿用新建文档与初始版本的原子写入。
+import type { DocItem } from '@/types/document'; // 复用文档元数据和完整正文契约。
+import { MEETING_NOTES_TEMPLATE, TEMPLATE_PREFIX, WEEKLY_REPORT_TEMPLATE } from '@/features/documents/templates'; // 共用正文和识别标记。
+import ActionButton from '@/components/common/ActionButton.vue'; // 复用按钮焦点和禁用样式。
 
 /** 模板窗口只读访问工作区文档，通过事件交回已创建的独立副本。 */
 const props = defineProps<{

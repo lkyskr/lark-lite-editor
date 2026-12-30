@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'; // 引入 Vue 组合式 API
 import { Check, Plus } from 'lucide-vue-next'; // 引入选中对勾与新建加号图标
-import type { TaskListItem } from '../../../types/task'; // 引入清单类型
+import type { TaskListItem } from '@/types/task'; // 引入清单类型
 
 const props = defineProps<{ // 声明单元格所属清单浮层属性
   taskId: string; // 当前任务 ID

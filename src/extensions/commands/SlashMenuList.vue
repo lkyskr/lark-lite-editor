@@ -15,7 +15,7 @@ import {
   Minus, // 分割线图标
   Link2, // 文档引用链接图标（M09）
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标
-import type { SlashCommandItem } from '../../types/document'; // 引入斜杠命令项接口
+import type { SlashCommandItem } from '@/types/document'; // 引入斜杠命令项接口
 
 const props = defineProps<{ // 声明接收 Suggestion 传入的筛选命令列表与回调
   items: SlashCommandItem[]; // 当前匹配的命令列表

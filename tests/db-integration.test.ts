@@ -35,9 +35,9 @@ import {
   searchDocuments, // 全文搜索（M04）
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
-import { buildVersionDiff } from '../src/features/documents/history/versionDiff'; // 导入版本差异对比工具（M03）
-import { buildDocRefHref, extractHeadingsFromHtml, parseDocRefHref, resolveDocRefTarget } from '../src/features/documents/docRef'; // 导入内部文档与标题引用工具（M09）
-import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/features/documents/recentDocs'; // 导入最近访问工具（M08）
+import { buildVersionDiff } from '@/features/documents/history/versionDiff'; // 导入版本差异对比工具（M03）
+import { buildDocRefHref, extractHeadingsFromHtml, parseDocRefHref, resolveDocRefTarget } from '@/features/documents/docRef'; // 导入内部文档与标题引用工具（M09）
+import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '@/features/documents/recentDocs'; // 导入最近访问工具（M08）
 import {
   createConsistentBackup, // WAL 一致性完整备份（B02）
   createScheduledBackup, // 定时快照轮换与故障保护（B04）。

@@ -7,8 +7,8 @@ import {
   ArrowUpToLine, // 回到顶部图标
   ArrowDownToLine, // 滚到底部图标
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
-import ContextMenu, { type ContextMenuEntry } from '../../common/ContextMenu.vue'; // 引入通用右键菜单组件
-import type { OutlineHeading } from '../../../types/document'; // 引入大纲标题项类型
+import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键菜单组件
+import type { OutlineHeading } from '@/types/document'; // 引入大纲标题项类型
 
 defineProps<{ // 声明大纲面板属性
   headings: OutlineHeading[]; // H1~H3 标题数组

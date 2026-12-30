@@ -17,8 +17,8 @@ import {
   ChevronsUpDown, // 全部展开图标
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import SidebarTreeNode from './SidebarTreeNode.vue'; // 引入递归树节点组件
-import ContextMenu, { type ContextMenuEntry } from '../../common/ContextMenu.vue'; // 引入通用右键菜单组件
-import type { DocItem } from '../../../types/document'; // 引入节点类型
+import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键菜单组件
+import type { DocItem } from '@/types/document'; // 引入节点类型
 
 const COLLAPSED_FOLDERS_KEY = 'lark_lite_collapsed_folders_v1'; // 本地记忆折叠文件夹状态的键名
 

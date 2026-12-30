@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { showMessage } from '../../utils/ui/message'; // 引入统一顶部消息，反馈复制结果。
+import { showMessage } from '@/utils/ui/message'; // 引入统一顶部消息，反馈复制结果。
 import { computed, onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { NodeViewContent, NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 节点视图工具
 import {

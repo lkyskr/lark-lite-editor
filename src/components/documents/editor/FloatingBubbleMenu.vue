@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { showPrompt } from '../../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { showPrompt } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { ref } from 'vue'; // 引入 Vue 响应式 API
 import { BubbleMenu, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 划词悬浮菜单与编辑器类型
 import { isNodeSelection, type Editor as CoreEditor } from '@tiptap/core'; // 引入节点选区判断与内核编辑器类型供回调签名匹配

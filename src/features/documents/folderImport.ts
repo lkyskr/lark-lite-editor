@@ -1,6 +1,6 @@
 /** 单批文件夹导入会话，只解析用户选中的相对路径，不向任意文件系统路径或远端发请求。 */
-import { submitImportNode, uploadImageApi } from '../../api/documentApi'; // 复用导入与图片上传接口。
-import type { DocItem } from '../../types/document'; // 目录创建完成后通知工作区登记。
+import { submitImportNode, uploadImageApi } from '@/api/documentApi'; // 复用导入与图片上传接口。
+import type { DocItem } from '@/types/document'; // 目录创建完成后通知工作区登记。
 import { convertImportFile } from './importFiles'; // 沿用单文件编码、Markdown 和属性清理规则。
 
 /** 以文档路径 documentPath 为基准解析引用 reference，返回所选目录内的路径，越界或无法解码时返回空字符串。 */

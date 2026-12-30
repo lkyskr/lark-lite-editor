@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Bell, ChevronLeft, ChevronRight } from 'lucide-vue-next'; // 引入提醒铃铛与翻月箭头图标
-import LarkSelect from '../../common/LarkSelect.vue'; // 引入全局统一下拉框组件
-import type { TaskItem, TaskReminderPreset, TaskSavePayload } from '../../../types/task'; // 引入任务类型
+import LarkSelect from '@/components/common/LarkSelect.vue'; // 引入全局统一下拉框组件
+import type { TaskItem, TaskReminderPreset, TaskSavePayload } from '@/types/task'; // 引入任务类型
 import {
   ALL_DAY_REMINDER_OPTIONS, // 全天提醒预设
   TIMED_REMINDER_OPTIONS, // 具体时间提醒预设
@@ -12,7 +12,7 @@ import {
   formatLocalTimeString, // 本地时分格式化
   formatTriggerPreview, // 触发时刻可读文案
   getLocalDayString, // 本地今日字符串
-} from '../../../features/tasks/taskHelpers'; // 引入时间计算工具
+} from '@/features/tasks/taskHelpers'; // 引入时间计算工具
 
 const props = defineProps<{ // 声明单元格悬浮时间选择器属性
   task: TaskItem; // 当前编辑的任务

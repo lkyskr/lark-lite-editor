@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
-import LarkSelect from '../../common/LarkSelect.vue'; // 引入全局统一下拉框组件
+import LarkSelect from '@/components/common/LarkSelect.vue'; // 引入全局统一下拉框组件
 import {
   FileText, // 文档图标
   Folder, // 文件夹图标
@@ -13,7 +13,7 @@ import {
   Check, // 复选框勾选图标
   Minus, // 复选框半选图标
 } from 'lucide-vue-next'; // 引入 Lucide 图标库
-import type { DocItem } from '../../../types/document'; // 引入文档/文件夹节点类型
+import type { DocItem } from '@/types/document'; // 引入文档/文件夹节点类型
 
 /**
  * 回收站顶层条目展示结构

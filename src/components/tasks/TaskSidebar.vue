@@ -13,9 +13,9 @@ import {
   CheckSquare, // 任务品牌图标
   ChevronDown, // 归档分组展开箭头
 } from 'lucide-vue-next'; // 引入 Lucide 图标
-import ContextMenu, { type ContextMenuEntry } from '../common/ContextMenu.vue'; // 引入全局通用右键菜单组件
-import type { TaskItem, TaskListItem, TaskScopeKey } from '../../types/task'; // 引入任务类型
-import { countTasksForScope } from '../../features/tasks/taskHelpers'; // 引入侧栏计数函数
+import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入全局通用右键菜单组件
+import type { TaskItem, TaskListItem, TaskScopeKey } from '@/types/task'; // 引入任务类型
+import { countTasksForScope } from '@/features/tasks/taskHelpers'; // 引入侧栏计数函数
 
 const props = defineProps<{ // 声明任务侧栏接收的属性
   isOpen: boolean; // 模块目录是否展开

@@ -1,8 +1,8 @@
 /** 创建工作区独享的文档、版本基线、草稿与串行保存队列，返回状态及保存操作。 */
 import { ref, shallowReactive } from 'vue'; // 每次调用创建独立响应式状态。
-import type { DocItem } from '../../types/document'; // 文档与文件夹共享模型。
+import type { DocItem } from '@/types/document'; // 文档与文件夹共享模型。
 import { DocumentSaveManager, type DocSaveSnapshot } from './saveManager'; // 消费编辑补丁并广播状态。
-import { updateDocumentApi } from '../../api/documentApi'; // 使用统一传输层提交修改。
+import { updateDocumentApi } from '@/api/documentApi'; // 使用统一传输层提交修改。
 import { saveLocalDraft, removeLocalDraft, type DraftRecoveryCandidate } from './draftStorage'; // 保存未落盘字段。
 
 /** 无参数，每个工作区调用一次，组件卸载时释放返回的保存管理器。 */

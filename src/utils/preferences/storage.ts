@@ -1,4 +1,4 @@
-import type { DocItem } from '../../types/document'; // 引入文档项接口类型
+import type { DocItem } from '@/types/document'; // 引入文档项接口类型
 
 const STORAGE_KEY = 'lark_lite_documents_v1'; // 本地存储文档列表的键名
 const ACTIVE_DOC_KEY = 'lark_lite_active_doc_v1'; // 本地存储当前打开文档 ID 的键名

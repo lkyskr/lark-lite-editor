@@ -9,7 +9,7 @@ import type {
   DocumentTagReqParams, // 标签写入请求参数类型。
   DocumentTagResInfo, // 标签列表单项响应类型。
   ImportNodeReqParams, // 单节点导入请求参数类型。
-} from '../types/document'; // 统一从 src/types/document 引入文档领域类型。
+} from '@/types/document'; // 统一从 src/types/document 引入文档领域类型。
 
 /**
  * 从本地 SQLite 后端拉取文件夹与文档节点列表（支持 metaOnly 仅拉取目录元数据 M05）

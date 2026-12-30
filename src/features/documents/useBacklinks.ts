@@ -1,7 +1,7 @@
 /** 反向链接的分页、自动更新和过期请求隔离，资源由弹窗显式启动与释放。 */
 import { ref } from 'vue'; // 每个弹窗使用独立状态，避免不同工作区串写。
-import { fetchBacklinksApi } from '../../api/documentApi'; // 统一从 src/api/ 调用领域接口，不在界面拼接 HTTP 请求。
-import type { BacklinkSourceResInfo } from '../../types/document'; // 统一从 src/types/ 引入领域响应类型。
+import { fetchBacklinksApi } from '@/api/documentApi'; // 统一从 src/api/ 调用领域接口，不在界面拼接 HTTP 请求。
+import type { BacklinkSourceResInfo } from '@/types/document'; // 统一从 src/types/ 引入领域响应类型。
 
 /** 无参创建控制器；组件在目标切换时调用 setTarget，在打开时 start，关闭及卸载时 dispose。 */
 export function useBacklinks() {

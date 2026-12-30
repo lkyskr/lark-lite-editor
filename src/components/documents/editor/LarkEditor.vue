@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { isImeKey } from '../../../utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
-import { showAlert } from '../../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { isImeKey } from '@/utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showAlert } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { useEditor, EditorContent, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 钩子与编辑容器
 import type { Editor as CoreEditor } from '@tiptap/core'; // 引入内核编辑器类型供辅助函数复用
 import StarterKit from '@tiptap/starter-kit'; // 引入基础富文本套件
-import { Clipboard } from '../../../extensions/Clipboard'; // 过滤外部粘贴格式并隔离文字粘贴的撤销步骤。
+import { Clipboard } from '@/extensions/Clipboard'; // 过滤外部粘贴格式并隔离文字粘贴的撤销步骤。
 import Placeholder from '@tiptap/extension-placeholder'; // 引入占位提示扩展
 import Underline from '@tiptap/extension-underline'; // 引入下划线扩展
 import TextStyle from '@tiptap/extension-text-style'; // 引入文字样式基础扩展
@@ -14,20 +14,20 @@ import Highlight from '@tiptap/extension-highlight'; // 引入背景高亮扩展
 import Link from '@tiptap/extension-link'; // 引入超链接扩展
 import TaskList from '@tiptap/extension-task-list'; // 引入待办任务列表扩展
 import TaskItem from '@tiptap/extension-task-item'; // 引入待办复选框扩展
-import { SortableTableView } from '../../../extensions/blocks/SortableTableView'; // 在可调列宽视图上提供边缘排序和追加。
+import { SortableTableView } from '@/extensions/blocks/SortableTableView'; // 在可调列宽视图上提供边缘排序和追加。
 import Table from '@tiptap/extension-table'; // 引入表格核心扩展
 import TableRow from '@tiptap/extension-table-row'; // 引入表格行扩展
 import TableCell from '@tiptap/extension-table-cell'; // 引入普通单元格扩展
 import TableHeader from '@tiptap/extension-table-header'; // 引入表头单元格扩展
-import { CalloutExtension } from '../../../extensions/blocks/Callout'; // 引入飞书高亮块扩展
-import { ImageNodeExtension } from '../../../extensions/images/ImageNode'; // 引入本地图片扩展
-import { LarkCodeBlockExtension } from '../../../extensions/code/LarkCodeBlock'; // 引入多语言高亮代码块扩展
-import { HeadingFold } from '../../../extensions/blocks/HeadingFold'; // 仅在编辑视图提供章节折叠。
-import { SlashCommandExtension } from '../../../extensions/commands/SlashCommand'; // 引入斜杠命令扩展
+import { CalloutExtension } from '@/extensions/blocks/Callout'; // 引入飞书高亮块扩展
+import { ImageNodeExtension } from '@/extensions/images/ImageNode'; // 引入本地图片扩展
+import { LarkCodeBlockExtension } from '@/extensions/code/LarkCodeBlock'; // 引入多语言高亮代码块扩展
+import { HeadingFold } from '@/extensions/blocks/HeadingFold'; // 仅在编辑视图提供章节折叠。
+import { SlashCommandExtension } from '@/extensions/commands/SlashCommand'; // 引入斜杠命令扩展
 import FloatingBubbleMenu from './FloatingBubbleMenu.vue'; // 引入划词悬浮格式工具栏
 import TableToolbar from './TableToolbar.vue'; // 引入表格悬浮工具栏
 import BlockHandle from './BlockHandle.vue'; // 引入左侧常驻块句柄与飞书插入面板
-import ContextMenu, { type ContextMenuEntry } from '../../common/ContextMenu.vue'; // 引入通用右键菜单组件
+import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键菜单组件
 import {
   Copy, // 复制图标
   Scissors, // 剪切图标
@@ -50,9 +50,9 @@ import {
   CheckCheck, // 全选图标
   Link2, // 引用文档或标题图标（M09）
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
-import { useImageUploads } from '../../../features/documents/editor/useImageUploads'; // 两个图片入口共享当前文档的上传队列。
-import { parseDocRefHref, type ParsedDocRef } from '../../../features/documents/docRef'; // 引入内部文档引用解析工具（M09）
-import type { DocItem, OutlineHeading } from '../../../types/document'; // 引入文档与大纲类型
+import { useImageUploads } from '@/features/documents/editor/useImageUploads'; // 两个图片入口共享当前文档的上传队列。
+import { parseDocRefHref, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部文档引用解析工具（M09）
+import type { DocItem, OutlineHeading } from '@/types/document'; // 引入文档与大纲类型
 
 const props = defineProps<{ // 定义核心编辑器画布 Props
   doc: DocItem; // 当前激活文档

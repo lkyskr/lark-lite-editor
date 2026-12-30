@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** 反向链接弹窗按需挂载，关闭即释放自动更新和在途请求。 */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 生命周期和焦点属于实际界面。
-import ActionButton from '../../common/ActionButton.vue'; // 复用公共按钮和焦点样式。
-import { useBacklinks } from '../../../features/documents/useBacklinks'; // 分页和业务状态由控制器维护。
+import ActionButton from '@/components/common/ActionButton.vue'; // 复用公共按钮和焦点样式。
+import { useBacklinks } from '@/features/documents/useBacklinks'; // 分页和业务状态由控制器维护。
 
 const props = defineProps<{
   docId: string; // 当前目标文档稳定 ID。

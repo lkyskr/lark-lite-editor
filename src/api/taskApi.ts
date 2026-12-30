@@ -4,7 +4,7 @@ import type {
   TaskItem, // 任务类型
   TaskListItem, // 清单类型
   TaskSavePayload, // 任务写入载荷类型
-} from '../types/task'; // 引入任务前端类型
+} from '@/types/task'; // 引入任务前端类型
 
 /**
  * 拉取全部任务与任务清单列表

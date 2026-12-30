@@ -1,4 +1,4 @@
-import type { DocItem } from '../../types/document'; // 引入文档项类型
+import type { DocItem } from '@/types/document'; // 引入文档项类型
 import type { DocPatch } from './saveManager'; // 引入文档补丁类型
 
 export const DRAFTS_STORAGE_KEY = 'lark_lite_unsaved_drafts_v1'; // 本地未提交草稿映射存储键名

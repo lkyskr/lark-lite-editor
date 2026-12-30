@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { showMessage } from '../../../utils/ui/message'; // 翻页失败提示。
-import { isImeKey } from '../../../utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showMessage } from '@/utils/ui/message'; // 翻页失败提示。
+import { isImeKey } from '@/utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Clock, Eye, FileText, Folder, ListFilter, PencilLine, Search, X } from 'lucide-vue-next'; // 引入 Lucide 图标
-import type { DocItem } from '../../../types/document'; // 引入文档类型
-import { searchDocumentsApi, type SearchHitItem } from '../../../api/documentApi'; // 引入后端全文搜索接口
+import type { DocItem } from '@/types/document'; // 引入文档类型
+import { searchDocumentsApi, type SearchHitItem } from '@/api/documentApi'; // 引入后端全文搜索接口
 
 const props = defineProps<{ // 声明全局搜索弹窗属性
   isOpen: boolean; // 是否打开弹窗

@@ -1,4 +1,4 @@
-import type { DocItem } from '../../types/document'; // 引入文档项类型定义
+import type { DocItem } from '@/types/document'; // 引入文档项类型定义
 
 /**
  * 文档可编辑补丁字段类型（支持局部更新）

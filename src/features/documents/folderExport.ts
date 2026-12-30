@@ -1,5 +1,5 @@
 /** 批量目录与 Markdown 导出模块：保留目录层级与相对路径图片，处理同级重名并汇总失败清单。 */
-import type { DocItem } from '../../types/document'; // 目录节点与完整文档模型。
+import type { DocItem } from '@/types/document'; // 目录节点与完整文档模型。
 import { buildZipBytes, type ZipEntryInput } from './zipBuilder'; // 标准无压缩 ZIP 打包工具。
 
 const ASSETS_DIR_NAME = 'assets'; // 导出包根目录下存放本库图片资源的固定目录名。

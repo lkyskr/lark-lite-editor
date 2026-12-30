@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'; // 按当前窗口生命周期管理选择范围。
-import type { DocItem, DocumentBatchReqParams } from '../../../types/document'; // 复用目录节点与批量移动回收契约。
-import { getFolderOptions } from '../../../features/documents/folderOptions'; // 复用完整目录路径。
+import type { DocItem, DocumentBatchReqParams } from '@/types/document'; // 复用目录节点与批量移动回收契约。
+import { getFolderOptions } from '@/features/documents/folderOptions'; // 复用完整目录路径。
 import {
   exportFolderPackage, // 执行保留相对路径与图片资源的目录打包。
   type FolderExportFailureItem, // 失败清单单条明细类型。
   type FolderExportResult, // 目录打包结果类型。
-} from '../../../features/documents/folderExport'; // 引入 K06 文件夹导出实现。
-import { downloadMarkdownFile, htmlToMarkdown } from '../../../features/documents/editor/markdown'; // 复用现有转换和文件下载。
-import { showConfirm } from '../../../utils/ui/dialog'; // 真实写入前确认影响范围。
-import { showMessage } from '../../../utils/ui/message'; // 导出完成后反馈文档与图片统计。
-import ActionButton from '../../common/ActionButton.vue'; // 沿用统一键盘和禁用行为。
+} from '@/features/documents/folderExport'; // 引入 K06 文件夹导出实现。
+import { downloadMarkdownFile, htmlToMarkdown } from '@/features/documents/editor/markdown'; // 复用现有转换和文件下载。
+import { showConfirm } from '@/utils/ui/dialog'; // 真实写入前确认影响范围。
+import { showMessage } from '@/utils/ui/message'; // 导出完成后反馈文档与图片统计。
+import ActionButton from '@/components/common/ActionButton.vue'; // 沿用统一键盘和禁用行为。
 
 /** 工作区提供目录、完整文档读取及协调保存队列的提交入口。 */
 const props = defineProps<{

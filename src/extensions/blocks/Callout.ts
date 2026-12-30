@@ -1,6 +1,6 @@
 import { Node, mergeAttributes, VueNodeViewRenderer } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 节点基类与视图渲染器
 import CalloutNodeView from './CalloutNodeView.vue'; // 引入飞书高亮块 Vue 节点视图组件
-import type { CalloutTheme } from '../../types/document'; // 引入高亮块主题类型
+import type { CalloutTheme } from '@/types/document'; // 引入高亮块主题类型
 
 declare module '@tiptap/core' { // 扩展 TipTap 命令类型声明
   interface Commands<ReturnType> { // 注入自定义高亮块命令接口

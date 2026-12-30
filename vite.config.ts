@@ -1,8 +1,14 @@
+import { fileURLToPath, URL } from 'node:url'; // 引入 URL 路径转换工具用于解析源码根目录别名
 import { defineConfig } from 'vite'; // 引入 Vite 配置定义函数
 import vue from '@vitejs/plugin-vue'; // 引入 Vue 3 官方 Vite 插件
 
 export default defineConfig({ // 导出 Vite 构建与开发服务器配置
   plugins: [vue()], // 启用 Vue 3 单文件组件编译与热更新插件
+  resolve: { // 模块路径解析配置
+    alias: { // 路径别名映射表
+      '@': fileURLToPath(new URL('./src', import.meta.url)), // 将 @ 映射到前端 src 源码根目录
+    }, // alias 结束
+  }, // resolve 结束
   server: { // 开发服务器配置项
     port: 5174, // 默认端口 5174，被占用时自动顺延
     open: false, // 禁止自动弹出系统默认浏览器

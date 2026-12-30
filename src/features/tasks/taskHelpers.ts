@@ -4,7 +4,7 @@ import type {
   TaskReminderPreset, // 提醒预设类型
   TaskScopeKey, // 侧栏范围类型
   TaskStatusFilter, // 状态筛选类型
-} from '../../types/task'; // 引入任务类型定义
+} from '@/types/task'; // 引入任务类型定义
 
 /**
  * 具体时间任务的提醒选项列表

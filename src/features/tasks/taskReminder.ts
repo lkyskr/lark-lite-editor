@@ -1,9 +1,9 @@
-import type { ClaimedTaskReminderItem } from '../../types/task'; // 引入已领取提醒类型
+import type { ClaimedTaskReminderItem } from '@/types/task'; // 引入已领取提醒类型
 import {
   ackTaskReminderApi, // 确认发送成功接口
   claimTaskRemindersApi, // 原子领取到期提醒接口
   releaseTaskReminderApi, // 失败释放租约接口
-} from '../../api/taskApi'; // 引入任务提醒 API 客户端
+} from '@/api/taskApi'; // 引入任务提醒 API 客户端
 import { formatTaskScheduleCell } from './taskHelpers'; // 引入时间格式化工具
 
 /**

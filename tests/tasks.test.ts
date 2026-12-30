@@ -28,7 +28,7 @@ import {
   getLocalDayString, // 本地日历日工具
   getTaskDueBucket, // 列表截止分组
   isTaskOverdue, // 逾期判断
-} from '../src/features/tasks/taskHelpers'; // 引入前端任务计算纯函数
+} from '@/features/tasks/taskHelpers'; // 引入前端任务计算纯函数
 
 /**
  * 创建隔离临时测试数据库路径并返回自动清理函数

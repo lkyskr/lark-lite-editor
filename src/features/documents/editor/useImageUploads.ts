@@ -1,5 +1,5 @@
 import { onScopeDispose, shallowReactive, watch } from 'vue'; // 绑定任务与编辑器的生命周期，避免代理浏览器文件对象。
-import { uploadImageApi } from '../../../api/documentApi'; // 复用本地图片上传接口。
+import { uploadImageApi } from '@/api/documentApi'; // 复用本地图片上传接口。
 
 /** 单次选图或粘贴任务，完成或取消后从列表移除。 */
 interface Upload {

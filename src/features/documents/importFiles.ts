@@ -1,6 +1,6 @@
 /** 文件类型、体积与文本转换规则；不注册监听、不写库，供队列和测试共同使用。 */
 import { markdownToHtml } from './editor/markdown'; // 复用既有 Markdown 标题及正文规则。
-import { cleanClipboardHTML } from '../../extensions/Clipboard'; // 清理转换结果中意外生成的事件和外部样式。
+import { cleanClipboardHTML } from '@/extensions/Clipboard'; // 清理转换结果中意外生成的事件和外部样式。
 
 /** 单文件源字节数上限：5 MiB，避免大文本阻塞编辑器。 */
 export const IMPORT_FILE_BYTES = 5 * 1024 * 1024;

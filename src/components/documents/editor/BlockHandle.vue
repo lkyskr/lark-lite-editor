@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { MEETING_NOTES_TEMPLATE, WEEKLY_REPORT_TEMPLATE } from '../../../features/documents/templates'; // 复用模板库中的会议纪要和工作周报正文。
-import { showPrompt } from '../../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
-import { blockConversions } from '../../../features/documents/editor/blockConversions'; // 统一计算当前块兼容的转换目标。
+import { MEETING_NOTES_TEMPLATE, WEEKLY_REPORT_TEMPLATE } from '@/features/documents/templates'; // 复用模板库中的会议纪要和工作周报正文。
+import { showPrompt } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { blockConversions } from '@/features/documents/editor/blockConversions'; // 统一计算当前块兼容的转换目标。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import { closeHistory } from '@tiptap/pm/history'; // 将每次块操作与此前输入分成独立撤销步骤。
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型

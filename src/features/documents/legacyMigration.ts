@@ -1,4 +1,4 @@
-import type { DocItem } from '../../types/document'; // 引入文档项类型
+import type { DocItem } from '@/types/document'; // 引入文档项类型
 import type { KeyValueStorageLike } from './draftStorage'; // 引入通用键值存储接口
 
 export const LEGACY_DOCS_KEY = 'lark_lite_documents_v1'; // 旧版浏览器本地文档键名

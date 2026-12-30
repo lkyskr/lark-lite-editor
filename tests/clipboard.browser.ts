@@ -5,7 +5,7 @@ import Table from '@tiptap/extension-table'; // 核对办公表格的结构保�
 import TableRow from '@tiptap/extension-table-row'; // 表格行 schema。
 import TableCell from '@tiptap/extension-table-cell'; // 普通单元格 schema。
 import TableHeader from '@tiptap/extension-table-header'; // 表头单元格 schema。
-import { Clipboard, cleanClipboardHTML } from '../src/extensions/Clipboard'; // 复用产品粘贴入口。
+import { Clipboard, cleanClipboardHTML } from '@/extensions/Clipboard'; // 复用产品粘贴入口。
 
 /**
  * 断言失败时抛错，由页面统一显示失败原因。

@@ -1,4 +1,4 @@
-import type { DocItem } from '../../types/document'; // 引入文档类型
+import type { DocItem } from '@/types/document'; // 引入文档类型
 import type { KeyValueStorageLike } from './draftStorage'; // 引入通用键值存储接口
 
 export const RECENT_DOCS_STORAGE_KEY = 'lark_lite_recent_docs_v1'; // 最近访问记录本地存储键名

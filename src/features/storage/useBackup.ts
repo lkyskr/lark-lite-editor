@@ -1,12 +1,12 @@
-import { DRAFTS_STORAGE_KEY } from '../documents/draftStorage'; // 严格读取原始存储，损坏数据不能当成无草稿。
-import { manageImagesApi } from '../../api/documentApi'; // 图片预览与确认清理。
-import { showMessage } from '../../utils/ui/message'; // 引入统一胶囊，展示备份和回收站结果。
-import { showConfirm } from '../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { DRAFTS_STORAGE_KEY } from '@/features/documents/draftStorage'; // 严格读取原始存储，损坏数据不能当成无草稿。
+import { manageImagesApi } from '@/api/documentApi'; // 图片预览与确认清理。
+import { showMessage } from '@/utils/ui/message'; // 引入统一胶囊，展示备份和回收站结果。
+import { showConfirm } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
 
-import { createBackupApi, inspectBackupApi, listBackupsApi, restoreBackupApi, type BackupInspectItem } from '../../api/documentApi'; // 引入 SQLite API 客户端
+import { createBackupApi, inspectBackupApi, listBackupsApi, restoreBackupApi, type BackupInspectItem } from '@/api/documentApi'; // 引入 SQLite API 客户端
 
-import { useDocuments } from '../documents/useDocuments'; // 组合文档与保存状态。
+import { useDocuments } from '@/features/documents/useDocuments'; // 组合文档与保存状态。
 
 /** 备份创建与整库恢复。workspace 为文档会话，isLoading 控制编辑器挂载，refreshTasksData 同步任务，invalidate 隔离旧响应，isImporting 检查外部导入写入；返回状态与操作。 */
 export function useBackup(workspace: ReturnType<typeof useDocuments>, isLoading: Ref<boolean>, refreshTasksData: () => Promise<void>, invalidate: () => void, isImporting: () => boolean = () => false) {

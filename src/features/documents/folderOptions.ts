@@ -1,5 +1,5 @@
 /** 生成文档导入与筛选共用的目录路径，避免重名文件夹无法区分。 */
-import type { DocItem } from '../../types/document'; // 只读目录元数据。
+import type { DocItem } from '@/types/document'; // 只读目录元数据。
 
 /** 单个有效目录的选择项。 */
 interface FolderOption {

@@ -1,10 +1,10 @@
-import { showPrompt, showConfirm, showAlert } from '../../../utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { showPrompt, showConfirm, showAlert } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
 
-import type { DocItem, DocVersionItem } from '../../../types/document'; // 引入类型定义
-import { type VersionSummary, createManualVersionApi, fetchDocVersionsApi, restoreDocVersionApi } from '../../../api/documentApi'; // 引入 SQLite API 客户端
+import type { DocItem, DocVersionItem } from '@/types/document'; // 引入类型定义
+import { type VersionSummary, createManualVersionApi, fetchDocVersionsApi, restoreDocVersionApi } from '@/api/documentApi'; // 引入 SQLite API 客户端
 
-import { useDocuments } from '../useDocuments'; // 组合文档与保存状态。
+import { useDocuments } from '@/features/documents/useDocuments'; // 组合文档与保存状态。
 
 /** 版本列表与还原。参数 workspace、activeDoc、moreMenuOpen 由根组件注入，返回视图状态与操作。 */
 export function useHistory(workspace: ReturnType<typeof useDocuments>, activeDoc: Readonly<Ref<DocItem | undefined>>, moreMenuOpen: Ref<boolean>) {

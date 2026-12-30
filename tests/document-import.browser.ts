@@ -1,12 +1,12 @@
 /** K15 浏览器夹具：真实 Vue 弹窗、全局拖拽和 File API，所有 HTTP 都在本页面隔离模拟。 */
 import { createApp, h, nextTick } from 'vue'; // 渲染实际组件并等待响应式 DOM 更新。
-import DocumentImport from '../src/components/documents/modals/DocumentImport.vue'; // 不复制模板或导入控制逻辑。
-import { useDocumentImport } from '../src/features/documents/useDocumentImport'; // 覆盖生产队列及监听的完整生命周期。
-import { convertImportFile, validateImportFile, IMPORT_FILE_BYTES } from '../src/features/documents/importFiles'; // 覆盖类型与大小边界。
-import { htmlToMarkdown } from '../src/features/documents/editor/markdown'; // 从实际编辑器 HTML 导出，再经文件导入入口回读。
-import type { DocItem } from '../src/types/document'; // 模拟 API 返回的明确结构。
-import '../src/styles/common/theme.css'; // 使用实际明暗主题变量。
-import '../src/styles/documents/import.css'; // 核对实际弹窗布局和拖入遮罩。
+import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 不复制模板或导入控制逻辑。
+import { useDocumentImport } from '@/features/documents/useDocumentImport'; // 覆盖生产队列及监听的完整生命周期。
+import { convertImportFile, validateImportFile, IMPORT_FILE_BYTES } from '@/features/documents/importFiles'; // 覆盖类型与大小边界。
+import { htmlToMarkdown } from '@/features/documents/editor/markdown'; // 从实际编辑器 HTML 导出，再经文件导入入口回读。
+import type { DocItem } from '@/types/document'; // 模拟 API 返回的明确结构。
+import '@/styles/common/theme.css'; // 使用实际明暗主题变量。
+import '@/styles/documents/import.css'; // 核对实际弹窗布局和拖入遮罩。
 
 /** condition 为行为断言，message 为失败诊断；不满足时终止夹具。 */
 function verify(condition: boolean, message: string): void {

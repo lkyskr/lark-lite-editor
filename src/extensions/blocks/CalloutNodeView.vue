@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'; // 引入 Vue 计算属性 API
 import { NodeViewContent, NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 节点视图容器与默认 Props
-import type { CalloutTheme } from '../../types/document'; // 引入高亮块主题联合类型
+import type { CalloutTheme } from '@/types/document'; // 引入高亮块主题联合类型
 
 const props = defineProps(nodeViewProps); // 声明接收 TipTap 注入的标准节点视图属性
 

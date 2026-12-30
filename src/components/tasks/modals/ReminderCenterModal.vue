@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'; // 引入计算属性
 import { Bell, BellRing, Check, Clock } from 'lucide-vue-next'; // 引入提醒相关图标
-import type { ReminderInboxItem, TaskItem } from '../../../types/task'; // 引入提醒与任务类型
-import { formatTaskScheduleCell, formatTriggerPreview } from '../../../features/tasks/taskHelpers'; // 引入时间格式化工具
+import type { ReminderInboxItem, TaskItem } from '@/types/task'; // 引入提醒与任务类型
+import { formatTaskScheduleCell, formatTriggerPreview } from '@/features/tasks/taskHelpers'; // 引入时间格式化工具
 
 const props = defineProps<{ // 声明提醒中心弹窗接收的属性
   isOpen: boolean; // 是否显示弹窗

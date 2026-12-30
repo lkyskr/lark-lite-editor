@@ -54,6 +54,7 @@ export async function runBrowserFixture(entry: string): Promise<void> {
     await build({
       configFile: false, // 不加载应用配置，夹具不启动业务页面或后端。
       plugins: [vue()], // 复用项目现有 Vue 编译插件。
+      resolve: { alias: { '@': resolve('src') } }, // 与主构建保持一致，支持 @ 指向 src 目录。
       logLevel: 'error', // 只输出失败诊断，减少构建噪声。
       define: { 'process.env.NODE_ENV': '"production"' }, // 库模式也替换运行环境，浏览器无需 Node 的 process 全局。
       build: {

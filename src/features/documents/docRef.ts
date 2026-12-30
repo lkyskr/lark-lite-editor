@@ -1,4 +1,4 @@
-import type { DocItem } from '../../types/document'; // 引入文档项类型
+import type { DocItem } from '@/types/document'; // 引入文档项类型
 
 /**
  * 内部文档与标题引用链接协议前缀（基于稳定文档 ID，重命名或移动目录后仍可跳转）

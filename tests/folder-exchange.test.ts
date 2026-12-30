@@ -10,9 +10,9 @@ import {
   allocateUniqueExportName, // 校验同级重名递增逻辑。
   exportFolderPackage, // 校验完整目录导出流程。
   sanitizeExportName, // 校验非法文件名清洗。
-} from '../src/features/documents/folderExport'; // 目录导出实现。
-import { buildZipBytes, computeCrc32 } from '../src/features/documents/zipBuilder'; // 无压缩标准 ZIP 打包工具。
-import type { DocItem } from '../src/types/document'; // 文档节点结构类型。
+} from '@/features/documents/folderExport'; // 目录导出实现。
+import { buildZipBytes, computeCrc32 } from '@/features/documents/zipBuilder'; // 无压缩标准 ZIP 打包工具。
+import type { DocItem } from '@/types/document'; // 文档节点结构类型。
 
 /** 从标准 ZIP 字节数组中解析全部条目名称、数据与 CRC32，用于验证导出包格式正确。 */
 function parseZipArchive(archive: Uint8Array): Map<string, { data: Uint8Array; crc32: number }> {

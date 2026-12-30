@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { ArrowLeft, BookmarkPlus, HelpCircle } from 'lucide-vue-next'; // 引入 Lucide 图标
-import type { DocVersionItem } from '../../../types/document'; // 引入历史版本类型
-import { fetchVersionDetailApi, type VersionSummary } from '../../../api/documentApi'; // 仅为选中条目获取正文。
-import { buildVersionDiff, type VersionDiffResult } from '../../../features/documents/history/versionDiff'; // 引入版本差异对比算法（M03）
+import type { DocVersionItem } from '@/types/document'; // 引入历史版本类型
+import { fetchVersionDetailApi, type VersionSummary } from '@/api/documentApi'; // 仅为选中条目获取正文。
+import { buildVersionDiff, type VersionDiffResult } from '@/features/documents/history/versionDiff'; // 引入版本差异对比算法（M03）
 
 const props = defineProps<{ // 声明全屏历史记录视图属性
   hasOlder: boolean; // 是否提供翻页入口。

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import ActionButton from '../../common/ActionButton.vue'; // 复用原生操作按钮和焦点样式。
+import ActionButton from '@/components/common/ActionButton.vue'; // 复用原生操作按钮和焦点样式。
 import { computed, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { ChevronLeft, ChevronRight, X, Trash2 } from 'lucide-vue-next'; // 引入日历翻月与关闭删除图标
-import LarkSelect from '../../common/LarkSelect.vue'; // 引入全局统一下拉框组件
-import type { TaskItem, TaskListItem, TaskReminderPreset, TaskSavePayload } from '../../../types/task'; // 引入任务类型
+import LarkSelect from '@/components/common/LarkSelect.vue'; // 引入全局统一下拉框组件
+import type { TaskItem, TaskListItem, TaskReminderPreset, TaskSavePayload } from '@/types/task'; // 引入任务类型
 import {
   ALL_DAY_REMINDER_OPTIONS, // 全天提醒预设列表
   TIMED_REMINDER_OPTIONS, // 具体时间提醒预设列表
@@ -13,7 +13,7 @@ import {
   formatLocalTimeString, // 本地时分格式化函数
   formatTriggerPreview, // 提醒预览格式化函数
   getLocalDayString, // 本地今日字符串函数
-} from '../../../features/tasks/taskHelpers'; // 引入任务时间计算工具
+} from '@/features/tasks/taskHelpers'; // 引入任务时间计算工具
 
 const props = defineProps<{ // 声明任务详情弹窗接收的属性
   isOpen: boolean; // 弹窗是否打开

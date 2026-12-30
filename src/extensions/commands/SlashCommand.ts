@@ -1,7 +1,7 @@
 import { Extension, VueRenderer } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 扩展基类与组件渲染器
 import Suggestion, { type SuggestionOptions, type SuggestionProps } from '@tiptap/suggestion'; // 引入建议触发插件
 import SlashMenuList from './SlashMenuList.vue'; // 引入斜杠菜单 Vue 列表组件
-import type { SlashCommandItem } from '../../types/document'; // 引入斜杠命令项接口
+import type { SlashCommandItem } from '@/types/document'; // 引入斜杠命令项接口
 
 /**
  * 全部可用的类飞书斜杠菜单（/）命令清单

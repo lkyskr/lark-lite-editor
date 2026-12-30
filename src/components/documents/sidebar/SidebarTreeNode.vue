@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isImeKey } from '../../../utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { isImeKey } from '@/utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import {
   FilePlus2, // 新建文档图标
@@ -12,7 +12,7 @@ import {
   Pencil, // 重命名铅笔图标
   Trash2, // 删除垃圾桶图标
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
-import type { DocItem } from '../../../types/document'; // 引入节点类型
+import type { DocItem } from '@/types/document'; // 引入节点类型
 
 defineOptions({ name: 'SidebarTreeNode' }); // 显式声明组件名以支持自身无限层级递归调用
 

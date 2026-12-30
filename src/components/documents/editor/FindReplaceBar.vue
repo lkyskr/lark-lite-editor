@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { isImeKey } from '../../../utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
-import { showMessage } from '../../../utils/ui/message'; // 引入统一顶部消息，显示全部替换结果。
+import { isImeKey } from '@/utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import { showMessage } from '@/utils/ui/message'; // 引入统一顶部消息，显示全部替换结果。
 import { nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { ChevronDown, ChevronUp, Replace, ReplaceAll, Search, X } from 'lucide-vue-next'; // 引入图标
@@ -10,7 +10,7 @@ import {
   replaceAllMatches, // 单事务全部替换
   replaceSingleMatch, // 单个替换
   type EditorTextMatch, // 匹配区间类型
-} from '../../../features/documents/editor/findReplace'; // 引入查找替换核心工具（E01）
+} from '@/features/documents/editor/findReplace'; // 引入查找替换核心工具（E01）
 
 const props = defineProps<{ // 声明组件接收属性
   editor: Editor | null; // 当前编辑器实例

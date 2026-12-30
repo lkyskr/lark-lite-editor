@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { getFolderOptions } from '../../../features/documents/folderOptions'; // 与标签筛选共用目录路径。
+import { getFolderOptions } from '@/features/documents/folderOptions'; // 与标签筛选共用目录路径。
 /** 全局拖入提示与导入确认界面，业务队列由工作区 Hook 提供。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 弹窗焦点和展示派生值留在组件。
-import ActionButton from '../../common/ActionButton.vue'; // 复用禁用态与键盘焦点样式。
-import type { DocItem } from '../../../types/document'; // 显示目标目录的结构信息。
-import type { useDocumentImport } from '../../../features/documents/useDocumentImport'; // 组件只消费公开状态和方法。
+import ActionButton from '@/components/common/ActionButton.vue'; // 复用禁用态与键盘焦点样式。
+import type { DocItem } from '@/types/document'; // 显示目标目录的结构信息。
+import type { useDocumentImport } from '@/features/documents/useDocumentImport'; // 组件只消费公开状态和方法。
 
 const props = defineProps<{
   state: ReturnType<typeof useDocumentImport>; // 工作区独享的导入控制器，不直接修改内部状态。

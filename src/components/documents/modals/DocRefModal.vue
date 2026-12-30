@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Search, ChevronRight, Hash, FileText } from 'lucide-vue-next'; // 引入搜索与章节图标
-import type { DocItem } from '../../../types/document'; // 引入文档类型
-import { fetchDocumentByIdApi } from '../../../api/documentApi'; // 引入按需加载正文接口
-import { buildDocRefHref, extractHeadingsFromHtml, type ExtractedDocHeading } from '../../../features/documents/docRef'; // 引入引用构造与标题提取工具
+import type { DocItem } from '@/types/document'; // 引入文档类型
+import { fetchDocumentByIdApi } from '@/api/documentApi'; // 引入按需加载正文接口
+import { buildDocRefHref, extractHeadingsFromHtml, type ExtractedDocHeading } from '@/features/documents/docRef'; // 引入引用构造与标题提取工具
 
 const props = defineProps<{ // 声明文档与标题引用选择弹窗属性
   isOpen: boolean; // 是否打开弹窗
