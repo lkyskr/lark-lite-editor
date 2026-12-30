@@ -21,5 +21,6 @@
 - [useDocuments.ts](useDocuments.ts) · 文档会话与目录状态管理 Hook
 - [useOpenedDocs.ts](useOpenedDocs.ts) · 左侧已打开文档历史栏与最近浏览管理 Hook
 - [zipBuilder.ts](zipBuilder.ts) · UTF-8 ZIP 打包工具
+- [pdfExport.ts](pdfExport.ts) · K07 PDF 分页打印 HTML 净化、防横向裁切样式与宽表格检测
 
 [返回上级目录](../README.md)
