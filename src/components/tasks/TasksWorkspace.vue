@@ -30,6 +30,7 @@ import type {
   TaskSubTab, // 内部页签类型
 } from '@/types/task'; // 引入任务类型定义
 import {
+  buildArchivedListIdSet, // 提取已归档清单编号集合（TASK-08）
   computeTaskDashboardStats, // 仪表盘指标计算函数
   formatTaskScheduleCell, // 时间单元格格式化函数
   getTaskDueBucket, // 截止分组函数
@@ -140,8 +141,12 @@ const scopeHeading = computed<string>(() => { // 计算当前侧栏范围的主�
   return '我负责的'; // 兜底标题
 }); // scopeHeading 结束
 
+const archivedListIdSet = computed<Set<string>>(() => { // 提取已归档清单编号集合供常规范围排除（TASK-08）
+  return buildArchivedListIdSet(props.lists); // 计算已归档清单集合
+});
+
 const scopedTasks = computed<TaskItem[]>(() => { // 列表与仪表盘共用的侧栏范围过滤结果
-  return props.tasks.filter((t) => matchesTaskScope(t, props.scope, props.nowMs)); // 复用同一套范围逻辑
+  return props.tasks.filter((t) => matchesTaskScope(t, props.scope, props.nowMs, archivedListIdSet.value)); // 复用同一套范围逻辑（排除已归档清单）
 }); // scopedTasks 结束
 
 const dashboardStats = computed(() => { // 计算仪表盘指标（忽略列表临时搜索与状态筛选）

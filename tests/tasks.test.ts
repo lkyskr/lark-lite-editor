@@ -366,3 +366,33 @@ test('TASK-07: 任务清单新建与重命名统一拦截空名与重名，默�
     ctx.cleanup(); // 清理隔离目录。
   }
 });
+
+test('TASK-08: 归档清单后常规列表、侧栏计数与仪表盘统计统一排除其任务，恢复后完整还原', () => {
+  const nowMs = new Date(2026, 11, 29, 15, 0, 0, 0).getTime(); // 固定基准时刻。
+  const today = getLocalDayString(0, nowMs); // 当天日历日。
+  const lists = [ // 构造一份活跃清单与一份已归档清单。
+    { id: 'l_active', name: '活跃清单', color: '#4177f7', sortOrder: 0, isDefault: true, archived: false, createdAt: 1, updatedAt: 1 },
+    { id: 'l_arch', name: '已归档项目', color: '#9366ed', sortOrder: 1, isDefault: false, archived: true, createdAt: 1, updatedAt: 1 },
+  ];
+  const sampleTasks = [ // 活跃清单 1 条，已归档清单 2 条（1 未完成今天到期、1 已完成）。
+    { id: 't_a1', title: '活跃任务', listId: 'l_active', isAllDay: true, startAt: null, dueAt: null, startDate: null, dueDate: today, completedAt: null, sourceDocId: null, createdAt: 1, updatedAt: 1, reminder: null },
+    { id: 't_b1', title: '归档待办', listId: 'l_arch', isAllDay: true, startAt: null, dueAt: null, startDate: null, dueDate: today, completedAt: null, sourceDocId: null, createdAt: 2, updatedAt: 2, reminder: null },
+    { id: 't_b2', title: '归档已完成', listId: 'l_arch', isAllDay: true, startAt: null, dueAt: null, startDate: null, dueDate: today, completedAt: nowMs - 1000, sourceDocId: null, createdAt: 3, updatedAt: 3, reminder: null },
+  ];
+
+  assert.equal(countTasksForScope(sampleTasks, 'mine', nowMs, lists), 1, '我负责的计数应排除已归档清单'); // 校验 mine 计数。
+  assert.equal(countTasksForScope(sampleTasks, 'today', nowMs, lists), 1, '今天到期计数应排除已归档清单'); // 校验 today 计数。
+  assert.equal(countTasksForScope(sampleTasks, 'completed', nowMs, lists), 0, '已完成计数应排除已归档清单'); // 校验 completed 计数。
+  assert.equal(countTasksForScope(sampleTasks, 'list:l_arch', nowMs, lists), 1, '直接查看已归档清单仍可统计其任务'); // 校验单清单视图可见。
+
+  const statsArchived = computeTaskDashboardStats(sampleTasks, lists, 'mine', nowMs); // 计算常规范围仪表盘统计。
+  assert.equal(statsArchived.total, 1, '仪表盘总数应排除已归档清单任务'); // 校验总数。
+  assert.equal(statsArchived.listProgress.length, 1, '清单进度应排除已归档清单'); // 校验进度列表。
+
+  const restoredLists = lists.map((item) => (item.id === 'l_arch' ? { ...item, archived: false } : item)); // 模拟取消归档。
+  assert.equal(countTasksForScope(sampleTasks, 'mine', nowMs, restoredLists), 2, '取消归档后未完成任务重新计入'); // 校验恢复未完成计数。
+  assert.equal(countTasksForScope(sampleTasks, 'completed', nowMs, restoredLists), 1, '取消归档后已完成任务重新计入'); // 校验恢复已完成计数。
+  const statsRestored = computeTaskDashboardStats(sampleTasks, restoredLists, 'mine', nowMs); // 重新计算仪表盘。
+  assert.equal(statsRestored.total, 3, '取消归档后仪表盘总数恢复完整'); // 校验恢复总数。
+  assert.equal(statsRestored.completed, 1, '取消归档后已完成状态不丢失'); // 校验完成状态保留。
+});

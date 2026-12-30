@@ -140,6 +140,9 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
     try { // 提交更新
       const updated = await updateTaskListApi(payload.list.id, { archived: payload.archived }); // 持久化归档状态
       taskLists.value = taskLists.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表
+      if (payload.archived && taskScope.value === `list:${updated.id}`) { // 归档当前查看清单后自动返回常规视图（TASK-08）
+        taskScope.value = 'mine'; // 切回我负责的视图
+      }
       showMessage(payload.archived ? `已归档清单「${updated.name}」` : `已取消归档「${updated.name}」`, 'success'); // 成功提示
     } catch (err) { // 异常处理
       showMessage(err instanceof Error ? err.message : '更新归档状态失败', 'error'); // 错误提示

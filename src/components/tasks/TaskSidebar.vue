@@ -43,7 +43,7 @@ const archivedLists = computed<TaskListItem[]>(() => props.lists.filter((l) => B
  * 计算指定范围在侧栏显示的统计数字（除已完成外均为未完成数）
  */
 function scopeCount(scope: TaskScopeKey): number { // 定义范围计数辅助函数
-  return countTasksForScope(props.tasks, scope, props.nowMs); // 调用统一计数逻辑
+  return countTasksForScope(props.tasks, scope, props.nowMs, props.lists); // 调用统一计数逻辑并排除已归档清单（TASK-08）
 } // 计数辅助结束
 
 /**
