@@ -2,7 +2,18 @@
 import { computed, ref, shallowRef } from 'vue'; // 管理响应式界面状态与非代理文件系统句柄。
 import type { DocItem } from '../../types/document'; // 文档节点模型。
 import { exportDocumentToDocx } from './docxExport'; // 引入 K08 Word 导出器。
-import { sanitizeExportName } from './folderExport'; // 复用跨平台安全文件名清洗。
+
+/** 清洗导出文件名中的跨平台非法字符，空值或保留名回退为 fallback。 */
+export function sanitizeExportName(rawName: string, fallback: string): string {
+  const cleaned = rawName
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_') // 替换各平台文件系统禁止的字符。
+    .replace(/\.+$/g, '') // 去除 Windows 禁止的末尾句点。
+    .trim(); // 去除首尾空白。
+  if (!cleaned || cleaned === '.' || cleaned === '..') { // 拦截空名和路径跳转保留名。
+    return fallback; // 回退到安全的默认名称。
+  }
+  return cleaned; // 返回清洗后的安全名称。
+}
 
 /** 当前文档支持导出的目标格式。 */
 export type DocumentExportFormat = 'docx' | 'pdf' | 'markdown';

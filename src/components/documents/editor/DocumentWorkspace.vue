@@ -47,10 +47,6 @@ interface DocumentWorkspaceProps {
   largeReading: boolean; // 仅作用于当前文档画布容器。
   /** 当前全局界面主题。 */
   theme: 'light' | 'dark'; // 同步顶栏主题切换图标。
-  /** 是否正在执行备份或恢复任务。 */
-  backupBusy: boolean; // 禁用与备份冲突的顶栏操作。
-  /** 是否正在执行外部文件导入。 */
-  importLoading: boolean; // 禁用与导入冲突的批量入口。
   /** 当前文档正文是否已完成加载。 */
   contentLoaded: boolean; // 未加载时显示重新加载占位按钮。
   /** 旧版数据迁移异常信息。 */
@@ -97,20 +93,10 @@ interface DocumentWorkspaceEmits {
   (event: 'open-global-search'): void; // 向上透传打开全局搜索。
   /** 触发多文件导入事件。 */
   (event: 'import-files', fileList: File[]): void; // 向上透传导入文件列表。
-  /** 触发文件夹导入事件。 */
-  (event: 'import-folder', fileList: File[]): void; // 向上透传导入文件夹文件列表。
   /** 导出当前文档为 Markdown 事件。 */
   (event: 'export-markdown'): void; // 向上透传导出操作。
   /** 通过「下载为」二级菜单导出指定格式事件。 */
   (event: 'download-as', format: DocumentExportFormat): void; // 向上透传格式导出操作。
-  /** 打开文件夹导出窗口事件。 */
-  (event: 'open-folder-export'): void; // 向上透传文件夹导出入口。
-  /** 打开批量管理窗口事件。 */
-  (event: 'open-batch'): void; // 向上透传批量管理入口。
-  /** 打开标签与筛选窗口事件。 */
-  (event: 'open-tags'): void; // 向上透传标签窗口入口。
-  /** 打开模板库窗口事件。 */
-  (event: 'open-templates'): void; // 向上透传模板库入口。
   /** 另存为命名版本事件。 */
   (event: 'save-manual-version'): void; // 向上透传手动版本创建。
   /** 打开历史记录视图事件。 */
@@ -363,8 +349,6 @@ defineExpose({
     :wide-reading="wideReading"
     :large-reading="largeReading"
     :theme="theme"
-    :backup-busy="backupBusy"
-    :import-loading="importLoading"
     :content-loaded="contentLoaded"
     :failed-popover-visible="failedPopoverVisible"
     :more-menu-visible="moreMenuVisible"
@@ -380,13 +364,8 @@ defineExpose({
     @locate-issue-doc="emit('locate-issue-doc', $event)"
     @open-global-search="emit('open-global-search')"
     @import-files="emit('import-files', $event)"
-    @import-folder="emit('import-folder', $event)"
     @export-markdown="emit('export-markdown')"
     @download-as="emit('download-as', $event)"
-    @open-folder-export="emit('open-folder-export')"
-    @open-batch="emit('open-batch')"
-    @open-tags="emit('open-tags')"
-    @open-templates="emit('open-templates')"
     @open-find-replace="openFindReplace(false)"
     @open-backlinks="handleOpenBacklinks"
     @save-manual-version="emit('save-manual-version')"

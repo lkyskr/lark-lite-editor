@@ -16,72 +16,7 @@ import { validateImport } from '../../validation/importDocuments'; // 检查请�
 import { migrateDocuments } from '../../services/documents/importDocuments'; // 校验目录关系并提交。
 import { importFile, FileImportError } from '../../services/documents/importFile'; // 独立导入入口提供重试幂等和同名保护。
 import { listBacklinks } from '../../repositories/documents/backlinks'; // 按稳定 ID 查找来源摘要，不返回无关正文。
-import { listDocumentTags, setDocumentTag } from '../../repositories/documents/documentTags'; // 标签独立于正文保存队列。
-import { applyDocumentBatch, DocumentBatchError } from '../../repositories/documents/documentBatch'; // 在写锁内校验完整选择范围。
 export const documentsRouter = Router(); // 由服务入口统一挂载。
-
-/** req 提供操作、预览范围与目标，res 返回变更编号，无返回值，参数错误、范围冲突、存储错误分别返回 400、409、500。 */
-documentsRouter.post('/api/docs/batch', (req: Request, res: Response) => {
-  const idList: unknown = req.body?.idList; // 前端已展开子树的完整确认列表。
-  const operation: unknown = req.body?.operation; // 仅接受移动和软删除两种明确动作。
-  const parentId: unknown = req.body?.parentId; // 移动根目录使用显式 null，禁止缺省值误移。
-  /** id 为输入数组单项，返回是否为非空字符串，不转换外部数据。 */
-  const validId = (id: unknown): id is string => {
-    return typeof id === 'string' && id.trim().length > 0; // 拒绝空白、数字及对象。
-  };
-  if (!Array.isArray(idList) || !idList.length || !idList.every(validId)
-    || (operation !== 'move' && operation !== 'trash')
-    || (parentId !== null && (operation !== 'move' || !validId(parentId)))) { // 回收操作不接受目标目录。
-    res.status(400).json({ error: '请检查批量操作和目标目录' }); // 无效载荷不进入事务。
-    return; // 结束请求。
-  }
-  try { // 只有事务提交完成才返回成功。
-    const changedIdList = applyDocumentBatch(idList, operation, parentId); // 按稳定编号一次完成整批变更。
-    res.json({ changedIdList }); // 供工作区同步目录及删除状态。
-  } catch (error) { // 区分可预期的目录冲突和系统异常。
-    if (error instanceof DocumentBatchError) { // 仅业务异常可直接展示预定义消息。
-      res.status(409).json({ error: error.message }); // 用户可刷新后重新选择。
-      return; // 避免重复响应。
-    }
-    log('error', '批量更新目录失败', error); // 不记录用户目录内容。
-    res.status(500).json({ error: '批量操作失败，未提交更改' }); // 事务已回滚。
-  }
-});
-
-const MAX_TAG_LENGTH = 40; // 标签名称最多允许的 UTF-16 码元数，与前端输入框一致。
-
-/** 无查询参数的请求 _req，通过 res 返回标签关联列表，无返回值，读取异常记录分类并响应 500。 */
-documentsRouter.get('/api/document-tags', (_req: Request, res: Response) => {
-  try { // 不返回任何文档正文。
-    res.json({ tagList: listDocumentTags() }); // 按当前资料库读取有效关联。
-  } catch (error) { // 捕获存储错误。
-    log('error', '读取文档标签失败', error); // 仅记录错误分类。
-    res.status(500).json({ error: '读取文档标签失败' }); // 提供可重试提示。
-  }
-});
-
-/** req 携带单个标签目标状态，res 返回提交结果，无返回值，参数、目标和写入错误分别映射为 400、404 和 500。 */
-documentsRouter.put('/api/document-tags', (req: Request, res: Response) => {
-  const documentId: unknown = req.body?.documentId; // 文档标识必须为非空字符串。
-  const rawName: unknown = req.body?.name; // 外部标签输入在使用前校验类型。
-  const enabled: unknown = req.body?.enabled; // 真表示关联，假表示解除，禁止隐式转换。
-  const name = typeof rawName === 'string' ? rawName.trim() : ''; // 统一去掉名称首尾空白。
-  if (typeof documentId !== 'string' || !documentId.trim() || typeof enabled !== 'boolean'
-    || !name || name.length > MAX_TAG_LENGTH || /[\u0000-\u001f]/.test(name)) { // 拒绝无效目标、控制字符和超长名称。
-    res.status(400).json({ error: '请提供有效文档和 1 至 40 个字符的单行标签' }); // 不回显输入。
-    return; // 校验失败不写库。
-  }
-  try { // 同步写入单条关联。
-    if (!setDocumentTag(documentId, name, enabled)) { // 目标为目录、已删除或不存在。
-      res.status(404).json({ error: '文档不存在或已移入回收站' }); // 提示重新确认当前文档。
-      return; // 未写入时不发送成功响应。
-    }
-    res.json({ documentId, name, enabled }); // 返回规范化的实际关联，便于客户端更新列表。
-  } catch (error) { // 数据库异常已由事务回滚。
-    log('error', '更新文档标签失败', error); // 不记录标签和文档内容。
-    res.status(500).json({ error: '更新文档标签失败' }); // 保留用户重试入口。
-  }
-});
 
 /** GET /api/docs/:id/backlinks：只为有效普通文档提供反向链接摘要分页。 */
 documentsRouter.get('/api/docs/:id/backlinks', (req: Request, res: Response) => {

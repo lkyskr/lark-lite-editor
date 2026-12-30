@@ -11,7 +11,6 @@ import {
   HardDrive,
   History,
   Link2,
-  ListChecks,
   ListTree,
   Loader2,
   Moon,
@@ -20,7 +19,6 @@ import {
   PanelLeft,
   Search,
   Sun,
-  Tags,
   Trash2,
   Type,
   Upload,
@@ -67,12 +65,8 @@ interface DocumentTopbarProps {
   largeReading: boolean; // 同步更多菜单中的大字号开关状态。
   /** 当前界面主题模式。 */
   theme: 'light' | 'dark'; // 决定明暗模式图标与提示文案。
-  /** 是否正在执行备份或恢复任务。 */
-  backupBusy: boolean; // 备份恢复期间禁用冲突入口。
-  /** 是否正在执行外部文档导入任务。 */
-  importLoading: boolean; // 导入期间禁用批量管理入口。
   /** 当前文档正文是否已完成按需加载。 */
-  contentLoaded: boolean; // 未加载完整正文时禁用模板库入口。
+  contentLoaded: boolean; // 未加载完整正文时禁用下载为导出入口。
   /** 其他待同步文档浮层显隐状态。 */
   failedPopoverVisible: boolean; // 支持父级在切换文档或模块时收起。
   /** 更多操作下拉菜单显隐状态。 */
@@ -107,20 +101,10 @@ interface DocumentTopbarEmits {
   (event: 'open-global-search'): void; // 唤出全局文档搜索框。
   /** 选择本地单文件或多文件导入事件。 */
   (event: 'import-files', fileList: File[]): void; // 提交待导入文件列表。
-  /** 选择本地文件夹导入事件。 */
-  (event: 'import-folder', fileList: File[]): void; // 提交带相对路径的文件夹文件列表。
   /** 导出当前文档为 Markdown 文件事件。 */
   (event: 'export-markdown'): void; // 触发当前文档导出。
   /** K11 通过「下载为」二级菜单导出当前文档事件。 */
   (event: 'download-as', format: DocumentExportFormat): void; // 依次支持 docx、pdf、markdown。
-  /** 打开文件夹导出窗口事件。 */
-  (event: 'open-folder-export'): void; // 打开预选当前目录的批量导出弹窗。
-  /** 打开批量管理窗口事件。 */
-  (event: 'open-batch'): void; // 打开文档批量移动与回收弹窗。
-  /** 打开标签与筛选窗口事件。 */
-  (event: 'open-tags'): void; // 打开文档标签管理弹窗。
-  /** 打开模板库窗口事件。 */
-  (event: 'open-templates'): void; // 打开模板库弹窗。
   /** 打开文档内查找与替换栏事件。 */
   (event: 'open-find-replace'): void; // 展开页内查找替换条。
   /** 打开当前文档反向链接弹窗事件。 */
@@ -144,9 +128,6 @@ const emit = defineEmits<DocumentTopbarEmits>(); // 声明事件契约。
 // 隐藏的 Markdown/TXT 单文件选择器 DOM 引用。
 const fileInputRef = ref<HTMLInputElement | null>(null); // 用于编程触发文件选择。
 
-// 隐藏的文件夹选择器 DOM 引用。
-const folderInputRef = ref<HTMLInputElement | null>(null); // 用于编程触发目录选择。
-
 // 顶栏右侧“更多操作”按钮引用，用于弹窗关闭后恢复键盘焦点。
 const moreButtonRef = ref<HTMLButtonElement | null>(null); // 稳定存在的触发按钮引用。
 
@@ -163,30 +144,10 @@ function handleImportFilesChange(event: Event): void {
 }
 
 /**
- * 处理文件夹导入控件的变更事件，读取带相对路径的文件列表并清空控件值。
- * @param event 目录输入框变更事件。
- */
-function handleImportFolderChange(event: Event): void {
-  const input = event.target as HTMLInputElement; // 转换事件目标为目录输入元素。
-  if (input.files && input.files.length > 0) { // 用户确认选择文件夹且包含文件时提交。
-    emit('import-folder', Array.from(input.files)); // 向父级派发文件夹文件数组。
-  }
-  input.value = ''; // 清空值确保再次选择同一文件夹仍可触发事件。
-}
-
-/**
  * 点击“导入文档”按钮时触发隐藏文件选择框。
  */
 function handleTriggerFileInput(): void {
   fileInputRef.value?.click(); // 沿用用户点击触发原生文件选择授权。
-}
-
-/**
- * 点击更多菜单中的“导入文件夹”时收起菜单并触发隐藏目录选择框。
- */
-function handleChooseFolder(): void {
-  emit('update:moreMenuVisible', false); // 收起更多菜单避免选择器关闭后残留。
-  folderInputRef.value?.click(); // 触发原生文件夹选择授权。
 }
 
 /**
@@ -277,42 +238,6 @@ function handleSelectDownloadFormat(format: DocumentExportFormat): void {
   emit('update:moreMenuVisible', false); // 收起外层更多菜单。
   moreButtonRef.value?.focus(); // 保留弹窗关闭后返回的焦点目标。
   emit('download-as', format); // 触发 K11-K14 统一导出流程。
-}
-
-/**
- * 点击菜单项“导出文件夹”后收起菜单、固定焦点返回点并打开导出窗口。
- */
-function handleClickFolderExport(): void {
-  emit('update:moreMenuVisible', false); // 收起更多菜单。
-  moreButtonRef.value?.focus(); // 保留弹窗关闭后返回的焦点目标。
-  emit('open-folder-export'); // 通知父级打开预选当前目录的批量窗口。
-}
-
-/**
- * 点击菜单项“批量管理”后收起菜单、固定焦点返回点并打开批量窗口。
- */
-function handleClickBatch(): void {
-  emit('update:moreMenuVisible', false); // 收起更多菜单。
-  moreButtonRef.value?.focus(); // 保留弹窗关闭后返回的焦点目标。
-  emit('open-batch'); // 通知父级打开批量管理弹窗。
-}
-
-/**
- * 点击菜单项“标签与筛选”后收起菜单、固定焦点返回点并打开标签窗口。
- */
-function handleClickTags(): void {
-  emit('update:moreMenuVisible', false); // 收起更多菜单。
-  moreButtonRef.value?.focus(); // 保留弹窗关闭后返回的焦点目标。
-  emit('open-tags'); // 通知父级打开标签与筛选弹窗。
-}
-
-/**
- * 点击菜单项“模板库”后收起菜单、固定焦点返回点并打开模板库窗口。
- */
-function handleClickTemplates(): void {
-  emit('update:moreMenuVisible', false); // 收起更多菜单。
-  moreButtonRef.value?.focus(); // 保留弹窗关闭后返回的焦点目标。
-  emit('open-templates'); // 通知父级打开模板库弹窗。
 }
 
 /**
@@ -470,14 +395,6 @@ defineExpose({
       </ActionButton>
 
       <!-- 目录控件与单文件导入分离，避免普通文件丢失路径语义。 -->
-      <input
-        ref="folderInputRef"
-        type="file"
-        webkitdirectory
-        multiple
-        hidden
-        @change="handleImportFolderChange"
-      />
       <ActionButton
         type="button"
         title="导入 Markdown 或 TXT 文档"
@@ -607,55 +524,6 @@ defineExpose({
               </button>
             </div>
           </div>
-          <!-- 目录导入由用户显式选择文件夹，不扫描工作区之外的其他路径。 -->
-          <button
-            type="button"
-            class="topbar-more-item"
-            @click="handleChooseFolder"
-          >
-            <Upload :size="14" />
-            <span>导入文件夹</span>
-          </button>
-          <!-- 目录导出复用批量管理窗口，支持保持相对路径与图片资源的 ZIP 导出。 -->
-          <button
-            type="button"
-            class="topbar-more-item"
-            :disabled="backupBusy"
-            @click="handleClickFolderExport"
-          >
-            <Download :size="14" />
-            <span>导出文件夹</span>
-          </button>
-          <!-- 备份恢复和目录导入期间不允许批量写入。 -->
-          <button
-            type="button"
-            class="topbar-more-item"
-            :disabled="backupBusy || importLoading"
-            @click="handleClickBatch"
-          >
-            <ListChecks :size="14" />
-            <span>批量管理</span>
-          </button>
-          <!-- 备份和恢复期间避免同时修改标签。 -->
-          <button
-            type="button"
-            class="topbar-more-item"
-            :disabled="backupBusy"
-            @click="handleClickTags"
-          >
-            <Tags :size="14" />
-            <span>标签与筛选</span>
-          </button>
-          <!-- 模板保存要求当前正文完整，并避免在备份恢复期间创建文档。 -->
-          <button
-            type="button"
-            class="topbar-more-item"
-            :disabled="!contentLoaded || backupBusy"
-            @click="handleClickTemplates"
-          >
-            <BookmarkPlus :size="14" />
-            <span>模板库</span>
-          </button>
           <button
             type="button"
             class="topbar-more-item"
