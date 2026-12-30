@@ -275,9 +275,14 @@ export interface SearchHitItem { // 导出搜索命中项类型
 /**
  * 调用后端全文搜索接口检索标题与正文（排除 HTML 标签与回收站 M04）
  */
-export async function searchDocumentsApi(query: string, scope: string, offset = 0): Promise<{ hits: SearchHitItem[]; hasMore: boolean }> {
+export async function searchDocumentsApi(
+  query: string, // 搜索关键词文本。
+  scope: string, // 检索范围（all 或目录编号）。
+  offset = 0, // 分页偏移条数。
+  signal?: AbortSignal, // 可选取消信号，避免过期请求覆盖结果。
+): Promise<{ hits: SearchHitItem[]; hasMore: boolean }> {
   const params = new URLSearchParams({ q: query.trim(), scope, offset: String(offset), docsOnly: '1' }); // 按范围和已加载条数请求下一页。
-  return readJson(await request('/api/search?' + params), '全文搜索失败'); // 返回本页摘要与翻页状态。
+  return readJson(await request('/api/search?' + params, { signal }), '全文搜索失败'); // 返回本页摘要与翻页状态。
 } // 全文搜索接口结束
 
 /**

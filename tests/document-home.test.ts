@@ -76,6 +76,69 @@ test('云文档主页: 页签过滤、位置路径、模板识别与排序正确
     sortDirection: 'asc',
   });
   assert.deepEqual(filteredByFolder.map((row) => row.doc.id), ['d2']); // 精准命中子目录模板文档。
+
+  const docWithBody = createDoc({ // 构造含正文的测试文档验证 DOC-02 正文检索与名称排序。
+    id: 'd3',
+    title: '架构设计',
+    parentId: 'f1',
+    createdAt: 5000,
+    updatedAt: 6000,
+  });
+  docWithBody.content = '<p>本方案采用 SQLite WAL 模式持久化</p>'; // 写入本地富文本正文。
+  const extendedList = [folder, docA, docB, docWithBody]; // 扩展测试文档集。
+
+  const bodyLocalHits = buildHomeDocumentList({ // 验证本地正文纯文本命中（忽略 HTML 标签）。
+    documentList: extendedList,
+    recentEntries: [],
+    activeTab: 'all',
+    keyword: 'WAL',
+    folderFilterId: '',
+    sortField: 'title',
+    sortDirection: 'asc',
+  });
+  assert.deepEqual(bodyLocalHits.map((row) => row.doc.id), ['d3'], '主页筛选应命中已加载文档正文'); // 校验本地正文命中。
+
+  const bodyRemoteHits = buildHomeDocumentList({ // 验证服务端全文检索命中编号集合合并生效。
+    documentList: extendedList,
+    recentEntries: [],
+    activeTab: 'all',
+    keyword: '远端正文词',
+    folderFilterId: 'f1',
+    sortField: 'title',
+    sortDirection: 'asc',
+    matchedContentIds: new Set(['d2']),
+  });
+  assert.deepEqual(bodyRemoteHits.map((row) => row.doc.id), ['d2'], '主页筛选应合并服务端正文命中结果与目录条件'); // 校验服务端正文命中。
+
+  const titleAscRows = buildHomeDocumentList({ // 验证按名称升序排序（DOC-02）。
+    documentList: [
+      createDoc({ id: 'n1', title: 'Beta 方案', updatedAt: 100 }),
+      createDoc({ id: 'n2', title: 'Alpha 方案', updatedAt: 200 }),
+      createDoc({ id: 'n3', title: 'Gamma 方案', updatedAt: 300 }),
+    ],
+    recentEntries: [],
+    activeTab: 'all',
+    keyword: '',
+    folderFilterId: '',
+    sortField: 'title',
+    sortDirection: 'asc',
+  });
+  assert.deepEqual(titleAscRows.map((row) => row.doc.id), ['n2', 'n1', 'n3'], '名称升序应按自然序排列'); // 校验名称升序。
+
+  const titleDescRows = buildHomeDocumentList({ // 验证按名称降序排序（DOC-02）。
+    documentList: [
+      createDoc({ id: 'n1', title: 'Beta 方案', updatedAt: 100 }),
+      createDoc({ id: 'n2', title: 'Alpha 方案', updatedAt: 200 }),
+      createDoc({ id: 'n3', title: 'Gamma 方案', updatedAt: 300 }),
+    ],
+    recentEntries: [],
+    activeTab: 'all',
+    keyword: '',
+    folderFilterId: '',
+    sortField: 'title',
+    sortDirection: 'desc',
+  });
+  assert.deepEqual(titleDescRows.map((row) => row.doc.id), ['n3', 'n1', 'n2'], '名称降序应按逆自然序排列'); // 校验名称降序。
 });
 
 test('NAV-04: 最近打开文档去重置顶、最多保留 6 项且关闭单项和全部不影响原文档', () => {

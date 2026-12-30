@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 飞书风格云文档主页：提供新建/上传/模板库快捷入口、最近访问/全部/置顶页签、筛选排序与列表/网格视图。 */
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'; // 管理主页局部交互与下拉浮层关闭。
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 管理主页局部交互、正文检索监听与下拉浮层关闭。
 import {
   ArrowDown, // 降序指示箭头。
   ArrowUp, // 升序指示箭头。
@@ -37,6 +37,7 @@ import {
   type HomeSortField, // 排序字段类型。
   type HomeTabType, // 页签类型。
 } from '@/features/documents/homeHelpers'; // 引入主页数据处理工具。
+import { searchDocumentsApi } from '@/api/documentApi'; // 引入服务端全文搜索接口支持主页正文检索（DOC-02）。
 import type { DocItem } from '@/types/document'; // 文档实体类型。
 
 /** 云文档主页接收的工作区只读状态。 */
@@ -70,10 +71,17 @@ const sortDirection = ref<HomeSortDirection>('desc'); // 当前排序方向，�
 const filterOpen = ref(false); // 是否展开筛选控制条。
 const keyword = ref(''); // 筛选关键词。
 const folderFilterId = ref(''); // 所属目录筛选值（空串全部，__ROOT__ 根目录）。
+const matchedContentIdSet = ref<Set<string>>(new Set()); // 服务端全文索引命中的文档编号集合（DOC-02）。
+const contentSearchLoading = ref(false); // 主页正文检索进行中标记。
 const openActionMenu = ref<'create' | 'upload' | 'template' | null>(null); // 顶部新建/上传/模板库卡片下拉菜单开关。
 const rowContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 行尾更多操作浮层状态。
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏单/多文件上传选择器。
 const folderInputRef = ref<HTMLInputElement | null>(null); // 隐藏文件夹上传选择器。
+const CONTENT_SEARCH_DEBOUNCE_MS = 220; // 主页正文搜索防抖延迟（单位：毫秒）。
+const MAX_CONTENT_SEARCH_PAGES = 5; // 主页正文搜索最多自动拉取页数，防止极端关键词过量请求。
+let contentSearchTimer: ReturnType<typeof setTimeout> | null = null; // 防抖定时器句柄。
+let contentSearchAbortController: AbortController | null = null; // 当前在途正文搜索取消控制器。
+let contentSearchSeq = 0; // 递增搜索序号用于隔离过期响应。
 
 /** 全部目录筛选选项列表。 */
 const folderOptions = computed(() => {
@@ -90,7 +98,92 @@ const visibleRowList = computed(() => {
     folderFilterId: folderFilterId.value, // 目录过滤。
     sortField: sortField.value, // 排序字段。
     sortDirection: sortDirection.value, // 排序方向。
+    matchedContentIds: matchedContentIdSet.value, // 合并服务端全文检索命中的文档编号集合。
   });
+});
+
+/** 当前排序字段对应的中文显示标签（DOC-02）。 */
+const sortFieldLabel = computed(() => {
+  if (sortField.value === 'visitedAt') { // 按最近访问排序。
+    return '最近访问'; // 返回中文标签。
+  }
+  if (sortField.value === 'updatedAt') { // 按最近更新排序。
+    return '最近更新'; // 返回中文标签。
+  }
+  if (sortField.value === 'createdAt') { // 按创建时间排序。
+    return '创建时间'; // 返回中文标签。
+  }
+  return '名称'; // 按文档名称排序。
+});
+
+/**
+ * 取消主页在途的正文全文检索与待执行防抖定时器。
+ */
+function cancelPendingContentSearch(): void {
+  if (contentSearchTimer !== null) { // 存在待触发防抖定时器时清理。
+    clearTimeout(contentSearchTimer); // 清除定时器。
+    contentSearchTimer = null; // 置空句柄。
+  }
+  if (contentSearchAbortController !== null) { // 存在在途请求时中止。
+    contentSearchAbortController.abort(); // 中止过期 HTTP 请求。
+    contentSearchAbortController = null; // 置空控制器。
+  }
+}
+
+/**
+ * 调用后端全文索引接口检索匹配正文的文档编号集合（DOC-02）。
+ * @param trimmedQuery 已去除首尾空白的搜索关键词。
+ * @param seq 本次查询对应的递增序号。
+ */
+async function fetchMatchedContentIds(trimmedQuery: string, seq: number): Promise<void> {
+  const controller = new AbortController(); // 创建本次查询的取消控制器。
+  contentSearchAbortController = controller; // 记录最新在途控制器。
+  contentSearchLoading.value = true; // 标记正在检索正文。
+  try { // 拉取服务端全文搜索命中列表。
+    const hitIdSet = new Set<string>(); // 汇总命中文档编号。
+    let offset = 0; // 当前分页偏移量。
+    for (let page = 0; page < MAX_CONTENT_SEARCH_PAGES; page += 1) { // 按页拉取正文命中结果。
+      const result = await searchDocumentsApi(trimmedQuery, 'all', offset, controller.signal); // 调用跨目录全文检索（已排除回收站）。
+      if (seq !== contentSearchSeq) { // 若期间有更新查询则放弃旧结果。
+        return; // 丢弃过期响应。
+      }
+      for (const hit of result.hits) { // 收集本页命中的文档编号。
+        hitIdSet.add(hit.id); // 写入集合。
+      }
+      if (!result.hasMore || result.hits.length === 0) { // 无更多页时停止翻页。
+        break; // 结束拉取循环。
+      }
+      offset += result.hits.length; // 推进分页偏移量。
+    }
+    if (seq === contentSearchSeq) { // 仅当仍为最新查询时更新状态。
+      matchedContentIdSet.value = hitIdSet; // 更新正文命中集合驱动列表刷新。
+    }
+  } catch (err) { // 主动取消静默忽略，异常时保留标题/目录本地筛选结果。
+    if (err instanceof Error && err.name === 'AbortError') { // 主动中止请求不视为故障。
+      return; // 静默退出。
+    }
+  } finally { // 收尾清理加载态。
+    if (seq === contentSearchSeq) { // 仅最新请求可重置加载标记。
+      contentSearchLoading.value = false; // 结束检索加载态。
+    }
+  }
+}
+
+// 监听主页筛选关键词变化，防抖触发后端正文全文搜索（DOC-02）。
+watch(keyword, (nextKeyword) => {
+  cancelPendingContentSearch(); // 先取消上一次未完成的定时器与请求。
+  contentSearchSeq += 1; // 递增查询序号。
+  const currentSeq = contentSearchSeq; // 固定当前序号。
+  const trimmed = nextKeyword.trim(); // 去除首尾空白。
+  if (!trimmed) { // 关键词为空时立即清空正文命中集合。
+    matchedContentIdSet.value = new Set(); // 重置命中集合。
+    contentSearchLoading.value = false; // 关闭加载标记。
+    return; // 无需发起网络请求。
+  }
+  contentSearchTimer = setTimeout(() => { // 防抖后发起全文搜索请求。
+    contentSearchTimer = null; // 清理定时器引用。
+    void fetchMatchedContentIds(trimmed, currentSeq); // 异步执行正文检索。
+  }, CONTENT_SEARCH_DEBOUNCE_MS);
 });
 
 /** 是否处于激活筛选条件的状态。 */
@@ -111,10 +204,19 @@ function handleSelectTab(tab: HomeTabType): void {
 function handleToggleSort(field: HomeSortField): void {
   if (sortField.value === field) { // 点击当前排序列则翻转方向。
     sortDirection.value = sortDirection.value === 'desc' ? 'asc' : 'desc'; // 翻转升降序。
-  } else { // 切换新排序列默认降序。
+  } else { // 切换新排序列时名称默认升序，时间类默认降序。
     sortField.value = field; // 设置新字段。
-    sortDirection.value = 'desc'; // 默认最新优先。
+    sortDirection.value = field === 'title' ? 'asc' : 'desc'; // 名称默认 A→Z，时间默认最新优先。
   }
+}
+
+/** 工具栏循环切换排序字段：最近访问 → 最近更新 → 创建时间 → 名称（DOC-02）。 */
+function handleCycleSortField(): void {
+  const order: HomeSortField[] = ['visitedAt', 'updatedAt', 'createdAt', 'title']; // 定义循环排序字段列表。
+  const nextIndex = (order.indexOf(sortField.value) + 1) % order.length; // 计算下一个排序字段下标。
+  const nextField = order[nextIndex]; // 取出目标字段。
+  sortField.value = nextField; // 更新排序字段。
+  sortDirection.value = nextField === 'title' ? 'asc' : 'desc'; // 名称默认升序，时间默认降序。
 }
 
 /** 切换顶部快捷卡片下拉菜单（新建 / 上传 / 模板库）。 */
@@ -199,9 +301,10 @@ onMounted(() => {
   window.addEventListener('click', handleWindowClick); // 注册全局点击收起。
 });
 
-/** 卸载时清理全局点击监听。 */
+/** 卸载时清理全局点击监听及在途正文搜索请求。 */
 onBeforeUnmount(() => {
   window.removeEventListener('click', handleWindowClick); // 解绑监听防止泄漏。
+  cancelPendingContentSearch(); // 清理防抖定时器并中止在途全文检索。
 });
 </script>
 
@@ -418,11 +521,11 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="doc-home-tool-btn"
-          title="切换排序方式"
-          @click="handleToggleSort(sortField === 'visitedAt' ? 'updatedAt' : sortField === 'updatedAt' ? 'createdAt' : 'visitedAt')"
+          title="切换排序方式（最近访问 / 最近更新 / 创建时间 / 名称）"
+          @click="handleCycleSortField"
         >
           <SlidersHorizontal :size="14" />
-          <span>{{ sortField === 'visitedAt' ? '最近访问' : sortField === 'updatedAt' ? '最近更新' : '创建时间' }}</span>
+          <span>{{ sortFieldLabel }}</span>
         </button>
         <div class="doc-home-view-switch" role="group" aria-label="视图切换">
           <button
@@ -453,9 +556,10 @@ onBeforeUnmount(() => {
         v-model="keyword"
         type="search"
         class="doc-home-filter-input"
-        placeholder="按文档标题或目录名称筛选…"
-        aria-label="按文档标题或目录名称筛选"
+        placeholder="按文档标题、正文或目录名称筛选…"
+        aria-label="按文档标题、正文或目录名称筛选"
       />
+      <span v-if="contentSearchLoading" class="doc-home-search-hint">正文检索中…</span>
       <select
         v-model="folderFilterId"
         class="doc-home-filter-select"
@@ -486,7 +590,16 @@ onBeforeUnmount(() => {
       <!-- 飞书同款清爽表格列表视图 -->
       <div v-else-if="viewMode === 'list'" class="doc-home-table" role="table" aria-label="文档列表">
         <div class="doc-home-table-head" role="row">
-          <div class="doc-home-col-title" role="columnheader">标题</div>
+          <button
+            type="button"
+            class="doc-home-col-title doc-home-sort-head"
+            role="columnheader"
+            @click="handleToggleSort('title')"
+          >
+            <span>标题</span>
+            <ArrowDown v-if="sortField === 'title' && sortDirection === 'desc'" :size="13" />
+            <ArrowUp v-else-if="sortField === 'title' && sortDirection === 'asc'" :size="13" />
+          </button>
           <div class="doc-home-col-location" role="columnheader">位置</div>
           <button
             type="button"
