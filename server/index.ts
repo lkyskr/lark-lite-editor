@@ -15,7 +15,7 @@ import { remindersRouter } from './routes/tasks/reminders'; // 任务提醒。
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
-app.use(express.json({ limit: '25mb' })); // 启用 JSON 请求体解析，支持最大 25MB 图文或图片上传
+app.use(express.json({ limit: '512mb' })); // 启用 JSON 请求体解析，放开大文件与高清原图上传上限。
 app.use('/uploads', express.static(UPLOADS_DIR)); // 将 data/uploads 目录挂载为静态图片访问路由
 app.use(healthRouter); // 挂载健康检查接口。
 app.use(documentsRouter); // 挂载文档读写、排序与迁移接口。

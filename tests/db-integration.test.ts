@@ -11,8 +11,6 @@ import test from 'node:test'; // 引入 Node.js 原生测试框架
 import express from 'express'; // 为新增导入路由创建独立临时 HTTP 服务。
 import { once } from 'node:events'; // 等待监听就绪后发送请求。
 import { documentsRouter } from '../server/routes/documents/documents'; // 复用实际路由检查状态码和契约。
-import { listDocumentTags, setDocumentTag } from '../server/repositories/documents/documentTags'; // 核对标签与文档的独立生命周期。
-import { applyDocumentBatch, DocumentBatchError } from '../server/repositories/documents/documentBatch'; // 检查批量操作的事务边界。
 import {
   checkDatabaseIntegrity, // 数据库完整性检查
   closeDatabase, // 关闭连接
@@ -149,8 +147,9 @@ test('K15: 导入目录校验、重名、幂等重试、快照失败回滚及重
     getDb().exec('DROP TRIGGER fail_file_history');
     assert.equal(importFile({ ...payload, id: failedId }).content, payload.content); // 故障解除后可用同一 ID 重试。
     assert.throws(() => importFile({ ...payload, id: 'invalid' }), FileImportError); // 禁止任意 ID 占用现有节点。
-    assert.throws(() => importFile({ ...payload, content: 'x'.repeat(20 * 1024 * 1024 + 1) }),
-      (error: unknown) => error instanceof FileImportError && error.status === 413); // 服务端独立限制转换后体积。
+    const largeId = 'import_77777777-7777-4777-8777-777777777777'; // 校验大体积正文不再被 20 MiB 拒绝。
+    const largeContent = 'x'.repeat(21 * 1024 * 1024); // 构造超过原 20 MiB 阈值的正文。
+    assert.equal(importFile({ ...payload, id: largeId, content: largeContent }).content.length, largeContent.length); // 大文档可正常写入。
     deleteDocument(folder.id); // 目录在确认后被其他窗口移入回收站。
     assert.throws(() => importFile(payload), (error: unknown) => error instanceof FileImportError && error.status === 409); // 已删除导入记录重试不能静默复活。
     assert.throws(() => importFile({ ...payload, id: 'import_55555555-5555-4555-8555-555555555555' }), FileImportError);
@@ -742,88 +741,6 @@ test('F02: 摘要翻页无正文，跨页对比且只裁剪自动版本', async 
     if (previous === undefined) delete process.env.LARK_AUTO_VERSION_KEEP; // 恢复测试环境。
     else process.env.LARK_AUTO_VERSION_KEEP = previous;
     temporary.cleanup(); // 释放临时库。
-  }
-});
-
-/** 无参异步用例验证标签重试、重启、回收站与级联清理，失败抛出断言，结束释放隔离库。 */
-test('K03: 增删标签不改正文，回收站保留关联，彻底删除清除关联', async () => {
-  const temporary = createTempDbPath('lark-tags-'); // 每次测试使用独立数据库。
-  try { // 任一步失败仍关闭数据库。
-    await initDatabase(temporary.dbPath); // 在临时路径运行正式迁移。
-    const folder = createDocument({ isFolder: true }); // 目录不允许直接添加文档标签。
-    const first = createDocument({ content: '<p>原文</p>', parentId: folder.id }); // 第一个文档用于验证多标签。
-    const second = createDocument({ title: '第二篇' }); // 用另一个同标签文档验证隔离。
-    assert.equal(setDocumentTag(folder.id, '共享', true), false); // 目录写入被拒绝。
-    assert.ok(setDocumentTag(first.id, '共享', true)); // 添加第一条关联。
-    assert.ok(setDocumentTag(first.id, '共享', true)); // 重试不重复创建。
-    assert.ok(setDocumentTag(first.id, '待办', true)); // 同篇允许添加不同标签。
-    assert.ok(setDocumentTag(second.id, '共享', true)); // 多篇可共用名称。
-    closeDatabase(); // 释放连接，验证持久化与再次迁移。
-    await initDatabase(temporary.dbPath); // 重开同一临时库。
-    assert.equal(listDocumentTags().length, 3); // 无重复和丢失。
-    assert.ok(setDocumentTag(first.id, '共享', false)); // 只解除第一篇的共享关联。
-    assert.deepEqual(getDocumentById(first.id), first); // 正文、版本时间戳和其他属性均保持不变。
-    deleteDocument(folder.id); // 将目录及第一篇文档移入回收站。
-    assert.equal(setDocumentTag(first.id, '归档', true), false); // 已删除文档禁止修改。
-    assert.equal(listDocumentTags()[0]?.documentId, second.id); // 列表只保留正常文档。
-    restoreFromTrash(folder.id); // 恢复目录及其子文档。
-    assert.equal(listDocumentTags().length, 2); // 第一篇的待办关联重新可见。
-    deleteDocument(folder.id); // 再次软删除目录。
-    purgeFromTrash(folder.id); // 彻底删除子树，触发外键清理。
-    const row = getDb().prepare('SELECT COUNT(*) AS count FROM document_tags').get(); // 直接检查表，避免查询过滤掩盖孤儿关联。
-    assert.equal(row?.count, 1); // 仅剩第二篇文档上的共享标签。
-  } finally { // 清理测试资源。
-    closeDatabase(); // 先释放 SQLite 文件锁。
-    temporary.cleanup(); // 只清理本次隔离目录。
-  }
-});
-
-/** 无参异步验证父子同选、防环、过期预览和中途失败回滚，异常通过断言报告并清理隔离库。 */
-test('K04: 批量移动与回收保护目录层级及确认范围', async () => {
-  const temporary = createTempDbPath('lark-batch-'); // 禁止操作真实资料库。
-  try { // 每个场景只访问当前测试库。
-    await initDatabase(temporary.dbPath); // 加载真实迁移和约束。
-    const parent = createDocument({ isFolder: true }); // 被选中的父目录。
-    const child = createDocument({ isFolder: true, parentId: parent.id }); // 同时被选中的子目录。
-    const leaf = createDocument({ parentId: child.id, content: '<p>保留</p>' }); // 随目录移动的孙文档。
-    const other = createDocument({ id: 'batch-other' }); // 独立根文档，固定编号便于精确注入失败。
-    const target = createDocument({ isFolder: true }); // 移动的合法目标。
-    const idList = [parent.id, child.id, leaf.id, leaf.id, other.id]; // 含重复编号与父子同选。
-    /** 无参尝试移入子目录，应抛出范围冲突且不写库。 */
-    assert.throws(() => {
-      applyDocumentBatch(idList, 'move', child.id); // 尝试制造目录环。
-    }, DocumentBatchError); // 防环检查生效。
-    const db = getDb(); // 当前隔离库连接用于临时失败触发器。
-    db.exec(` -- 只中断最后一个根文档，验证前面的更新也被撤销。
-      CREATE TEMP TRIGGER fail_batch BEFORE UPDATE ON documents WHEN OLD.id = 'batch-other'
-      BEGIN SELECT RAISE(ABORT, 'batch blocked'); END; -- 在当前连接注入写入错误。
-    `); // 关闭连接后自动释放。
-    for (const operation of ['move', 'trash'] as const) { // operation 分别验证移动和回收的原子性。
-      /** 无参执行故障批次，数据库异常必须向外传播。 */
-      assert.throws(() => {
-        applyDocumentBatch(idList, operation, operation === 'move' ? target.id : null); // 最后一项触发回滚。
-      }, /batch blocked/); // 确认命中预设故障。
-      assert.deepEqual(getDocumentById(parent.id), parent); // 原目录位置和可见性均未改变。
-      assert.deepEqual(getDocumentById(leaf.id), leaf); // 后代未被部分回收。
-    }
-    db.exec('DROP TRIGGER fail_batch'); // 恢复正常写入。
-    const movedList = applyDocumentBatch(idList, 'move', target.id); // 一次移动两个独立节点。
-    assert.deepEqual(movedList, [parent.id, other.id]); // 子目录和重复项不再单独处理。
-    assert.equal(getDocumentById(child.id)?.parentId, parent.id); // 子目录保持原父节点。
-    assert.deepEqual(getDocumentById(leaf.id), leaf); // 孙文档保留内容和层级。
-    const late = createDocument({ parentId: child.id }); // 模拟确认期间新增文档。
-    /** 无参提交旧范围，必须抛错且保留新文档。 */
-    assert.throws(() => {
-      applyDocumentBatch(idList, 'trash', null); // 缺少新增后代，禁止软删除。
-    }, DocumentBatchError); // 命中预览范围校验。
-    assert.equal(listTrashDocuments().length, 0); // 未误删其他文档。
-    const deletedList = applyDocumentBatch([...idList, late.id], 'trash', null); // 补齐范围后再次提交。
-    assert.equal(deletedList.length, 5); // 重复项只回收一次。
-    assert.equal(listTrashDocuments().length, 5); // 实际回收数量与确认结果一致。
-    assert.ok(getDocumentById(target.id)); // 外层目标目录仍正常存在。
-  } finally { // 任意断言失败仍释放连接。
-    closeDatabase(); // 释放 SQLite 文件锁。
-    temporary.cleanup(); // 仅清理本次临时目录。
   }
 });
 

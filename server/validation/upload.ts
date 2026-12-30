@@ -14,10 +14,7 @@ export function parseImage(dataUrl: unknown): ImageResult {
   } // 匹配结束
 
   const ext = match[1].toLowerCase().replace('jpeg', 'jpg'); // 仅从白名单生成后缀，不使用客户端文件名。
-  const payload = match[2]; // 提取编码部分，先检查解码后字节数再分配内存。
-  if (Buffer.byteLength(payload, 'base64') > 10 * 1024 * 1024) { // 单图上限为 10 MiB。
-    return { error: '单张图片不能超过 10 MiB', tooLarge: true }; // 返回首个错误，停止解码。
-  }
+  const payload = match[2]; // 提取 Base64 编码部分，已取消图片体积限制。
   const buffer = Buffer.from(payload, 'base64'); // 解码后核对规范编码与容器标识。
   const header = buffer.toString('hex', 0, 16); // 读取前 16 字节，覆盖 PNG 的 IHDR 标记。
   const valid = (ext === 'png' && header === '89504e470d0a1a0a0000000d49484452' && buffer.length >= 45) // PNG 必须含标准签名与首块标识。

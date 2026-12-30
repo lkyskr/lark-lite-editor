@@ -98,7 +98,7 @@ onBeforeUnmount(() => {
           <div>
             <h2 id="document-import-title">导入文档</h2>
             <p class="document-import-subtitle">
-              支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，单个 5 MiB，合计 20 MiB。
+              支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，不限文件大小。
             </p>
           </div>
         </div>

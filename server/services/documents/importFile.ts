@@ -33,10 +33,6 @@ export function importFile(input: unknown): DbDocument {
     || !(body.parentId === null || typeof body.parentId === 'string')) {
     throw new FileImportError('导入字段无效，标题最多 500 个字符');
   }
-  // 转换后的正文另限 20 MiB，容纳纯文本实体转义的膨胀，并低于全局 25 MiB 请求限制。
-  if (Buffer.byteLength(body.content, 'utf8') > 20 * 1024 * 1024) {
-    throw new FileImportError('转换后的文档不能超过 20 MiB', 413);
-  }
   const existing = getDocumentById(body.id); // 网络响应丢失后的重试返回原结果，不再次创建。
   if (existing && existing.isFolder === isFolder) { // 重试只允许复用同一类型的导入记录。
     return existing;

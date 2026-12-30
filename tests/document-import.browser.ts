@@ -2,7 +2,7 @@
 import { createApp, h, nextTick } from 'vue'; // 渲染实际组件并等待响应式 DOM 更新。
 import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 不复制模板或导入控制逻辑。
 import { useDocumentImport } from '@/features/documents/useDocumentImport'; // 覆盖生产队列及监听的完整生命周期。
-import { convertImportFile, validateImportFile, IMPORT_FILE_BYTES } from '@/features/documents/importFiles'; // 覆盖类型与大小边界。
+import { convertImportFile, validateImportFile } from '@/features/documents/importFiles'; // 覆盖类型与空文件边界。
 import { htmlToMarkdown } from '@/features/documents/editor/markdown'; // 从实际编辑器 HTML 导出，再经文件导入入口回读。
 import type { DocItem } from '@/types/document'; // 模拟 API 返回的明确结构。
 import '@/styles/common/theme.css'; // 使用实际明暗主题变量。
@@ -89,8 +89,7 @@ async function runImportChecks(): Promise<void> {
   app.mount(root);
   controller.start(); // 与工作区组件相同的显式启动入口。
   try {
-    verify(!validateImportFile({ name: '边界.MD', size: IMPORT_FILE_BYTES }), '单文件边界或大写扩展名被拒绝');
-    verify(Boolean(validateImportFile({ name: '超限.md', size: IMPORT_FILE_BYTES + 1 })), '超限未拒绝');
+    verify(!validateImportFile({ name: '边界.MD', size: 100 * 1024 * 1024 }), '大文件或大写扩展名不应被拒绝');
     verify(Boolean(validateImportFile({ name: '空.txt', size: 0 })), '空文件未拒绝');
     let encodingRejected = false; // 非法 UTF-8 必须失败而非乱码创建。
     try {
@@ -163,13 +162,10 @@ async function runImportChecks(): Promise<void> {
     verify(Boolean(submitButton?.disabled), '无可导入文件时公共按钮未透传禁用属性');
     verify(controller.pendingCount.value === 0 && controller.itemList.value.every((item) => item.status === 'invalid'), '数量超限未拒绝');
     controller.close();
-    const largeFile = new File(['占位'], '大.md'); // 只伪造 size 元数据，避免为体积边界测试分配 20 MiB 内存。
-    Object.defineProperty(largeFile, 'size', { value: IMPORT_FILE_BYTES });
-    controller.openFiles([largeFile, largeFile, largeFile, largeFile]);
-    verify(controller.pendingCount.value === 4, '合计 20 MiB 边界被拒绝');
-    controller.close();
+    const largeFile = new File(['占位'], '大.md'); // 伪造超大 size 元数据，验证已取消单文件及整批体积限制。
+    Object.defineProperty(largeFile, 'size', { value: 50 * 1024 * 1024 });
     controller.openFiles([largeFile, largeFile, largeFile, largeFile, plain]);
-    verify(controller.pendingCount.value === 0, '合计超限未拒绝');
+    verify(controller.pendingCount.value === 5, '取消大小限制后大文件批次应全部允许导入');
     controller.close();
     const internalDrag = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() });
     root.dispatchEvent(internalDrag);

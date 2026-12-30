@@ -2,12 +2,8 @@
 import { markdownToHtml } from './editor/markdown'; // 复用既有 Markdown 标题及正文规则。
 import { cleanClipboardHTML } from '@/extensions/Clipboard'; // 清理转换结果中意外生成的事件和外部样式。
 
-/** 单文件源字节数上限：5 MiB，避免大文本阻塞编辑器。 */
-export const IMPORT_FILE_BYTES = 5 * 1024 * 1024;
 /** 一次最多确认 50 个文件，避免无界文件队列。 */
 export const IMPORT_FILE_COUNT = 50;
-/** 单批源文件字节数合计上限：20 MiB，逐项提交而非一个巨型请求。 */
-export const IMPORT_TOTAL_BYTES = 20 * 1024 * 1024;
 
 /** file 为外部文件；返回拒绝原因，空字符串表示可进入文本读取。 */
 export function validateImportFile(file: Pick<File, 'name' | 'size'>): string {
@@ -17,7 +13,7 @@ export function validateImportFile(file: Pick<File, 'name' | 'size'>): string {
   if (!file.size) {
     return '文件为空'; // 空文件不创建无意义文档。
   }
-  return file.size > IMPORT_FILE_BYTES ? '单文件不能超过 5 MiB' : ''; // 边界值可接受，超出拒绝。
+  return ''; // 已取消文件体积上限，非空且格式正确即可导入。
 }
 
 /**
