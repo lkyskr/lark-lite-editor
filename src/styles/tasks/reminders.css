@@ -24,6 +24,16 @@
 .reminder-section { /* 提醒中心分组块 */
   margin-bottom: 14px; /* 底部留白 */
 }
+.reminder-section-head { /* 提醒中心分组标题与右侧批量清除按钮行 */
+  display: flex; /* 横向排布标题与操作按钮 */
+  align-items: center; /* 垂直居中对齐 */
+  justify-content: space-between; /* 左右两端对齐 */
+  gap: 8px; /* 按钮间距 */
+  margin-bottom: 8px; /* 与下方列表间距 */
+}
+.reminder-section-head .reminder-section-title { /* 标题行内的分组小标题清除下边距 */
+  margin: 0; /* 由父级控制行间距 */
+}
 .reminder-section-title { /* 分组小标题 */
   margin: 0 0 8px; /* 底部留白 */
   font-size: 13px; /* 字号 */

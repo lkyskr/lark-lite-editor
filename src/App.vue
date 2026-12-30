@@ -310,6 +310,7 @@ const {
   handleOpenReminderTask, // 从提醒定位任务详情方法。
   handleCompleteTaskFromReminder, // 从提醒直接完成任务方法。
   handleSnoozeTaskFromReminder, // 从提醒延后 10 分钟方法。
+  handleClearTriggeredReminders, // 批量清除已触发提醒方法（TASK-10）。
   handleEnableDesktopNotification, // 请求开启桌面通知权限方法。
   handlePreviewReminderToast, // 预览站内提醒浮窗方法。
 } = useTasks(activeView, handleSwitchAppModule);
@@ -1106,6 +1107,7 @@ onBeforeUnmount(() => {
       @open-task="handleOpenReminderTask"
       @complete-task="handleCompleteTaskFromReminder"
       @snooze-task="handleSnoozeTaskFromReminder"
+      @clear-triggered="handleClearTriggeredReminders"
       @preview-toast="handlePreviewReminderToast"
     />
 

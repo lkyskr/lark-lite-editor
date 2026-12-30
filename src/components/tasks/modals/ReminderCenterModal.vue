@@ -19,8 +19,14 @@ const emit = defineEmits<{ // 声明弹窗派发事件
   (e: 'open-task', taskId: string, planVersion?: number): void; // 打开对应任务详情
   (e: 'complete-task', taskId: string, planVersion?: number): void; // 直接完成任务
   (e: 'snooze-task', taskId: string, planVersion?: number): void; // 10 分钟后再提醒
+  (e: 'clear-triggered'): void; // 批量清除全部已触发提醒记录（不删除原任务 TASK-10）
   (e: 'preview-toast'): void; // 预览右下角提醒弹窗
 }>(); // Emits 结束
+
+const visibleInbox = computed<ReminderInboxItem[]>(() => { // 过滤已触发提醒列表，自动排除已完成或已删除任务（TASK-10）
+  const activeTaskIdSet = new Set(props.tasks.filter((t) => t.completedAt === null).map((t) => t.id)); // 仅保留未完成任务编号集合
+  return props.inbox.filter((item) => activeTaskIdSet.has(item.taskId)); // 过滤掉已完成任务提醒
+}); // visibleInbox 结束
 
 const upcomingTasks = computed<TaskItem[]>(() => { // 筛选所有未完成且未来待触发的提醒任务
   return props.tasks // 遍历任务
@@ -70,10 +76,21 @@ const desktopStatusLabel = computed<string>(() => { // 生成系统通知状态�
       </div>
 
       <div class="reminder-section">
-        <h4 class="reminder-section-title">最近触发的提醒（{{ inbox.length }}）</h4>
-        <div v-if="inbox.length === 0" class="reminder-empty">暂无已触发的提醒记录</div>
+        <div class="reminder-section-head">
+          <h4 class="reminder-section-title">最近触发的提醒（{{ visibleInbox.length }}）</h4>
+          <button
+            v-if="visibleInbox.length > 0"
+            type="button"
+            class="topbar-action-btn"
+            title="批量清除已触发的提醒记录（不删除原任务）"
+            @click="emit('clear-triggered')"
+          >
+            清除已触发提醒
+          </button>
+        </div>
+        <div v-if="visibleInbox.length === 0" class="reminder-empty">暂无已触发的提醒记录</div>
         <div v-else class="reminder-list">
-          <div v-for="item in inbox" :key="item.key" :class="['reminder-row', { 'is-unread': !item.read }]">
+          <div v-for="item in visibleInbox" :key="item.key" :class="['reminder-row', { 'is-unread': !item.read }]">
             <div class="reminder-row-main" @click="emit('open-task', item.taskId, item.planVersion)">
               <div class="reminder-row-title">{{ item.taskTitle }}</div>
               <div class="reminder-row-meta">

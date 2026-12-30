@@ -242,8 +242,11 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
     try { // 提交状态变更
       const updated = await updateTaskApi(payload.task.id, { completed: payload.completed }); // 持久化到 SQLite
       tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地状态
-      if (payload.completed && activeToast.value?.taskId === payload.task.id) { // 完成任务时收起对应提醒弹窗
-        activeToast.value = null; // 隐藏弹窗
+      if (payload.completed) { // 完成任务时从已触发列表移除并收起对应提醒弹窗（TASK-10）
+        reminderInbox.value = reminderInbox.value.filter((entry) => entry.taskId !== payload.task.id); // 已完成任务不出现在提醒收件箱
+        if (activeToast.value?.taskId === payload.task.id) { // 收起对应浮窗
+          activeToast.value = null; // 隐藏弹窗
+        }
       } // 收起结束
       taskNowMs.value = Date.now(); // 同步时间基准
     } catch (err) { // 异常处理
@@ -335,6 +338,7 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
     try { // 提交完成
       const updated = await updateTaskApi(taskId, { completed: true }); // 标记完成并取消提醒
       tasks.value = tasks.value.map((item) => (item.id === updated.id ? updated : item)); // 更新任务列表
+      reminderInbox.value = reminderInbox.value.filter((entry) => entry.taskId !== taskId); // 已完成任务从提醒中心移除（TASK-10）
       if (activeToast.value?.taskId === taskId) activeToast.value = null; // 关闭弹窗
       showMessage(`已完成任务「${updated.title}」`, 'success'); // 成功提示
     } catch (err) { // 异常处理
@@ -356,6 +360,22 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
       showMessage(err instanceof Error ? err.message : '设置稍后提醒失败', 'error'); // 错误提示
     } // 捕获结束
   } // 稍后提醒结束
+
+  /**
+   * 批量清除所有已触发的提醒记录（标记服务端已读并清空收件箱，不删除原任务 TASK-10）
+   */
+  async function handleClearTriggeredReminders(): Promise<void> {
+    const snapshot = [...reminderInbox.value]; // 复制当前已触发提醒快照。
+    if (snapshot.length === 0) { // 无记录时无需操作。
+      return; // 直接返回。
+    }
+    reminderInbox.value = []; // 立即清空站内已触发提醒列表。
+    activeToast.value = null; // 同步收起右下角提醒浮窗。
+    await Promise.allSettled( // 批量通知服务端标记已读，避免刷新后重复拉取。
+      snapshot.map((entry) => markTaskReminderReadApi(entry.taskId, entry.planVersion)), // 逐条上报已读状态。
+    );
+    showMessage(`已清除 ${snapshot.length} 条已触发提醒`, 'success'); // 提示清除完成且原任务保留。
+  }
 
   /**
    * 用户在提醒中心主动点击开启浏览器桌面通知权限
@@ -411,6 +431,6 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
     } // 分支结束
   } // 预览弹窗结束
   return {
-    tasks, taskLists, taskScope, taskSubTab, taskStatusFilter, taskGroupMode, taskSearchQuery, taskNowMs, tasksWorkspaceRef, reminderCenterOpen, reminderInbox, desktopNotifPermission, activeToast, unreadReminderCount, refreshTasksData, handleSelectTaskScope, handleCreateTaskList, handleRenameTaskList, handleArchiveTaskList, handleDeleteTaskList, handleQuickCreateTask, handleInlineUpdateTask, handleCreateAndAssignList, handleDeleteTask, handleToggleTaskComplete, handleClaimedReminders, markReminderReadLocal, handleOpenReminderTask, handleCompleteTaskFromReminder, handleSnoozeTaskFromReminder, handleEnableDesktopNotification, handlePreviewReminderToast
+    tasks, taskLists, taskScope, taskSubTab, taskStatusFilter, taskGroupMode, taskSearchQuery, taskNowMs, tasksWorkspaceRef, reminderCenterOpen, reminderInbox, desktopNotifPermission, activeToast, unreadReminderCount, refreshTasksData, handleSelectTaskScope, handleCreateTaskList, handleRenameTaskList, handleArchiveTaskList, handleDeleteTaskList, handleQuickCreateTask, handleInlineUpdateTask, handleCreateAndAssignList, handleDeleteTask, handleToggleTaskComplete, handleClaimedReminders, markReminderReadLocal, handleOpenReminderTask, handleCompleteTaskFromReminder, handleSnoozeTaskFromReminder, handleClearTriggeredReminders, handleEnableDesktopNotification, handlePreviewReminderToast
   }; // 仅暴露装配和模板所需接口。
 }
