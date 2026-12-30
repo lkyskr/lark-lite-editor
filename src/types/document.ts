@@ -61,7 +61,9 @@ export interface SlashCommandItem { // 导出斜杠命令项接口
 export type CalloutTheme = 'blue' | 'yellow' | 'green' | 'red' | 'gray'; // 导出高亮块五种语义主题联合类型
 
 /** 可重试的单个导入节点，复用文档编号、名称、正文及父目录字段。 */
-export type ImportNodeReqParams = Pick<DocItem, 'id' | 'title' | 'content' | 'parentId'>; // 单文件导入节点载荷。
+export interface ImportNodeReqParams extends Pick<DocItem, 'id' | 'title' | 'content' | 'parentId'> {
+  isFolder?: boolean; // 仅导入路径中的目录为真，普通文件沿用原契约。
+}
 
 /** 一项文件在确认、读取、提交及结果展示期间的全部状态。 */
 export interface DocumentImportItem {

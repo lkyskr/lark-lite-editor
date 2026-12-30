@@ -1,6 +1,11 @@
 /** 管理全局文件拖入、确认和串行导入；组件显式启动和释放监听。 */
 import { computed, ref } from 'vue'; // 响应式状态归属当前工作区实例。
 import { fetchDocumentsApi, submitImportNode } from '@/api/documentApi'; // 统一从 src/api/ 引入文档与导入接口。
+import {
+  collectDroppedFolderFiles, // 递归读取拖入文件夹的全部文件并绑定相对路径。
+  type DroppedFileSystemEntry, // 浏览器拖拽文件系统条目接口。
+} from './droppedFolder'; // 引入拖入目录递归收集工具。
+import { createFolderImport } from './folderImport'; // 目录层级和相对资源仅在文件夹导入批次内启用。
 import type { DocumentImportItem, DocumentImportOptions } from '@/types/document'; // 统一从 src/types/ 引入文档导入类型定义。
 import { convertImportFile, validateImportFile, IMPORT_FILE_COUNT } from './importFiles'; // 共享边界及转换规则。
 import { showMessage } from '@/utils/ui/message'; // 未打开导入窗口时也能显示操作被阻止的原因。
@@ -15,6 +20,7 @@ export function useDocumentImport(options: DocumentImportOptions) {
   const errorMessage = ref(''); // 批次或目录级错误，区别于单文件失败原因。
   let enterDepth = 0; // 嵌套 dragenter/dragleave 深度，防止经过子元素时闪烁。
   let disposed = false; // 卸载后不把旧响应写回工作区。
+  let folderImport: ReturnType<typeof createFolderImport> | null = null; // 仅在文件夹批次内持有目录与图片重试缓存。
   const completedCount = computed(() => itemList.value.filter((item) => item.status === 'success').length); // 实际成功数。
   const processedCount = computed(() => itemList.value.filter((item) => ['success', 'error', 'invalid'].includes(item.status)).length); // 实际已处理数。
   const pendingCount = computed(() => itemList.value.filter((item) => ['ready', 'error'].includes(item.status)).length); // 可提交和重试数。
@@ -25,18 +31,27 @@ export function useDocumentImport(options: DocumentImportOptions) {
     dropVisible.value = false;
   }
 
-  /** fileList 来自文件选择或拖入；打开确认界面，无返回值，确认前不写入。 */
-  function openFiles(fileList: File[]): void {
+  /** fileList 来自文件选择或拖入，folder 为真时保留目录结构；打开确认界面，无返回值，确认前不写入。 */
+  function openFiles(fileList: File[], folder = false): void {
     if (importLoading.value || importVisible.value || options.isBlocked()) {
       errorMessage.value = '请先完成当前导入、关闭导入窗口或等待数据操作结束'; // 不替换已有队列，也不遗失待重试文件。
       showMessage(errorMessage.value, 'error'); // 工作区加载或备份期间没有导入弹窗，使用公共提示反馈。
       return;
     }
     selectedParentId.value = options.getDefaultParentId(); // 导入位置不会随异步读取期间的页面切换漂移。
-    const batchError = fileList.length > IMPORT_FILE_COUNT ? '每批最多 50 个文件，请分批导入' : ''; // 仅限制单批文件数量，已取消文件大小限制。
+    /** file 为选择器或拖入提供的原始文件，返回是否作为文档展示，文件夹中忽略其他格式。 */
+    const documentList = fileList.filter((file) => {
+      return !folder || /\.(md|markdown|txt)$/i.test(file.name); // 普通拖入仍列出不支持的文件。
+    });
+    if (folder && !documentList.length) { // 目录中无可用文档时不建立空队列。
+      showMessage('文件夹中没有 Markdown 或 TXT 文档', 'error'); // 不上传孤立图片。
+      return; // 保留原资料库。
+    }
+    const batchError = documentList.length > IMPORT_FILE_COUNT ? '每批最多 50 个文件，请分批导入' : ''; // 仅限制单批文件数量，已取消文件大小限制。
+    folderImport = folder && !batchError ? createFolderImport(fileList, options.onCreated) : null; // 普通导入不解析相邻资源。
     errorMessage.value = batchError; // 整批超限时阻断读取。
     /** file 为待导入文档，返回带固定编号、校验状态与提示的列表项，不读取文件内容。 */
-    itemList.value = fileList.map((file) => { // 逐项生成待确认导入条目。
+    itemList.value = documentList.map((file) => { // 只列出文档，不把图片误建成独立文档。
       const message = batchError || validateImportFile(file); // 每项独立保留拒绝原因。
       return { id: `import_${crypto.randomUUID()}`, file, status: message ? 'invalid' : 'ready', message }; // 生成稳定重试编号并保留原文件和校验结果。
     });
@@ -57,6 +72,8 @@ export function useDocumentImport(options: DocumentImportOptions) {
       return;
     }
     importVisible.value = false;
+    folderImport?.dispose(); // 弹窗关闭后释放文件夹中的图片索引。
+    folderImport = null; // 下一批次不得复用原路径。
     itemList.value = []; // 主动释放 File 引用及转换结果。
     errorMessage.value = '';
   }
@@ -84,7 +101,10 @@ export function useDocumentImport(options: DocumentImportOptions) {
         item.status = 'importing';
         item.message = '';
         try {
-          const converted = convertImportFile(item.file.name, await item.file.arrayBuffer()); // 读取并转换待导入文档。
+          const converted = folderImport // 仅文件夹导入批次读取相对路径图片。
+            ? await folderImport.convert(item.file) // 重新关联图片后复用单文件转换。
+            : convertImportFile(item.file.name, await item.file.arrayBuffer()); // 普通文件不读取相邻资源。
+          const destination = folderImport ? await folderImport.getParentId(item.file, parentId) : parentId; // 仅转换成功后建立所需目录。
           if (disposed || options.isBlocked()) {
             item.status = 'error';
             item.message = '导入已暂停，请重试';
@@ -94,7 +114,7 @@ export function useDocumentImport(options: DocumentImportOptions) {
             id: item.id, // 本批次固定编号。
             title: converted.title, // 按首行标题或文件名命名。
             content: converted.content, // 已过滤的 HTML 正文。
-            parentId, // 用户指定的目标目录。
+            parentId: destination, // 相对目录最终位置或用户指定的直接目标。
           });
           item.created = created; // 记录服务端实际创建结果。
           item.status = 'success';
@@ -157,15 +177,41 @@ export function useDocumentImport(options: DocumentImportOptions) {
     }
   }
 
-  /** event 为松开事件；同步获取 File，避免事件结束后受保护的数据失效。 */
+  /** event 为松开事件；同步获取 File 与目录条目，避免事件结束后受保护的数据失效。 */
   function handleDrop(event: DragEvent): void {
     resetDrag();
     if (!isDocumentDrag(event)) {
       return;
     }
     event.preventDefault();
-    event.stopPropagation(); // 文档文件不落入当前正文或目录内部拖放处理器。
-    openFiles(Array.from(event.dataTransfer?.files ?? []));
+    event.stopPropagation(); // 文档与文件夹不落入当前正文或目录内部拖放处理器。
+    const transfer = event.dataTransfer; // 读取拖拽传输对象。
+    const fallbackFiles = Array.from(transfer?.files ?? []); // 同步保存普通文件列表作为非目录拖入的默认数据。
+    const entryList: DroppedFileSystemEntry[] = []; // 同步收集支持 webkitGetAsEntry 的文件系统条目。
+    if (transfer?.items) { // 仅在浏览器暴露 DataTransferItemList 时检测目录条目。
+      for (const item of Array.from(transfer.items)) { // 遍历每一项拖入数据。
+        const getter = (item as DataTransferItem & { webkitGetAsEntry?: () => DroppedFileSystemEntry | null }).webkitGetAsEntry; // 读取主流浏览器通用的目录探测接口。
+        const entry = typeof getter === 'function' ? getter.call(item) : null; // 同步获取条目，异步后将失效。
+        if (entry) { // 记录有效文件或目录条目。
+          entryList.push(entry); // 加入待检测集合。
+        }
+      }
+    }
+    if (entryList.some((entry) => entry.isDirectory)) { // 存在至少一个目录时按文件夹导入模式递归收集文件。
+      void collectDroppedFolderFiles(entryList)
+        .then((collectedFiles) => { // 收集完成后在组件未卸载时进入文件夹导入确认弹窗。
+          if (!disposed) { // 避免卸载后触发界面状态变更。
+            openFiles(collectedFiles, true); // 保留目录层级与相对路径图片索引。
+          }
+        })
+        .catch((error) => { // 读取目录失败时通过统一提示反馈。
+          if (!disposed) { // 仅在存活期间提示错误。
+            showMessage(error instanceof Error ? error.message : '读取拖入的文件夹失败，请重试', 'error'); // 展示可读原因。
+          }
+        });
+      return; // 交由异步目录遍历结果触发确认弹窗。
+    }
+    openFiles(fallbackFiles, false); // 纯文件拖入保持原有同步导入流程。
   }
 
   /** event 为键盘事件，Esc 取消全局拖拽提示；确认弹窗由组件管理关闭。 */
@@ -196,6 +242,8 @@ export function useDocumentImport(options: DocumentImportOptions) {
     window.removeEventListener('dragend', resetDrag, true);
     window.removeEventListener('blur', resetDrag);
     window.removeEventListener('keydown', handleKeyDown, true);
+    folderImport?.dispose(); // 卸载时取消尚未结束的图片上传。
+    folderImport = null; // 丢弃本次路径缓存。
     resetDrag();
     itemList.value = [];
   }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { getFolderOptions } from '@/features/documents/folderOptions'; // 生成目标目录路径选项。
+import { getImportRelativePath } from '@/features/documents/droppedFolder'; // 统一读取文件夹选择器或拖入文件夹的相对路径。
 /** 全局拖入提示与导入确认界面，业务队列由工作区 Hook 提供。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 弹窗焦点和展示派生值留在组件。
 import {
@@ -83,8 +84,8 @@ onBeforeUnmount(() => {
       <span class="document-drop-icon">
         <Upload :size="28" />
       </span>
-      <strong>松开以导入文档</strong>
-      <span>支持 Markdown（.md / .markdown）与 TXT，松开后确认导入位置</span>
+      <strong>松开以导入文档或文件夹</strong>
+      <span>支持 Markdown（.md / .markdown）、TXT 及本地文件夹，松开后确认导入位置</span>
     </div>
   </div>
   <!-- dialog 常驻，打开时再由浏览器管理焦点，避免首次拖入丢失模态引用。 -->
@@ -98,7 +99,11 @@ onBeforeUnmount(() => {
           <div>
             <h2 id="document-import-title">导入文档</h2>
             <p class="document-import-subtitle">
-              支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，不限文件大小。
+              {{
+                itemList[0] && getImportRelativePath(itemList[0].file)
+                  ? '保留目录结构，仅上传文档中独立成行的相对路径图片；重名会自动追加序号。'
+                  : '支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，不限文件大小。'
+              }}
             </p>
           </div>
         </div>
@@ -160,8 +165,8 @@ onBeforeUnmount(() => {
 
             <div class="document-import-file-main">
               <div class="document-import-file-top">
-                <strong class="document-import-file-name" :title="item.file.webkitRelativePath || item.file.name">
-                  {{ item.file.webkitRelativePath || item.file.name }}
+                <strong class="document-import-file-name" :title="getImportRelativePath(item.file) || item.file.name">
+                  {{ getImportRelativePath(item.file) || item.file.name }}
                 </strong>
                 <span class="document-import-file-size">{{ formatByteSize(item.file.size) }}</span>
               </div>

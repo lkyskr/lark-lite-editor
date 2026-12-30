@@ -1,6 +1,7 @@
 /** 单批文件夹导入会话，只解析用户选中的相对路径，不向任意文件系统路径或远端发请求。 */
 import { submitImportNode, uploadImageApi } from '@/api/documentApi'; // 复用导入与图片上传接口。
 import type { DocItem } from '@/types/document'; // 目录创建完成后通知工作区登记。
+import { getImportRelativePath } from './droppedFolder'; // 复用标准化相对路径读取工具。
 import { convertImportFile } from './importFiles'; // 沿用单文件编码、Markdown 和属性清理规则。
 
 /** 以文档路径 documentPath 为基准解析引用 reference，返回所选目录内的路径，越界或无法解码时返回空字符串。 */
@@ -52,9 +53,10 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
   const directoryIds = new Map<string, string>(); // 按目标目录编号与原始分段生成稳定导入编号。
   const createdIds = new Set<string>(); // 跳过已确认存在的目录，失败请求可重试。
   const controller = new AbortController(); // 关闭队列时停止后续图片传输。
-  for (const file of fileList) { // file 为目录选择器提供的文件，不接受外部路径。
-    if (/\.(?:png|jpe?g|gif|bmp|webp)$/i.test(file.name)) { // 与服务端位图类型保持一致。
-      images.set(file.webkitRelativePath, file); // 暂存引用，不读取内容。
+  for (const file of fileList) { // file 为目录选择器或拖入提供的文件，不接受外部路径。
+    const relativePath = getImportRelativePath(file); // 统一读取标准化相对路径。
+    if (relativePath && /\.(?:png|jpe?g|gif|bmp|webp)$/i.test(file.name)) { // 与服务端位图类型保持一致。
+      images.set(relativePath, file); // 暂存引用，不读取内容。
     }
   }
 
@@ -67,6 +69,7 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); // 错误编码在写入任何资源前拒绝。
     const lineList = text.replace(/\r\n/g, '\n').split('\n'); // 按现有围栏语义逐行扫描。
     const missing = new Set<string>(); // 记录不能在本次目录内找到的引用。
+    const documentPath = getImportRelativePath(file); // 读取当前文档在导入目录内的相对路径。
     let importedImageCount = 0; // 统计当前文档内成功关联的本地图片次数。
     let inCode = false; // 忽略代码示例中的图片标记。
     for (const [index, line] of lineList.entries()) { // index 为当前行号，line 是原始 Markdown 行。
@@ -78,7 +81,7 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
       if (!match || match[2].startsWith('/uploads/')) { // 原库上传路径无需重新上传。
         continue; // 普通正文也不做修改。
       }
-      const path = resolveImagePath(file.webkitRelativePath, match[2]); // 只允许解析到本批选择范围。
+      const path = documentPath ? resolveImagePath(documentPath, match[2]) : ''; // 只允许解析到本批选择范围。
       const image = images.get(path); // 不尝试请求远端图片。
       if (!image) { // 缺失资源仍保留 Markdown 引用文本。
         missing.add(match[2]); // 反馈未导入的具体路径。
@@ -105,7 +108,11 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
   /** 从 targetId 开始建立 file 的相对目录链，返回最终目录编号，创建失败时保留已成功父目录以便重试。 */
   async function getParentId(file: File, targetId: string | null): Promise<string | null> {
     let parentId = targetId; // 当前正要创建的目录所属位置。
-    for (const title of file.webkitRelativePath.split('/').slice(0, -1)) { // title 为从所选根目录到文件所在目录的分段。
+    const relativePath = getImportRelativePath(file); // 读取当前文件的相对目录路径。
+    for (const title of relativePath.split('/').slice(0, -1)) { // title 为从所选根目录到文件所在目录的分段。
+      if (!title) { // 跳过空分段，兼容混合拖入的顶层单文件。
+        continue; // 直接留在当前目标目录。
+      }
       if (controller.signal.aborted) { // 工作区已卸载。
         throw new Error('文件夹导入已停止'); // 不再创建后续目录。
       }
