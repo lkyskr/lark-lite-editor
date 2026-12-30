@@ -170,6 +170,7 @@ npm run dev:server
 
 ## 项目目录
 
+- [desktop/](desktop/README.md) · Windows 便携版构建入口与开发状态
 - [.agents/](.agents/README.md) · 开发助手配置
 - [docs/](docs/README.md) · 设计与验证资料
 - [scripts/](scripts/README.md) · 维护脚本

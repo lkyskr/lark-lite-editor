@@ -1,6 +1,9 @@
 # 依赖与构建产物
 node_modules/
 dist/
+.desktop-build/
+release/
+userData/
 *.tsbuildinfo
 
 # 本地真实数据、数据库与备份目录（严禁提交到源码仓库）

@@ -1,6 +1,9 @@
 /** 本地服务入口，负责中间件顺序、路由装配与进程生命周期。 */
 import express from 'express'; // 创建本地 HTTP 服务。
+import path from 'node:path'; // 解析桌面版前端构建目录。
+import type { Server } from 'node:http'; // 声明桌面宿主持有的服务句柄类型。
 import { initDatabase, closeDatabase, UPLOADS_DIR } from './db'; // 统一管理连接和静态图片目录。
+export { closeDatabase } from './db'; // 供桌面宿主在请求结束后复用原连接关闭入口。
 import { log } from './logger'; // 记录启动和退出事件。
 import { startBackupSchedule } from './services/storage/backupSchedule'; // 监听成功后启动备份调度。
 import { healthRouter } from './routes/health'; // 健康检查。
@@ -27,10 +30,14 @@ app.use(backupsRouter); // 挂载备份与恢复接口。
 app.use(tasksRouter); // 挂载任务与清单接口。
 app.use(remindersRouter); // 挂载任务提醒接口。
 
+if (process.env.LARK_CLIENT_DIR) { // 仅桌面宿主显式指定时提供同源前端，保持开发代理行为。
+  app.use(express.static(path.resolve(process.env.LARK_CLIENT_DIR))); // 从构建目录提供离线界面，不读取工作目录资源。
+}
+
 /**
  * 先初始化原生 SQLite 数据库引擎，再启动 Express 本地监听服务并注册优雅退出钩子（D06）
  */
-async function startServer(): Promise<void> { // 定义异步启动函数
+export async function startServer(): Promise<Server> { // 无参数；初始化并返回监听句柄，数据库初始化失败时拒绝 Promise。
   await initDatabase(); // 加载并初始化原生 SQLite 3 数据库与表结构
   let timer: ReturnType<typeof setInterval> | undefined; // 仅启用定时备份时持有计时器，停服前释放。
   const server = app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
@@ -56,9 +63,13 @@ async function startServer(): Promise<void> { // 定义异步启动函数
 
   process.on('SIGINT', () => shutdown('SIGINT')); // 响应 Ctrl+C 中断信号
   process.on('SIGTERM', () => shutdown('SIGTERM')); // 响应终止信号
+  return server; // 将服务生命周期交给桌面宿主或原有命令行信号管理。
 } // 启动函数结束
 
-void startServer().catch((error: unknown) => { // 捕获数据库初始化异常，避免默认输出原始堆栈。
-  log('error', '启动服务失败', error); // 记录脱敏原因供重启后排查。
-  process.exitCode = 1; // 让调用方识别启动失败。
-});
+if (process.env.LARK_DESKTOP !== '1') { // 桌面宿主显式启动服务，避免模块导入导致重复监听。
+  /** error 为初始化异常；记录脱敏原因并设置失败退出码，不返回业务值。 */
+  void startServer().catch((error: unknown) => { // 捕获数据库初始化异常，避免默认输出原始堆栈。
+    log('error', '启动服务失败', error); // 记录脱敏原因供重启后排查。
+    process.exitCode = 1; // 让调用方识别启动失败。
+  });
+}
