@@ -218,6 +218,10 @@ export function markdownToHtml(markdown: string): { title: string; html: string 
       htmlBlocks.push(`<img src="${image[2]}" alt="${escapeAttribute(image[1])}">`); // 使用受限上传路径并转义描述。
       continue; // 不再按普通超链接解释。
     }
+    if (/^!\[[^\]]*\]\([^)]+\)$/.test(trimmed)) { // 未上传的图片不能直接加载，也不能丢弃原始路径。
+      htmlBlocks.push(`<p>${escapeAttribute(trimmed)}</p>`); // 以可读的 Markdown 文本保留引用。
+      continue; // 避免后续链接清理移除相对路径。
+    }
 
     const marker = trimmed.match(/^>\s*\[!(NOTE|TIP|WARNING|CAUTION)\]$/i); // 匹配单独成行的标准提示标识。
     if (marker && rawLines[i + 1]?.trimStart().startsWith('>')) { // 缺少内容时保留普通引用语义。

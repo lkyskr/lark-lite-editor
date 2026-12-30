@@ -1,5 +1,7 @@
 /** 文档领域的批量变更、反向链接和标签接口，传输和错误解析沿用统一客户端。 */
 import { request, readJson } from '../../api/client'; // 支持主动取消，不在传输层弹出界面提示。
+import type { DocItem } from '../../types/document'; // 导入响应返回新建的文档或文件夹。
+import type { ImportNodeReqParams } from './types'; // 单项导入重试复用同一编号。
 import type { DocumentBatchReqParams, DocumentBatchResInfo } from './types'; // 明确批量变更的确认范围与服务端结果。
 import type { BacklinkSourceResInfo } from './types'; // 显式约束分页响应，不跨端导入运行时代码。
 import type { DocumentTagResInfo, DocumentTagReqParams, DocumentTagChangeResInfo } from './types'; // 约束标签读写契约。
@@ -14,6 +16,19 @@ export async function submitDocumentBatch(params: DocumentBatchReqParams): Promi
 }
 
 const TAG_ENDPOINT = '/api/document-tags'; // 文档标签集合的本地服务路径。
+
+/** params 含导入编号、节点类型和内容，返回已创建节点，超限或服务失败时拒绝，重试使用同一编号。 */
+export async function submitImportNode(params: ImportNodeReqParams): Promise<DocItem> {
+  const response = await request('/api/docs/import-file', { // 目录和普通文档共用服务端的重名保护。
+    method: 'POST', // 每条节点单独提交，保留逐项重试能力。
+    body: JSON.stringify(params), // 文档携带转换后的 HTML，目录正文为空。
+  });
+  if (response.status === 413) { // 兼容服务端请求解析器返回的非 JSON 超限错误。
+    throw new Error('转换后的文档过大，不能超过 20 MiB'); // 由导入队列显示原因。
+  }
+  const result = await readJson<{ doc: DocItem }>(response, '导入失败，请重试'); // doc 是服务端实际命名后的完整节点。
+  return result.doc; // 交由工作区登记。
+}
 
 /** signal 由弹窗在关闭时取消，返回当前库标签关联列表，取消或读取失败时拒绝。 */
 export async function fetchDocumentTags(signal: AbortSignal): Promise<DocumentTagResInfo[]> {

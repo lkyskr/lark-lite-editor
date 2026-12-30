@@ -15,4 +15,6 @@
 
 `GET /api/docs/:id/backlinks?offset=0` 返回其他文档已保存正文中的来源摘要 `items` 和 `hasMore`，每页 20 个。来源字段为 id、title、icon、updatedAt（毫秒）、referenceCount 和 contexts（最多 3 段纯文本）；非法偏移返回 400，目标无效、已删除或为文件夹返回 404。列表不返回来源正文。
 
+文件夹导入沿用 import-file，可选 isFolder 为真时创建路径目录，正文必须为空。重复编号仅允许复用同类节点，类型冲突返回 409。
+
 [返回上级目录](../README.md)

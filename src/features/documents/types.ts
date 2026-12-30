@@ -1,6 +1,11 @@
 /** 文档批量变更、导入、反向链接和标签接口契约。 */
 import type { DocItem } from '../../types/document'; // 成功结果沿用现有文档模型。
 
+/** 可重试的单个导入节点，复用文档编号、名称、正文及父目录字段。 */
+export interface ImportNodeReqParams extends Pick<DocItem, 'id' | 'title' | 'content' | 'parentId'> {
+  isFolder?: boolean; // 仅导入路径中的目录为真，普通文件沿用原契约。
+}
+
 /** 正常目录内需要在同一事务执行的一组变更。 */
 export interface DocumentBatchReqParams {
   operation: 'move' | 'trash'; // 只允许移动和软删除。

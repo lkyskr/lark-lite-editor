@@ -74,6 +74,8 @@ onBeforeUnmount(() => {
   <!-- dialog 常驻，打开时再由浏览器管理焦点，避免首次拖入丢失模态引用。 -->
   <dialog ref="dialogRef" class="document-import-dialog" aria-labelledby="document-import-title" @cancel.prevent="handleClose">
     <h2 id="document-import-title">导入文档</h2>
+    <!-- 明确文件夹授权后的资源处理范围，只有确认后才实际上传。 -->
+    <p v-if="itemList[0]?.file.webkitRelativePath">保留目录结构，仅上传文档中独立成行的相对路径图片。重名会自动追加序号。</p>
     <p>支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，单个 5 MiB，合计 20 MiB。</p>
     <label for="document-import-parent">导入到</label>
     <select
@@ -93,7 +95,8 @@ onBeforeUnmount(() => {
     <p v-if="errorMessage" role="alert" class="document-import-error">{{ errorMessage }}</p>
     <ul class="document-import-list" aria-label="导入文件列表">
       <li v-for="item in itemList" :key="item.id">
-        <strong>{{ item.file.name }}</strong>
+        <!-- 显示来源相对路径，方便定位同名文件和失败项。 -->
+        <strong>{{ item.file.webkitRelativePath || item.file.name }}</strong>
         <span>{{ item.file.size.toLocaleString() }} 字节</span>
         <span v-if="item.status === 'ready'">等待导入</span>
         <span v-else-if="item.status === 'importing'">正在导入…</span>

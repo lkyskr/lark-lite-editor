@@ -15,14 +15,18 @@ export class FileImportError extends Error {
 
 /**
  * 同步执行单文件创建，不等待外部资源；createDocument 独自拥有写事务。
- * @param input 未信任的 HTTP 正文，包含 id、title、content 和 parentId。
- * @returns 创建的文档，或同一导入 ID 已创建的文档；绝不修改已有正文。
+ * @param input 未信任的 HTTP 正文，包含 id、title、content、parentId 和可选的 isFolder。
+ * @returns 创建的节点或同一导入 ID 已创建的同类节点，类型冲突时抛错，不覆盖已有内容。
  */
 export function importFile(input: unknown): DbDocument {
   if (!input || typeof input !== 'object') {
     throw new FileImportError('导入参数无效'); // 阻止空值和原始类型进入字段检查。
   }
   const body = input as Record<string, unknown>; // 仅在检查后读取允许的字段。
+  const isFolder = body.isFolder === true; // 只有明确要求目录时才创建文件夹，旧请求默认文档。
+  if ((body.isFolder !== undefined && typeof body.isFolder !== 'boolean') || (isFolder && body.content !== '')) { // 禁止目录携带正文。
+    throw new FileImportError('导入目录参数无效'); // 拒绝丢弃用户提交的非空内容。
+  }
   if (typeof body.id !== 'string' || !/^import_[0-9a-f-]{36}$/i.test(body.id)
     || typeof body.title !== 'string' || !body.title.trim() || body.title.length > 500
     || typeof body.content !== 'string'
@@ -34,7 +38,7 @@ export function importFile(input: unknown): DbDocument {
     throw new FileImportError('转换后的文档不能超过 20 MiB', 413);
   }
   const existing = getDocumentById(body.id); // 网络响应丢失后的重试返回原结果，不再次创建。
-  if (existing && !existing.isFolder) {
+  if (existing && existing.isFolder === isFolder) { // 重试只允许复用同一类型的导入记录。
     return existing;
   }
   if (getDb().prepare('SELECT id FROM documents WHERE id = ?').get(body.id)) {
@@ -56,6 +60,7 @@ export function importFile(input: unknown): DbDocument {
   }
   return createDocument({
     id: body.id, title: uniqueTitle, content: body.content,
-    parentId: body.parentId as string | null, isFolder: false, // 导入只创建普通文档，初始历史由仓库一起提交。
+    parentId: body.parentId as string | null, // 已通过祖先链校验的目标目录。
+    isFolder, // 目录不创建历史，普通文档与初始快照一起提交。
   });
 }

@@ -134,6 +134,7 @@ const moreButtonRef = ref<HTMLButtonElement | null>(null); // 弹窗关闭后恢
 const templateLibraryVisible = ref(false); // 按需挂载模板库，关闭时释放本次填写的名称。
 const documentTagsVisible = ref(false); // 控制按需挂载的标签与筛选窗口。
 const batchVisible = ref(false); // 控制批量管理窗口的挂载周期。
+const batchDefaultSelectedId = ref<string | null>(null); // 记录打开批量管理时的默认预选目录编号。
 
 /** 无参按需加载批量管理窗口，返回组件模块，加载异常由 Vue 处理。 */
 const DocumentBatch = defineAsyncComponent(() => {
@@ -144,7 +145,22 @@ const DocumentBatch = defineAsyncComponent(() => {
 function handleOpenBatch(): void {
   moreMenuOpen.value = false; // 收起来源菜单。
   moreButtonRef.value?.focus(); // 将原生弹窗的焦点返回位置固定到触发按钮。
+  batchDefaultSelectedId.value = null; // 常规批量管理不预选目录。
   batchVisible.value = true; // 仅在入口点击时挂载选择列表。
+}
+
+/** 无参从更多菜单进入文件夹导出，默认预选当前文档所在目录，无返回值。 */
+function handleOpenFolderExport(): void {
+  moreMenuOpen.value = false; // 收起来源菜单。
+  moreButtonRef.value?.focus(); // 保留关闭后返回触发按钮的焦点位置。
+  batchDefaultSelectedId.value = activeDoc.value?.parentId ?? null; // 当前文档在子目录时默认预选该文件夹。
+  batchVisible.value = true; // 复用批量管理弹窗执行目录 ZIP 导出与失败清单展示。
+}
+
+/** 无参关闭批量管理窗口并重置默认预选目录，无返回值。 */
+function handleCloseBatch(): void {
+  batchVisible.value = false; // 卸载批量选择窗口。
+  batchDefaultSelectedId.value = null; // 清空本次预选目录编号。
 }
 
 /** 无参加载标签窗口，返回异步组件模块，导入失败由 Vue 处理。 */
@@ -275,6 +291,22 @@ let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新�
 
 const editorRef = shallowRef<Editor | null>(null); // 编辑器实例浅引用（避免深度 Proxy 包装并保持类型一致）
 const fileInputRef = ref<HTMLInputElement | null>(null); // 隐藏 Markdown 文件选择器引用
+const folderInputRef = ref<HTMLInputElement | null>(null); // 独立目录选择器，只读取用户明确选择的文件夹。
+
+/** 无参打开系统目录选择器，取消时不修改工作区，无返回值。 */
+function handleChooseFolder(): void {
+  moreMenuOpen.value = false; // 避免文件选择器关闭后保留菜单。
+  folderInputRef.value?.click(); // 保留用户点击触发的系统授权。
+}
+
+/** event 为目录选择结果，打开保留相对路径的导入预览，清空控件以便重复选择，无返回值。 */
+function handleImportFolder(event: Event): void {
+  const input = event.target as HTMLInputElement; // 来源固定为目录输入控件。
+  if (input.files?.length) { // 用户取消时不打开队列。
+    documentImport.openFiles(Array.from(input.files), true); // 复用现有逐项确认、重试和关闭保护。
+  }
+  input.value = ''; // 重新选择同一目录仍触发变更。
+}
 
 const activeDoc = computed<DocItem | undefined>(() => { // 计算当前打开的普通文档对象
   const onlyDocs = documents.value.filter((item) => !item.isFolder); // 排除文件夹
@@ -1204,9 +1236,10 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
   <DocumentBatch
     v-if="batchVisible"
     :document-list="documents"
+    :default-selected-id="batchDefaultSelectedId"
     :on-submit="handleBatchSubmit"
     :on-load="getCompleteDocument"
-    @close="batchVisible = false"
+    @close="handleCloseBatch"
   />
   <!-- 仅在有当前文档时挂载，关闭即释放本轮标签索引。 -->
   <DocumentTags
@@ -1429,6 +1462,15 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             <span>搜索</span>
           </ActionButton>
 
+          <!-- 目录控件与单文件导入分离，避免普通文件丢失路径语义。 -->
+          <input
+            ref="folderInputRef"
+            type="file"
+            webkitdirectory
+            multiple
+            hidden
+            @change="handleImportFolder"
+          />
           <ActionButton type="button" title="导入 Markdown 或 TXT 文档" @click="fileInputRef?.click()">
             <Upload :size="14" />
             <span>导入文档</span>
@@ -1505,6 +1547,27 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
               </button>
               <!-- 将阅读偏好与文档操作分组。 -->
               <div class="topbar-more-divider" />
+              <!-- 目录导入由用户显式选择文件夹，不扫描工作区之外的其他路径。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                @click="handleChooseFolder"
+              >
+                <!-- 沿用工具栏的导入图标。 -->
+                <Upload :size="14" />
+                <span>导入文件夹</span>
+              </button>
+              <!-- 目录导出复用批量管理窗口，支持保持相对路径与图片资源的 ZIP 导出。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                :disabled="backupBusy"
+                @click="handleOpenFolderExport"
+              >
+                <!-- 沿用工具栏的下载图标。 -->
+                <Download :size="14" />
+                <span>导出文件夹</span>
+              </button>
               <!-- 备份恢复和目录导入期间不允许批量写入。 -->
               <button
                 type="button"
