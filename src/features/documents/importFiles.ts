@@ -16,13 +16,24 @@ export function validateImportFile(file: Pick<File, 'name' | 'size'>): string {
   return ''; // 已取消文件体积上限，非空且格式正确即可导入。
 }
 
+/** 单文件导入转换可选配置（DOC-06）。 */
+export interface ConvertImportFileOptions {
+  /** 为真时将 .md/.markdown 与 .txt 统一按纯文本转义导入，保留字面符号与 HTML 标签。 */
+  plainTextOnly?: boolean; // 强制纯文本导入开关。
+}
+
 /**
- * 严格解析 UTF-8；TXT 转义 HTML，Markdown 按已有规则转换后过滤属性。
+ * 严格解析 UTF-8；TXT 或启用纯文本模式时转义 HTML，否则 Markdown 按已有规则转换后过滤属性。
  * @param fileName 文件名，用于格式判断和无标题时兜底。
  * @param bytes 完整源文件字节，非法 UTF-8 拒绝而非乱码导入。
+ * @param options 可选导入模式配置（支持强制纯文本导入）。
  * @returns 标题、正文以及相对路径图片提示。
  */
-export function convertImportFile(fileName: string, bytes: ArrayBuffer): { title: string; content: string; warning: string } {
+export function convertImportFile(
+  fileName: string, // 源文件名。
+  bytes: ArrayBuffer, // 源文件字节。
+  options?: ConvertImportFileOptions, // 可选转换配置。
+): { title: string; content: string; warning: string } {
   let text: string; // 只存储解码后的原始文本，读取失败交由队列显示。
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r\n?/g, '\n'); // 移除 BOM 并统一换行。
@@ -33,7 +44,7 @@ export function convertImportFile(fileName: string, bytes: ArrayBuffer): { title
     throw new Error('文件为空或包含非文本内容'); // 过滤空白及伪装扩展名的二进制文件。
   }
   const fallbackTitle = fileName.replace(/\.(md|markdown|txt)$/i, '').trim() || '导入的文档'; // 保留文件名中的其他点号。
-  if (/\.txt$/i.test(fileName)) {
+  if (options?.plainTextOnly || /\.txt$/i.test(fileName)) { // 纯文本模式或 TXT 文件均保持字面内容（DOC-06）。
     const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); // 所有 HTML 仅作为文本显示。
     return { title: fallbackTitle, content: `<p>${escaped.replace(/\n/g, '<br>')}</p>`, warning: '' }; // 包括连续空行。
   }

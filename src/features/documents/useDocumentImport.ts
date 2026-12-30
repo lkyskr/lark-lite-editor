@@ -17,6 +17,7 @@ export function useDocumentImport(options: DocumentImportOptions) {
   const dropVisible = ref(false); // 外部文件进入窗口时展示，不接收指针事件。
   const importLoading = ref(false); // 串行读取与写入期间禁止重复确认和关闭。
   const selectedParentId = ref<string | null>(null); // 松开时确定默认位置，用户可修改。
+  const importMode = ref<'markdown' | 'plain'>('markdown'); // 导入解析模式：默认解析 Markdown，可选纯文本保留字面内容（DOC-06）。
   const errorMessage = ref(''); // 批次或目录级错误，区别于单文件失败原因。
   let enterDepth = 0; // 嵌套 dragenter/dragleave 深度，防止经过子元素时闪烁。
   let disposed = false; // 卸载后不把旧响应写回工作区。
@@ -66,6 +67,13 @@ export function useDocumentImport(options: DocumentImportOptions) {
     }
   }
 
+  /** mode 为导入解析方式（markdown 解析或 plain 纯文本）；导入进行中禁止切换（DOC-06）。 */
+  function setImportMode(mode: 'markdown' | 'plain'): void {
+    if (!importLoading.value) { // 仅在非导入中允许调整解析选项。
+      importMode.value = mode; // 更新当前批次导入解析模式。
+    }
+  }
+
   /** 无参关闭弹窗；写入中禁止丢弃正在处理的请求或结果。 */
   function close(): void {
     if (importLoading.value) {
@@ -101,9 +109,10 @@ export function useDocumentImport(options: DocumentImportOptions) {
         item.status = 'importing';
         item.message = '';
         try {
+          const plainTextOnly = importMode.value === 'plain'; // 读取用户选择的纯文本导入选项（DOC-06）。
           const converted = folderImport // 仅文件夹导入批次读取相对路径图片。
-            ? await folderImport.convert(item.file) // 重新关联图片后复用单文件转换。
-            : convertImportFile(item.file.name, await item.file.arrayBuffer()); // 普通文件不读取相邻资源。
+            ? await folderImport.convert(item.file, plainTextOnly) // 重新关联图片或按纯文本转换。
+            : convertImportFile(item.file.name, await item.file.arrayBuffer(), { plainTextOnly }); // 普通文件按选定模式转换。
           const destination = folderImport ? await folderImport.getParentId(item.file, parentId) : parentId; // 仅转换成功后建立所需目录。
           if (disposed || options.isBlocked()) {
             item.status = 'error';
@@ -248,6 +257,6 @@ export function useDocumentImport(options: DocumentImportOptions) {
     itemList.value = [];
   }
 
-  return { itemList, importVisible, dropVisible, importLoading, selectedParentId, errorMessage,
-    completedCount, processedCount, pendingCount, openFiles, setSelectedParentId, close, submit, start, dispose };
+  return { itemList, importVisible, dropVisible, importLoading, selectedParentId, importMode, errorMessage,
+    completedCount, processedCount, pendingCount, openFiles, setSelectedParentId, setImportMode, close, submit, start, dispose };
 }

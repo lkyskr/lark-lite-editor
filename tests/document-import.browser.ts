@@ -37,6 +37,11 @@ async function runImportChecks(): Promise<void> {
   const markdownText = htmlToMarkdown(sourceHtml, '往返验证', warningSet); // 使用生产转换逻辑生成 Markdown。
   const encoded = new TextEncoder().encode(markdownText); // 构造 UTF-8 文件内容。
   const imported = convertImportFile('验证.md', encoded.buffer); // 执行真实标题识别、转换与清理。
+  const plainBytes = new TextEncoder().encode('# 原样标题\n<script>alert(1)</script>').buffer; // 构造含 Markdown 与 HTML 标签的样例。
+  const plainImported = convertImportFile('原样.md', plainBytes, { plainTextOnly: true }); // 验证 DOC-06 纯文本导入选项。
+  verify(plainImported.title === '原样', 'DOC-06 纯文本模式应保留文件名作为标题'); // 校验纯文本标题兜底。
+  verify(plainImported.content.includes('# 原样标题'), 'DOC-06 纯文本模式不应解析 Markdown 标题'); // 校验保留 Markdown 符号。
+  verify(plainImported.content.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), 'DOC-06 纯文本模式应保留 HTML 字面文本'); // 校验 HTML 转义。
   const body = new DOMParser().parseFromString(imported.content, 'text/html').body; // 以离线 DOM 校验语义节点。
   verify(imported.title === '往返验证', '标题丢失'); // 核对首行标题。
   verify(body.querySelectorAll('th').length === 2 && body.querySelectorAll('td').length === 2, '表格列错位'); // 包括空单元格。

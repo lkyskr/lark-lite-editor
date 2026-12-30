@@ -60,11 +60,11 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
     }
   }
 
-  /** 将 file 转换为普通导入项，返回正文与缺失资源提示；读取、上传失败时拒绝以保留重试。 */
-  async function convert(file: File): Promise<ReturnType<typeof convertImportFile>> {
+  /** 将 file 转换为普通导入项，plainTextOnly 为真时保持字面纯文本；读取、上传失败时拒绝以保留重试。 */
+  async function convert(file: File, plainTextOnly = false): Promise<ReturnType<typeof convertImportFile>> {
     const bytes = await file.arrayBuffer(); // 已通过普通队列体积校验。
-    if (/\.txt$/i.test(file.name)) { // 纯文本不解释图片标记。
-      return convertImportFile(file.name, bytes); // 保留原有文本转义。
+    if (plainTextOnly || /\.txt$/i.test(file.name)) { // 纯文本模式或 TXT 不解释图片与 Markdown 标记（DOC-06）。
+      return convertImportFile(file.name, bytes, { plainTextOnly: true }); // 保留原有文本转义。
     }
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); // 错误编码在写入任何资源前拒绝。
     const lineList = text.replace(/\r\n/g, '\n').split('\n'); // 按现有围栏语义逐行扫描。

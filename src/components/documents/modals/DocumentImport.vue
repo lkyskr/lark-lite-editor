@@ -25,7 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'open-document', id: string): void; // 用户从成功结果主动打开文档。
 }>();
-const { itemList, importVisible, dropVisible, importLoading, selectedParentId, errorMessage,
+const { itemList, importVisible, dropVisible, importLoading, selectedParentId, importMode, errorMessage,
   completedCount, processedCount, pendingCount } = props.state; // 只读展示，通过控制器公开方法更新。
 const dialogRef = ref<HTMLDialogElement | null>(null); // 原生 dialog 提供焦点圈定、Esc 和背景隔离。
 let previousFocus: HTMLElement | null = null; // 关闭后恢复到进入导入前的操作位置。
@@ -38,6 +38,12 @@ const folderOptions = computed(() => {
 /** event 为原生选择器变更，统一将根目录空值交给 Hook 转为 null。 */
 function handleParentChange(event: Event): void {
   props.state.setSelectedParentId((event.target as HTMLSelectElement).value);
+}
+
+/** event 为原生导入格式选择器变更，切换 Markdown 解析或纯文本模式（DOC-06）。 */
+function handleImportModeChange(event: Event): void {
+  const mode = (event.target as HTMLSelectElement).value === 'plain' ? 'plain' : 'markdown'; // 收窄为合法导入模式。
+  props.state.setImportMode(mode); // 交由 Hook 更新当前批次导入模式。
 }
 
 /** 无参关闭操作；处理中由 Hook 拒绝，原生 Esc 也遵守同一规则。 */
@@ -142,6 +148,23 @@ onBeforeUnmount(() => {
             <option v-for="option in folderOptions" :key="option.value" :value="option.value">
               {{ option.label }}
             </option>
+          </select>
+        </div>
+
+        <div class="document-import-target">
+          <label for="document-import-mode" class="document-import-label">
+            <FileText :size="15" />
+            <span>导入格式</span>
+          </label>
+          <select
+            id="document-import-mode"
+            class="document-import-select"
+            :value="importMode"
+            :disabled="importLoading"
+            @change="handleImportModeChange"
+          >
+            <option value="markdown">解析 Markdown（.txt 保持纯文本）</option>
+            <option value="plain">全部按纯文本导入（保留字面符号与 HTML 标签）</option>
           </select>
         </div>
 
