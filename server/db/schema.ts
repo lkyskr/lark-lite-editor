@@ -1,5 +1,6 @@
 /** 统一初始化文档与任务表，保留原异步启动接口供服务和恢复流程调用。 */
 import { migrateTaskSchema, seedDefaultTaskListsIfEmpty } from '../services/tasks/tasks'; // 复用任务模块的表结构和默认项。
+import { migrateLanSchema } from '../services/lan/lanStore'; // 复用局域网设置与设备表的增量迁移。
 import { getDb, openDatabase, runInTransaction } from './connection'; // 迁移复用唯一连接与事务入口。
 import { generateId } from './documents'; // 欢迎文档与普通文档使用相同标识规则。
 
@@ -62,6 +63,7 @@ function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函
       CREATE INDEX IF NOT EXISTS idx_doc_versions_doc ON document_versions (doc_id, created_at DESC);
     `); // 确保历史版本表与索引存在（M03）
     migrateTaskSchema(db); // 在同一原子迁移事务内补齐任务清单、任务与提醒计划表
+    migrateLanSchema(db); // 在同一原子迁移事务内补齐局域网设置与设备通讯录表
   }); // 事务结束
 } // 表结构迁移函数结束
 

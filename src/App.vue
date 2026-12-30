@@ -23,6 +23,7 @@ import { useHistory } from '@/features/documents/history/useHistory'; // 引入�
 import { useTrash } from '@/features/documents/trash/useTrash'; // 引入回收站管理 Hook。
 import { useBackup } from '@/features/storage/useBackup'; // 引入本地备份与图库清理 Hook。
 import { useTasks } from '@/features/tasks/useTasks'; // 引入任务与提醒状态 Hook。
+import { useLanWorkbench } from '@/features/lan/useLanWorkbench'; // 引入局域网身份、设置与设备通讯录 Hook。
 import { TaskReminderScheduler } from '@/features/tasks/taskReminder'; // 引入工作区级任务提醒调度器。
 import { loadReadingPreference, loadTheme, saveActiveDocId, saveReadingPreference, saveTheme } from '@/utils/preferences/storage'; // 引入界面偏好持久化工具。
 import { isImeKey } from '@/utils/ui/keyboard'; // 引入输入法按键识别工具。
@@ -61,12 +62,25 @@ const BackupModal = defineAsyncComponent(() => import('@/components/documents/mo
 const ConflictModal = defineAsyncComponent(() => import('@/components/documents/modals/ConflictModal.vue')); // 发生多窗口冲突时按需加载。
 const DraftRecoveryModal = defineAsyncComponent(() => import('@/components/documents/modals/DraftRecoveryModal.vue')); // 检测到未提交草稿时按需加载。
 const PdfPreviewModal = defineAsyncComponent(() => import('@/components/documents/PdfPreviewModal.vue')); // K07 PDF 分页预览按需加载。
+const SettingsWorkspace = defineAsyncComponent(() => import('@/components/settings/SettingsWorkspace.vue')); // 首次进入设置模块时按需加载。
 
 // -------------------- 跨模块工作区基础状态 --------------------
 
 // 文档会话与按文档隔离的串行保存队列（整个应用生命周期唯一实例）。
 const workspace = useDocuments(); // 初始化文档会话核心状态。
 const { documents, activeDocId, draftCandidates, loadedContentIds, syncServerVersions, saveManager } = workspace; // 解构工作区共享状态。
+
+// 局域网工作台身份、设置与设备发现状态。
+const lanWorkbench = useLanWorkbench(); // 初始化局域网工作台管理器。
+const {
+  lanSettings, // 本机局域网配置。
+  interfaceList: lanInterfaceList, // 本机实时网卡列表。
+  diagnostics: lanDiagnostics, // 网络诊断摘要。
+  settingsSaving: lanSettingsSaving, // 设置保存加载态。
+  initLanWorkbench, // 首屏初始化方法。
+  saveLanSettings, // 保存配置方法。
+  refreshDiagnostics: refreshLanDiagnostics, // 刷新诊断方法。
+} = lanWorkbench;
 
 // 首屏连接本地 SQLite 服务的加载态。
 const initialLoading = ref(true); // 初始化为加载中。
@@ -858,6 +872,7 @@ onMounted(async () => {
     await initWorkspaceDocuments(); // 加载目录元数据、旧版迁移、首篇正文与草稿检测。
     loadError.value = null; // 清除连接异常提示。
     await refreshTasksData(); // 拉取任务与清单数据。
+    void initLanWorkbench(); // 异步初始化局域网身份、网卡与设备通讯录，不阻塞首屏文档展示。
     taskClockTimer = window.setInterval(() => { // 定时刷新任务时间基准。
       taskNowMs.value = Date.now(); // 跨截止时刻自动刷新列表与仪表盘。
     }, TASK_CLOCK_INTERVAL_MS);
@@ -951,6 +966,8 @@ onBeforeUnmount(() => {
       :is-task-stats-active="activeView === 'tasks' && taskSubTab === 'dashboard' && taskScope === 'mine'"
       :compact="narrowEditor || railCompact"
       :opened-docs="openedDocs.railOpenedDocList.value"
+      :profile-name="lanSettings?.displayName"
+      :profile-status="lanSettings?.status"
       @select-module="handleSwitchAppModule"
       @toggle-compact="railCompact = !railCompact"
       @open-doc="handleRailOpenDoc"
@@ -1022,13 +1039,26 @@ onBeforeUnmount(() => {
 
     <!-- 第三栏主工作区：六大一级模块对称切换 -->
     <div class="lark-main-workspace">
+      <SettingsWorkspace
+        v-if="activeView === 'settings'"
+        :settings="lanSettings"
+        :interface-list="lanInterfaceList"
+        :diagnostics="lanDiagnostics"
+        :saving="lanSettingsSaving"
+        :theme="theme"
+        @save="saveLanSettings"
+        @refresh-diagnostics="refreshLanDiagnostics"
+        @toggle-theme="handleToggleTheme"
+        @open-backup="handleOpenBackupModal"
+      />
+
       <section
-        v-if="activeView === 'messages' || activeView === 'contacts' || activeView === 'files' || activeView === 'settings'"
+        v-else-if="activeView === 'messages' || activeView === 'contacts' || activeView === 'files'"
         class="lark-status-screen"
         :aria-label="activeModule"
       >
         <span>
-          {{ activeView === 'messages' ? '局域网消息模块就绪中…' : activeView === 'contacts' ? '局域网通讯录模块就绪中…' : activeView === 'files' ? '局域网文件直传与共享模块就绪中…' : '工作台设置模块就绪中…' }}
+          {{ activeView === 'messages' ? '局域网消息模块就绪中…' : activeView === 'contacts' ? '局域网通讯录模块就绪中…' : '局域网文件直传与共享模块就绪中…' }}
         </span>
       </section>
 

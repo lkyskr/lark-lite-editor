@@ -1,0 +1,276 @@
+/** 局域网网卡枚举与基于 node:dgram 的 UDP 设备发现引擎（SET-02 / LAN-05）。 */
+import dgram, { type Socket } from 'node:dgram'; // 引入原生 UDP 套接字实现局域网广播与单播响应。
+import os from 'node:os'; // 引入系统网卡与主机信息读取工具。
+import type { LanDiagnosticsResInfo, LanNetworkInterface, LanOnlineStatus } from '../../../src/types/lan'; // 引入共享局域网类型。
+import { log } from '../../logger'; // 引入脱敏日志记录器。
+import { getLanSettings, listLanDevices, markStaleDevicesOffline, upsertDiscoveredDevice } from './lanStore'; // 引入设置与设备存储。
+
+/** 局域网发现协议版本号。 */
+const DISCOVERY_PROTOCOL_VERSION = 1; // 协议版本，用于兼容升级。
+
+/** 默认 UDP 发现监听端口。 */
+const DEFAULT_UDP_PORT = Number(process.env.LARK_LAN_UDP_PORT || 41234); // 可通过环境变量覆盖端口。
+
+/** 设备心跳离线超时阈值（单位：毫秒）。 */
+const DEVICE_OFFLINE_TIMEOUT_MS = 60_000; // 连续 60 秒无响应转为离线。
+
+/** UDP 发现报文数据结构。 */
+interface DiscoveryPacket {
+  /** 协议版本号。 */
+  v: number; // 固定版本号。
+  /** 报文类型：discover（主动探测）或 announce（单播/广播响应）。 */
+  type: 'discover' | 'announce'; // 区分请求与响应。
+  /** 发送方稳定设备编号。 */
+  deviceId: string; // 用于去重合并。
+  /** 发送方显示名称。 */
+  displayName: string; // 个人姓名。
+  /** 发送方部门。 */
+  department: string; // 所属部门。
+  /** 发送方主机名。 */
+  hostname: string; // 计算机名。
+  /** 发送方应用版本号。 */
+  appVersion: string; // 应用版本。
+  /** 发送方服务端口。 */
+  port: number; // 本地服务端口。
+  /** 发送方在线状态。 */
+  status: LanOnlineStatus; // 在线 / 忙碌。
+}
+
+/**
+ * 根据 IPv4 地址与子网掩码计算定向广播地址。
+ * @param ip 本机 IPv4 地址。
+ * @param netmask 子网掩码。
+ * @returns 定向广播 IPv4 字符串。
+ */
+function computeBroadcastAddress(ip: string, netmask: string): string {
+  const ipParts = ip.split('.').map(Number); // 拆分 IP 四段。
+  const maskParts = netmask.split('.').map(Number); // 拆分掩码四段。
+  if (ipParts.length !== 4 || maskParts.length !== 4) { // 非标准 IPv4 时回退受限广播。
+    return '255.255.255.255'; // 兜底广播地址。
+  }
+  const broadcastParts = ipParts.map((octet, index) => { // 按位计算网络位与主机全 1。
+    return (octet & maskParts[index]) | (~maskParts[index] & 255); // 生成广播段。
+  });
+  return broadcastParts.join('.'); // 拼接为点分十进制。
+}
+
+/**
+ * 枚举当前主机所有可用的 IPv4 网卡（优先返回物理/无线局域网网卡，无外网网卡时附回环兜底）。
+ * @returns 网卡列表数组。
+ */
+export function listIpv4Interfaces(): LanNetworkInterface[] {
+  const rawMap = os.networkInterfaces(); // 读取操作系统网卡字典。
+  const externalList: LanNetworkInterface[] = []; // 非回环 IPv4 网卡列表。
+  const internalList: LanNetworkInterface[] = []; // 回环网卡兜底列表。
+
+  for (const [name, entries] of Object.entries(rawMap)) { // 遍历所有网卡分组。
+    if (!entries) { // 跳过空条目。
+      continue; // 继续下一网卡。
+    }
+    for (const entry of entries) { // 遍历网卡绑定的地址项。
+      if (entry.family !== 'IPv4') { // 仅处理 IPv4 协议栈。
+        continue; // 跳过 IPv6。
+      }
+      const item: LanNetworkInterface = { // 组装标准化网卡信息。
+        name, // 操作系统网卡名。
+        address: entry.address, // IPv4 地址。
+        netmask: entry.netmask, // 子网掩码。
+        broadcast: entry.internal ? '127.0.0.1' : computeBroadcastAddress(entry.address, entry.netmask), // 计算广播地址。
+        internal: entry.internal, // 标记是否回环。
+      };
+      if (entry.internal) { // 分类存放回环与外部网卡。
+        internalList.push(item); // 放入回环兜底。
+      } else { // 物理/无线/虚拟局域网网卡。
+        externalList.push(item); // 放入外部网卡列表。
+      }
+    }
+  }
+  return externalList.length > 0 ? externalList : internalList; // 优先返回非回环网卡。
+}
+
+/**
+ * 根据当前设置解析生效的本机 IPv4 网卡。
+ * @param selectedName 配置中保存的网卡名称。
+ * @returns 匹配到的网卡或默认首张可用网卡。
+ */
+export function resolveActiveInterface(selectedName: string): LanNetworkInterface {
+  const list = listIpv4Interfaces(); // 读取实时网卡列表。
+  const matched = selectedName ? list.find((item) => item.name === selectedName) : undefined; // 优先匹配用户指定网卡。
+  return matched ?? list[0] ?? { // 未命中时回退首张网卡或回环兜底。
+    name: 'Loopback', // 兜底名称。
+    address: '127.0.0.1', // 兜底地址。
+    netmask: '255.0.0.0', // 兜底掩码。
+    broadcast: '127.0.0.1', // 兜底广播。
+    internal: true, // 回环标记。
+  };
+}
+
+/** UDP 发现套接字句柄。 */
+let udpSocket: Socket | null = null; // 未启动时为空。
+
+/** 定期扫描定时器句柄。 */
+let scanTimer: ReturnType<typeof setInterval> | null = null; // 停服时统一清理。
+
+/** 当前 UDP 监听绑定状态。 */
+let udpBound = false; // 供网络诊断面板展示。
+
+/**
+ * 构造当前本机的 UDP 发现报文缓冲区。
+ * @param type 报文类型（discover 主动探测 / announce 响应公布）。
+ * @returns UTF-8 编码的 JSON 缓冲区。
+ */
+function buildDiscoveryPacket(type: 'discover' | 'announce'): Buffer {
+  const settings = getLanSettings(); // 读取最新本机身份配置。
+  const payload: DiscoveryPacket = { // 组装最小必要字段报文。
+    v: DISCOVERY_PROTOCOL_VERSION, // 协议版本。
+    type, // 报文类型。
+    deviceId: settings.deviceId, // 稳定设备编号。
+    displayName: settings.displayName, // 显示姓名。
+    department: settings.department, // 所属部门。
+    hostname: os.hostname(), // 主机名。
+    appVersion: '1.0.0', // 当前应用版本。
+    port: Number(process.env.API_PORT || 3001), // 服务端口。
+    status: settings.status, // 当前状态。
+  };
+  return Buffer.from(JSON.stringify(payload), 'utf8'); // 转为 UDP 发送缓冲。
+}
+
+/**
+ * 向所选网卡广播一次局域网设备发现报文，并清理超时离线设备。
+ * @returns 本次扫描后的设备总数与在线数。
+ */
+export function triggerLanScan(): { totalDevices: number; onlineDevices: number } {
+  markStaleDevicesOffline(DEVICE_OFFLINE_TIMEOUT_MS); // 先将长期未响应设备转为离线。
+  const settings = getLanSettings(); // 读取当前配置。
+  if (udpSocket && udpBound && settings.status !== 'invisible') { // 隐身状态不主动对外公布在线信息。
+    const activeIf = resolveActiveInterface(settings.selectedInterface); // 解析目标网卡。
+    const packet = buildDiscoveryPacket('discover'); // 构造探测报文。
+    try { // 发送定向广播报文。
+      udpSocket.send(packet, DEFAULT_UDP_PORT, activeIf.broadcast); // 仅在选定网段广播。
+    } catch (err) { // 发送失败记录脱敏日志，不中断服务。
+      log('warn', '局域网发现广播发送失败', err); // 记录脱敏告警。
+    }
+  }
+  const devices = listLanDevices(); // 读取最新设备快照。
+  const onlineDevices = devices.filter((item) => item.status !== 'offline').length; // 统计在线及忙碌数。
+  return { totalDevices: devices.length, onlineDevices }; // 返回统计结果。
+}
+
+/**
+ * 启动 UDP 局域网设备发现服务（端口被占用时优雅降级，不影响文档与任务模块启动）。
+ */
+export function startLanDiscovery(): void {
+  if (udpSocket) { // 避免重复启动。
+    return; // 已在运行。
+  }
+  const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true }); // 创建可复用地址的 IPv4 UDP 套接字。
+  udpSocket = socket; // 保存句柄。
+
+  socket.on('error', (err) => { // 监听绑定或收发错误，避免崩溃进程。
+    udpBound = false; // 标记未绑定。
+    log('warn', '局域网 UDP 发现监听不可用', err); // 记录脱敏告警。
+    try { // 安全关闭出错套接字。
+      socket.close(); // 释放句柄。
+    } catch { // 忽略重复关闭。
+      // 静默忽略。
+    }
+    if (udpSocket === socket) { // 清理全局句柄引用。
+      udpSocket = null; // 置空。
+    }
+  });
+
+  socket.on('message', (msg, rinfo) => { // 收到局域网发现报文时去重合并设备。
+    try { // 容错解析外部 UDP 数据包。
+      const packet = JSON.parse(msg.toString('utf8')) as Partial<DiscoveryPacket>; // 解析 JSON。
+      if (packet.v !== DISCOVERY_PROTOCOL_VERSION || !packet.deviceId || !packet.displayName) { // 忽略协议不符报文。
+        return; // 丢弃无效包。
+      }
+      const self = getLanSettings(); // 读取本机身份。
+      if (packet.deviceId === self.deviceId) { // 忽略本机自身发出的回环广播。
+        return; // 不将自己加入联系人。
+      }
+      if (packet.status === 'invisible') { // 忽略隐身设备广播。
+        return; // 尊重隐身设置。
+      }
+      upsertDiscoveredDevice({ // 按稳定 deviceId 合并设备信息。
+        deviceId: packet.deviceId, // 对端设备编号。
+        displayName: packet.displayName, // 显示姓名。
+        department: packet.department, // 部门。
+        hostname: packet.hostname, // 主机名。
+        appVersion: packet.appVersion, // 版本。
+        ip: rinfo.address, // 使用真实来源 IPv4 地址。
+        port: packet.port, // 端口。
+        status: packet.status === 'busy' ? 'busy' : 'online', // 状态归一化。
+      });
+      if (packet.type === 'discover' && self.status !== 'invisible') { // 收到探测请求且本机未隐身时单播回复。
+        const reply = buildDiscoveryPacket('announce'); // 构造单播响应报文。
+        socket.send(reply, rinfo.port, rinfo.address); // 单播返回给请求方。
+      }
+    } catch { // 忽略格式损坏的第三方局域网广播包。
+      // 静默忽略非法报文。
+    }
+  });
+
+  socket.bind(DEFAULT_UDP_PORT, () => { // 绑定 UDP 发现端口。
+    udpBound = true; // 标记绑定成功。
+    try { // 开启套接字广播权限。
+      socket.setBroadcast(true); // 允许向定向广播地址发包。
+    } catch { // 某些沙箱环境不支持广播时仅保留单播。
+      // 静默降级。
+    }
+    const settings = getLanSettings(); // 读取自动发现配置。
+    if (settings.autoDiscover) { // 开启自动发现时立即执行首轮扫描。
+      triggerLanScan(); // 触发首次扫描。
+    }
+    const intervalMs = Math.max(5, settings.scanIntervalSec) * 1000; // 计算定时刷新周期（毫秒）。
+    scanTimer = setInterval(() => { // 定期刷新发现与离线状态。
+      const latest = getLanSettings(); // 动态读取最新开关。
+      if (latest.autoDiscover) { // 仅开启自动发现时定期扫描。
+        triggerLanScan(); // 执行周期扫描。
+      } else { // 未开启自动发现时仍清理超时离线设备。
+        markStaleDevicesOffline(DEVICE_OFFLINE_TIMEOUT_MS); // 更新离线状态。
+      }
+    }, intervalMs);
+  });
+}
+
+/**
+ * 停止 UDP 局域网设备发现服务并释放定时器与套接字。
+ */
+export function stopLanDiscovery(): void {
+  if (scanTimer !== null) { // 清理扫描定时器。
+    clearInterval(scanTimer); // 停止周期回调。
+    scanTimer = null; // 置空句柄。
+  }
+  if (udpSocket !== null) { // 关闭 UDP 套接字。
+    try { // 容错关闭。
+      udpSocket.close(); // 释放端口。
+    } catch { // 忽略已关闭状态。
+      // 静默忽略。
+    }
+    udpSocket = null; // 置空句柄。
+  }
+  udpBound = false; // 重置绑定标记。
+}
+
+/**
+ * 采集当前局域网工作台网络与设备诊断摘要（SET-02）。
+ * @returns 诊断响应对象。
+ */
+export function getLanDiagnostics(): LanDiagnosticsResInfo {
+  const settings = getLanSettings(); // 读取当前配置。
+  const activeIf = resolveActiveInterface(settings.selectedInterface); // 解析生效网卡。
+  const devices = listLanDevices(); // 读取设备列表。
+  const onlineDevices = devices.filter((item) => item.status !== 'offline').length; // 计算在线设备数。
+  return { // 返回完整诊断信息。
+    deviceId: settings.deviceId, // 稳定设备编号。
+    selectedInterface: activeIf.name, // 生效网卡名。
+    localIp: activeIf.address, // 生效本机 IPv4。
+    servicePort: Number(process.env.API_PORT || 3001), // 本地服务端口。
+    udpBound, // UDP 发现监听状态。
+    udpPort: DEFAULT_UDP_PORT, // UDP 端口。
+    totalDevices: devices.length, // 通讯录设备总数。
+    onlineDevices, // 在线设备数。
+    checkedAt: Date.now(), // 诊断时间戳。
+  };
+}

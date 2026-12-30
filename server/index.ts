@@ -15,6 +15,8 @@ import { uploadRouter } from './routes/storage/upload'; // 图片上传。
 import { backupsRouter } from './routes/storage/backups'; // 备份与恢复。
 import { tasksRouter } from './routes/tasks/tasks'; // 任务与清单。
 import { remindersRouter } from './routes/tasks/reminders'; // 任务提醒。
+import { lanRouter } from './routes/lan/lan'; // 局域网设置、网卡诊断与设备通讯录。
+import { startLanDiscovery, stopLanDiscovery } from './services/lan/lanNetwork'; // 局域网 UDP 设备发现生命周期。
 
 const app = express(); // 创建 Express 应用实例
 const PORT = Number(process.env.API_PORT || 3001); // 后端 API 监听端口，默认 3001
@@ -29,6 +31,7 @@ app.use(uploadRouter); // 挂载图片上传接口。
 app.use(backupsRouter); // 挂载备份与恢复接口。
 app.use(tasksRouter); // 挂载任务与清单接口。
 app.use(remindersRouter); // 挂载任务提醒接口。
+app.use(lanRouter); // 挂载局域网设置、网卡诊断与设备通讯录接口。
 
 if (process.env.LARK_CLIENT_DIR) { // 仅桌面宿主显式指定时提供同源前端，保持开发代理行为。
   app.use(express.static(path.resolve(process.env.LARK_CLIENT_DIR))); // 从构建目录提供离线界面，不读取工作目录资源。
@@ -43,17 +46,20 @@ export async function startServer(): Promise<Server> { // 无参数；初始化�
   const server = app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
     log('info', `服务已启动 http://127.0.0.1:${PORT}`); // 仅输出本地监听地址。
     timer = startBackupSchedule(); // 保存定时器句柄，关闭服务时统一释放。
+    startLanDiscovery(); // 启动局域网 UDP 设备发现服务（端口冲突时自动降级，不影响文档与任务）。
   }); // 服务监听结束
 
   server.on('error', (error) => { // 监听端口绑定失败等服务错误，无返回值。
     log('error', '监听服务失败', error); // 保留端口占用等系统错误码。
     clearInterval(timer); // 停止后台备份。
+    stopLanDiscovery(); // 停止局域网 UDP 发现监听。
     closeDatabase(); // 释放数据库连接。
     process.exitCode = 1; // 通知启动方服务异常。
   });
 
   const shutdown = (signal: string): void => { // 定义优雅关闭函数（D06）
     clearInterval(timer); // 在数据库关闭前停止新任务。
+    stopLanDiscovery(); // 关闭局域网 UDP 发现监听与定时器。
     log('info', `收到 ${signal}，正在关闭服务`); // 信号来自下方固定注册的系统事件。
     server.close(() => { // 停止接收新请求并等待现有请求完成
       closeDatabase(); // 关闭原生 SQLite 连接并清理 WAL 状态
