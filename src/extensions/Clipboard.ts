@@ -52,14 +52,38 @@ export function cleanClipboardHTML(html: string): string {
   return clipboardDocument.body.innerHTML; // 不执行额外编辑事务，保持整段粘贴原子性。
 }
 
-/** 文字粘贴复用默认解析和粘贴规则；图片文件仍由组件的上传队列优先处理。 */
+/** 文字粘贴复用默认解析和粘贴规则；支持 Ctrl/Cmd+Shift+V 强制纯文本粘贴（DOC-08）；图片文件仍由组件的上传队列优先处理。 */
 export const Clipboard = Extension.create({
   name: 'clipboard', // 稳定的扩展名称，用于编辑器装配。
   /** 无参创建插件列表；由编辑器管理插件的装配与销毁。 */
   addProseMirrorPlugins() {
+    let forcePlainTextUntil = 0; // 记录 Ctrl/Cmd+Shift+V 纯文本粘贴快捷键有效截止时间戳（毫秒）。
     return [new Plugin({
       props: {
         transformPastedHTML: cleanClipboardHTML, // 在 schema 解析前清理外部格式。
+        handleDOMEvents: {
+          /** 记录 Ctrl/Cmd+Shift+V 按键窗口，确保随后的原生 paste 事件强制按纯文本插入（DOC-08）。 */
+          keydown(_view, event) {
+            if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'v') { // 命中纯文本粘贴快捷键。
+              forcePlainTextUntil = Date.now() + 400; // 400ms 窗口覆盖系统派发 paste 事件的延迟。
+            }
+            return false; // 交由浏览器触发原生 paste 事件以读取剪贴板。
+          },
+          /** 在纯文本粘贴窗口内拦截富文本 HTML，仅插入 text/plain 内容（DOC-08）。 */
+          paste(view, event) {
+            if (Date.now() > forcePlainTextUntil) { // 默认粘贴（Ctrl+V）继续走清洗后的富文本流程。
+              return false; // 不拦截默认粘贴。
+            }
+            forcePlainTextUntil = 0; // 消费本次纯文本粘贴标记。
+            const plainText = event.clipboardData?.getData('text/plain') ?? ''; // 读取剪贴板纯文本。
+            if (!plainText) { // 无纯文本内容时交回默认流程（例如图片粘贴）。
+              return false; // 允许其他处理器接管。
+            }
+            event.preventDefault(); // 阻止富文本 HTML 粘贴。
+            view.pasteText(plainText); // 以纯文本方式插入并保持独立撤销步骤。
+            return true; // 已完成纯文本粘贴。
+          },
+        },
         /** view 为当前视图，_event 为已解析的原生事件，slice 为完整内容切片；返回是否消费粘贴。 */
         handlePaste(view, _event, slice) {
           // 空切片交还默认逻辑，避免空剪贴板删除当前选区。

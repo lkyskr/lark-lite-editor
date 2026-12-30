@@ -52,6 +52,17 @@ function runClipboardChecks(): void {
     verify(editor.getText().includes('第一行') && editor.getText().includes('第二行'), '纯文本换行丢失');
     editor.commands.undo();
     verify(editor.getHTML() === beforeText, '纯文本粘贴未一次撤销');
+    // DOC-08: 按下 Ctrl+Shift+V 后即使剪贴板同时包含 HTML，也强制按纯文本粘贴且不保留富文本标签。
+    const shiftVEvent = new KeyboardEvent('keydown', { key: 'v', ctrlKey: true, shiftKey: true, bubbles: true }); // 模拟 Ctrl+Shift+V。
+    editor.view.dom.dispatchEvent(shiftVEvent); // 触发纯文本粘贴窗口标记。
+    const dt = new DataTransfer(); // 构造同时含 HTML 与纯文本的剪贴板载荷。
+    dt.setData('text/html', '<p><strong>加粗文本</strong></p>'); // 富文本载荷。
+    dt.setData('text/plain', '加粗文本'); // 纯文本载荷。
+    const pasteEvt = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }); // 构造原生粘贴事件。
+    editor.view.dom.dispatchEvent(pasteEvt); // 派发粘贴事件。
+    verify(editor.getText().includes('加粗文本') && !editor.getHTML().includes('<strong>'), 'DOC-08 Ctrl+Shift+V 应强制按纯文本粘贴'); // 校验无富文本标签。
+    editor.commands.undo(); // 撤销本次纯文本粘贴。
+    verify(editor.getHTML() === beforeText, 'DOC-08 纯文本快捷键粘贴未一次撤销'); // 校验撤销边界。
     // Office 表格以标准 HTML 降级后仍保留行列及合并，不携带页面布局样式。
     editor.view.pasteHTML('<table style="width:900px"><tbody><tr><td colspan="2"><p>合并</p></td></tr>'
       + '<tr><td><p>甲</p></td><td><p>乙</p></td></tr></tbody></table>');
