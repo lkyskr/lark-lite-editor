@@ -2,13 +2,13 @@ import { showMessage } from '@/utils/ui/message'; // 引入统一胶囊，展示
 import { showConfirm } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
 import { computed, ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
 import { type TrashTopEntry } from '@/components/documents/trash/TrashPage.vue'; // 引入全屏回收站页面组件
-import type { DocItem } from '@/types/document'; // 引入类型定义
+import type { DocItem, WorkspaceView } from '@/types/document'; // 引入类型定义与主视图类型。
 import { fetchTrashApi, fetchTrashImpactApi, purgeTrashApi, restoreTrashApi } from '@/api/documentApi'; // 引入 SQLite API 客户端
 
 import { useDocuments } from '@/features/documents/useDocuments'; // 组合文档与保存状态。
 
 /** 回收站子树操作。参数 workspace、activeView、activeDoc、findBarOpen、failedPopoverOpen 由根组件注入，返回视图状态与操作。 */
-export function useTrash(workspace: ReturnType<typeof useDocuments>, activeView: Ref<'editor' | 'trash' | 'tasks'>, activeDoc: Readonly<Ref<DocItem | undefined>>, findBarOpen: Ref<boolean>, failedPopoverOpen: Ref<boolean>) {
+export function useTrash(workspace: ReturnType<typeof useDocuments>, activeView: Ref<WorkspaceView>, activeDoc: Readonly<Ref<DocItem | undefined>>, findBarOpen: Ref<boolean>, failedPopoverOpen: Ref<boolean>) {
   const { documents, saveManager, syncServerVersions } = workspace; // 复用当前工作区文档与队列。
   const trashItems = ref<DocItem[]>([]); // 回收站全部已删除节点列表（M01）
   const trashBusy = ref(false); // 回收站操作执行中状态

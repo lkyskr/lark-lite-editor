@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'; // 引入响应式与计算属性工具。
-import type { DocItem } from '@/types/document'; // 引入文档实体类型。
+import type { DocItem, WorkspaceView } from '@/types/document'; // 引入文档实体与主视图类型。
 import {
   loadRecentDocEntries,
   recordRecentDocVisit,
@@ -55,7 +55,7 @@ function saveOpenedDocIds(idList: string[]): void {
 export function useOpenedDocs(
   documentListRef: Ref<DocItem[]>, // 用于过滤已删除或非文档节点。
   activeDocIdRef: Ref<string>, // 用于判断关闭的条目是否为当前文档。
-  activeViewRef: Ref<'editor' | 'trash' | 'tasks'>, // 用于判断当前是否处于文档编辑页。
+  activeViewRef: Ref<WorkspaceView>, // 用于判断当前是否处于文档编辑页。
 ) {
   // 最近浏览文档的时间戳记录列表。
   const recentDocEntryList = ref<RecentDocEntry[]>(loadRecentDocEntries()); // 初始化时读取本地最近访问记录。

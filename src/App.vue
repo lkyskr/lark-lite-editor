@@ -5,16 +5,17 @@ import ActionButton from '@/components/common/ActionButton.vue'; // 引入公共
 import AppRail from '@/components/layout/AppRail.vue'; // 引入最左侧一级应用导航栏。
 import Sidebar from '@/components/documents/sidebar/Sidebar.vue'; // 引入知识库多层级目录侧边栏。
 import DocumentWorkspace from '@/components/documents/editor/DocumentWorkspace.vue'; // 引入文档编辑主工作区组件。
+import DocumentHome from '@/components/documents/home/DocumentHome.vue'; // 引入飞书风格云文档主页组件。
 import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区组件。
 import ReminderToast from '@/components/tasks/modals/ReminderToast.vue'; // 引入右下角站内任务提醒浮窗。
-import type { DocItem, DocumentBatchReqParams } from '@/types/document'; // 引入文档与批量操作类型定义。
-import { fetchTrashApi } from '@/api/documentApi'; // 引入回收站查询接口供内部引用复核使用。
+import type { WorkspaceView } from '@/types/document'; // 引入主工作区视图联合类型。
+import { createDocumentApi, fetchTrashApi } from '@/api/documentApi'; // 引入新建文档与回收站查询接口。
 import { resolveDocRefTarget, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析工具。
 import { useDocuments } from '@/features/documents/useDocuments'; // 引入文档会话与保存队列 Hook。
 import { useOpenedDocs } from '@/features/documents/useOpenedDocs'; // 引入已打开历史栏与最近浏览 Hook。
 import { useDocumentActions } from '@/features/documents/useDocumentActions'; // 引入文档领域业务动作 Hook。
-import { useDocumentImport } from '@/features/documents/useDocumentImport'; // 引入全局文档与文件夹导入 Hook。
+import { useDocumentImport } from '@/features/documents/useDocumentImport'; // 引入全局文档导入 Hook。
 import { useDocumentExport, type DocumentExportFormat } from '@/features/documents/useDocumentExport'; // 引入 K11-K14 文档导出与下载编排 Hook。
 import { htmlToMarkdown } from '@/features/documents/editor/markdown'; // 引入 Markdown 转换函数供「下载为 Markdown」复用。
 import DocumentExportPanel from '@/components/documents/DocumentExportPanel.vue'; // 引入导出进度条、下载确认与任务面板。
@@ -49,9 +50,6 @@ const TrashPage = defineAsyncComponent(() => import('@/components/documents/tras
 const HistoryViewer = defineAsyncComponent(() => import('@/components/documents/history/HistoryViewer.vue')); // 首次打开历史记录时加载。
 const GlobalSearchModal = defineAsyncComponent(() => import('@/components/documents/modals/GlobalSearchModal.vue')); // 首次打开全局搜索时加载。
 const DocRefModal = defineAsyncComponent(() => import('@/components/documents/modals/DocRefModal.vue')); // 首次插入内部引用时加载。
-const TemplateLibrary = defineAsyncComponent(() => import('@/components/documents/modals/TemplateLibrary.vue')); // 首次打开模板库时加载。
-const DocumentTags = defineAsyncComponent(() => import('@/components/documents/editor/DocumentTags.vue')); // 首次打开标签筛选时加载。
-const DocumentBatch = defineAsyncComponent(() => import('@/components/documents/modals/DocumentBatch.vue')); // 首次打开批量管理或目录导出时加载。
 const BackupModal = defineAsyncComponent(() => import('@/components/documents/modals/BackupModal.vue')); // 首次打开备份管理时加载。
 const ConflictModal = defineAsyncComponent(() => import('@/components/documents/modals/ConflictModal.vue')); // 发生多窗口冲突时按需加载。
 const DraftRecoveryModal = defineAsyncComponent(() => import('@/components/documents/modals/DraftRecoveryModal.vue')); // 检测到未提交草稿时按需加载。
@@ -69,8 +67,8 @@ const initialLoading = ref(true); // 初始化为加载中。
 // 首屏连接失败时的提示信息。
 const loadError = ref<string | null>(null); // 连接正常时为空。
 
-// 主工作区当前激活的一级视图模式（文档编辑 / 回收站 / 任务）。
-const activeView = ref<'editor' | 'trash' | 'tasks'>('editor'); // 默认进入文档编辑页。
+// 主工作区当前激活的一级视图模式（云文档主页 / 文档编辑 / 回收站 / 任务）。
+const activeView = ref<WorkspaceView>('home'); // 默认进入飞书风格云文档主页。
 
 // 侧栏中最近点击的文件夹编号，用作下一次导入的默认目标目录。
 const selectedFolderId = ref<string | null>(null); // 打开文档或切换模块后清空。
@@ -125,10 +123,6 @@ const moreMenuVisible = ref(false); // 顶栏更多操作菜单开关。
 const trashFindBarStub = ref(false); // 兼容 useTrash 参数签名的查找条引用。
 const globalSearchVisible = ref(false); // 全局搜索文档弹窗开关。
 const docRefModalVisible = ref(false); // 插入文档与章节引用弹窗开关。
-const templateLibraryVisible = ref(false); // 模板库弹窗开关。
-const documentTagsVisible = ref(false); // 标签与组合筛选弹窗开关。
-const batchVisible = ref(false); // 批量管理与目录导出弹窗开关。
-const batchDefaultSelectedId = ref<string | null>(null); // 批量管理打开时的默认预选文件夹编号。
 
 // 工作区级任务定时器与提醒调度器句柄。
 let taskClockTimer: number | null = null; // 30 秒刷新任务截止基准时刻的定时器。
@@ -187,11 +181,9 @@ const {
   handleMoveNode, // 拖拽移动节点方法。
   handleReorderNode, // 拖拽重排节点方法。
   handleDeleteDoc, // 删除文档或文件夹方法。
-  handleBatchSubmit, // 批量移动或回收方法。
   handleTogglePin, // 切换置顶收藏方法。
   handleExportSpecificDoc, // 导出指定文档方法。
   handleExportCurrentMarkdown, // 导出当前文档方法。
-  registerCreatedDocument, // 登记模板创建文档方法。
 } = documentActions;
 
 // 任务模块与提醒中心状态管理。
@@ -386,9 +378,9 @@ function handleEnterTrashPage(): void {
  * @param targetModule 目标一级模块标识。
  */
 async function handleSwitchAppModule(targetModule: 'docs' | 'tasks'): Promise<void> {
-  if (targetModule === 'docs') { // 切回云文档模块时恢复上次文档编辑视图。
-    if (activeView.value === 'tasks') { // 仅从任务切回时切换到编辑页。
-      activeView.value = 'editor'; // 恢复文档编辑视图。
+  if (targetModule === 'docs') { // 切回云文档模块时恢复云文档主页。
+    if (activeView.value === 'tasks') { // 仅从任务切回时切换到云文档主页。
+      activeView.value = 'home'; // 回到云文档主页。
     }
     return; // 结束切换。
   }
@@ -436,14 +428,6 @@ function handleRailCloseDoc(docId: string): void {
   openedDocs.handleCloseOpenedDoc(docId, handleSelectDoc); // 移除记录并按需切换至下一篇。
 }
 
-/**
- * 打开批量管理弹窗（不预选特定目录）。
- */
-function handleOpenBatch(): void {
-  batchDefaultSelectedId.value = null; // 清空默认预选目录。
-  batchVisible.value = true; // 挂载批量管理弹窗。
-}
-
 /** 通过浏览器临时链接发起单文件下载并立即释放对象地址，无返回值。 */
 function triggerBrowserFileDownload(blob: Blob, fileName: string): void {
   const objectUrl = URL.createObjectURL(blob); // 生成临时内存下载地址。
@@ -475,60 +459,40 @@ function handleDownloadCurrentAs(format: DocumentExportFormat): void {
 }
 
 /**
- * 打开文件夹导出弹窗，默认预选当前文档所在父目录。
+ * 从云文档主页预置模板快速创建新文档并打开编辑页。
  */
-function handleOpenFolderExport(): void {
-  batchDefaultSelectedId.value = activeDoc.value?.parentId ?? null; // 预选当前文档所在目录。
-  batchVisible.value = true; // 复用批量管理弹窗执行 ZIP 导出。
+async function handleCreateFromTemplate(payload: { title: string; content: string }): Promise<void> {
+  try { // 提交新建请求并登记正文缓存与版本基线。
+    const created = await createDocumentApi({
+      title: payload.title, // 模板标题。
+      content: payload.content, // 模板 HTML 正文。
+      parentId: null, // 新建于根目录。
+      isFolder: false, // 普通文档。
+    });
+    documents.value = [created, ...documents.value]; // 插入目录顶部。
+    loadedContentIds.add(created.id); // 标记正文已就绪。
+    syncServerVersions([created]); // 登记服务端版本基线。
+    openedDocs.recordOpenedDoc(created.id); // 记录已打开文档历史。
+    activeDocId.value = created.id; // 激活新文档。
+    activeView.value = 'editor'; // 切换到编辑器。
+    showMessage(`已从模板新建「${created.title}」`, 'success'); // 提示创建成功。
+  } catch (error) { // 网络或服务端异常反馈。
+    showMessage(error instanceof Error ? error.message : '模板创建失败，请重试', 'error'); // 展示失败原因。
+  }
 }
 
 /**
- * 关闭批量管理弹窗并清理预选状态。
+ * 切换到云文档主页前先检查并保存编辑页未落盘修改。
  */
-function handleCloseBatch(): void {
-  batchVisible.value = false; // 卸载批量管理弹窗。
-  batchDefaultSelectedId.value = null; // 清空预选目录编号。
-}
-
-/**
- * 执行批量移动或回收提交。
- * @param params 已确认的批量操作参数。
- */
-async function handleSubmitBatchModal(params: DocumentBatchReqParams): Promise<void> {
-  await handleBatchSubmit(params, handleCloseBatch); // 交由文档操作 Hook 执行并在完成后关闭弹窗。
-}
-
-/**
- * 打开标签与筛选弹窗。
- */
-function handleOpenTags(): void {
-  documentTagsVisible.value = true; // 按需挂载标签弹窗。
-}
-
-/**
- * 从标签筛选弹窗打开命中文档。
- * @param docId 命中的普通文档编号。
- */
-function handleOpenTaggedDocument(docId: string): void {
-  documentTagsVisible.value = false; // 卸载标签弹窗释放请求。
-  handleSelectDoc(docId); // 复用文档切换流程。
-}
-
-/**
- * 打开模板库弹窗。
- */
-function handleOpenTemplates(): void {
-  templateLibraryVisible.value = true; // 按需挂载模板库弹窗。
-}
-
-/**
- * 处理模板库新建文档或保存模板完成回调。
- * @param created 新建的文档对象。
- * @param shouldOpen 是否立即打开新文档。
- */
-function handleTemplateCreated(created: DocItem, shouldOpen: boolean): void {
-  templateLibraryVisible.value = false; // 先释放模板库弹窗。
-  registerCreatedDocument(created, shouldOpen); // 登记文档并按需切换打开。
+async function handleEnterHomePage(): Promise<void> {
+  if (activeView.value === 'home') { // 已在主页时不重复处理。
+    return; // 忽略重复点击。
+  }
+  if (!await ensureCanLeaveEditor()) { // 离开编辑页前确保未保存更改已处理。
+    return; // 保存失败时留在原编辑页。
+  }
+  failedPopoverVisible.value = false; // 收起待同步文档浮层。
+  activeView.value = 'home'; // 切入云文档主页视图。
 }
 
 /**
@@ -761,33 +725,6 @@ onBeforeUnmount(() => {
     @printed="documentExport.recordPdfPrintInitiated"
   />
 
-  <!-- 按需挂载的文档级模态弹窗。 -->
-  <DocumentBatch
-    v-if="batchVisible"
-    :document-list="documents"
-    :default-selected-id="batchDefaultSelectedId"
-    :on-submit="handleSubmitBatchModal"
-    :on-load="getCompleteDocument"
-    @close="handleCloseBatch"
-  />
-
-  <DocumentTags
-    v-if="documentTagsVisible && activeDoc"
-    :source="activeDoc"
-    :document-list="documents"
-    @close="documentTagsVisible = false"
-    @open="handleOpenTaggedDocument"
-  />
-
-  <TemplateLibrary
-    v-if="templateLibraryVisible && activeDoc"
-    :source="activeDoc"
-    :document-list="documents"
-    :on-load="getCompleteDocument"
-    @created="handleTemplateCreated"
-    @close="templateLibraryVisible = false"
-  />
-
   <!-- 首屏加载态与连接失败兜底屏。 -->
   <div
     v-if="initialLoading"
@@ -854,6 +791,7 @@ onBeforeUnmount(() => {
       :documents="documents"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
       :is-open="sidebarVisible"
+      :is-home-active="activeView === 'home'"
       :is-trash-active="activeView === 'trash'"
       @select-doc="handleSelectDoc"
       @select-folder="handleSelectImportFolder"
@@ -867,6 +805,7 @@ onBeforeUnmount(() => {
       @reorder-node="handleReorderNode"
       @delete-doc="handleDeleteDoc"
       @toggle-pin="handleTogglePin"
+      @open-home="handleEnterHomePage"
       @open-trash="handleEnterTrashPage"
     />
 
@@ -909,6 +848,26 @@ onBeforeUnmount(() => {
         @purge-items="handlePurgeTrashItems"
       />
 
+      <DocumentHome
+        v-else-if="activeView === 'home'"
+        :documents="documents"
+        :recent-entries="openedDocs.recentBrowseDocList.value"
+        :theme="theme"
+        :backup-busy="backupBusy"
+        @select-doc="handleSelectDoc"
+        @create-doc="handleCreateDoc"
+        @create-folder="handleCreateFolder"
+        @import-files="documentImport.openFiles($event)"
+        @import-folder="documentImport.openFiles($event)"
+        @create-from-template="handleCreateFromTemplate"
+        @toggle-pin="handleTogglePin"
+        @duplicate-doc="handleDuplicateDoc"
+        @export-doc="handleExportSpecificDoc"
+        @delete-doc="handleDeleteDoc"
+        @toggle-theme="handleToggleTheme"
+        @open-backup="handleOpenBackupModal"
+      />
+
       <DocumentWorkspace
         v-else
         ref="documentWorkspaceRef"
@@ -925,8 +884,6 @@ onBeforeUnmount(() => {
         :wide-reading="wideReading"
         :large-reading="largeReading"
         :theme="theme"
-        :backup-busy="backupBusy"
-        :import-loading="documentImport.importLoading.value"
         :content-loaded="loadedContentIds.has(activeDoc.id)"
         :migration-issue="migrationIssue"
         :retrying-migration="retryingMigration"
@@ -943,13 +900,8 @@ onBeforeUnmount(() => {
         @locate-issue-doc="handleLocateIssueDoc"
         @open-global-search="globalSearchVisible = true"
         @import-files="documentImport.openFiles($event)"
-        @import-folder="documentImport.openFiles($event, true)"
         @export-markdown="handleExportCurrentMarkdown"
         @download-as="handleDownloadCurrentAs"
-        @open-folder-export="handleOpenFolderExport"
-        @open-batch="handleOpenBatch"
-        @open-tags="handleOpenTags"
-        @open-templates="handleOpenTemplates"
         @save-manual-version="handleSaveManualVersion"
         @open-history="handleOpenHistoryViewer"
         @open-backup="handleOpenBackupModal"

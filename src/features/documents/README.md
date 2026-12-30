@@ -7,14 +7,12 @@
 - [trash/](trash/README.md) · 回收站列表与恢复逻辑
 - [docRef.ts](docRef.ts) · 文档引用解析与构造
 - [draftStorage.ts](draftStorage.ts) · 本地未保存草稿持久化
-- [folderExport.ts](folderExport.ts) · 文件夹打包导出逻辑
-- [folderImport.ts](folderImport.ts) · 文件夹导入会话与相对资源解析
 - [folderOptions.ts](folderOptions.ts) · 目录选择项构建工具
 - [importFiles.ts](importFiles.ts) · 本地导入文件读取与解析
 - [legacyMigration.ts](legacyMigration.ts) · 旧版浏览器存储迁移
 - [recentDocs.ts](recentDocs.ts) · 最近访问文档记录
 - [saveManager.ts](saveManager.ts) · 文档串行防抖保存队列
-- [templates.ts](templates.ts) · 模板前缀与模板目录辅助
+- [templates.ts](templates.ts) · 编辑器块插入预置内容片段
 - [useBacklinks.ts](useBacklinks.ts) · 反向链接分页与轮询 Hook
 - [useDocumentActions.ts](useDocumentActions.ts) · 文档目录 CRUD、按需加载、保存切换、草稿恢复与冲突处理 Hook
 - [useDocumentImport.ts](useDocumentImport.ts) · 文档导入状态编排 Hook
@@ -24,5 +22,6 @@
 - [pdfExport.ts](pdfExport.ts) · K07 PDF 分页打印 HTML 净化、防横向裁切样式与宽表格检测
 - [docxExport.ts](docxExport.ts) · K08 零依赖 OOXML Word (.docx) 导出器，支持标题、列表、表格、代码块、内嵌图片与特殊节点可读降级
 - [useDocumentExport.ts](useDocumentExport.ts) · K11-K14 当前文档多格式导出、顶部进度重试、下载确认与右下角任务面板编排 Hook
+- [homeHelpers.ts](homeHelpers.ts) · 飞书风格云文档主页的时间格式化、位置路径与页签筛选排序工具
 
 [返回上级目录](../README.md)

@@ -3,13 +3,14 @@ import { showPrompt, showConfirm } from '@/utils/ui/dialog'; // 引入统一样�
 import { computed, ref, type Ref } from 'vue'; // 引入 Vue 组合式 API
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
 
+import type { WorkspaceView } from '@/types/document'; // 引入工作区主视图联合类型。
 import type { ClaimedTaskReminderItem, ReminderInboxItem, TaskGroupMode, TaskItem, TaskListItem, TaskSavePayload, TaskScopeKey, TaskStatusFilter, TaskSubTab } from '@/types/task'; // 引入任务模块类型定义
 import { createTaskApi, createTaskListApi, deleteTaskApi, deleteTaskListApi, fetchTasksBundleApi, markTaskReminderReadApi, snoozeTaskApi, updateTaskApi, updateTaskListApi } from '@/api/taskApi'; // 引入任务 API 客户端
 import { TASK_LIST_COLOR_PALETTE, formatTaskScheduleCell, matchesTaskScope } from './taskHelpers'; // 引入任务辅助函数
 import { getDesktopNotificationPermission, requestDesktopNotificationPermission } from './taskReminder'; // 引入任务提醒调度工具
 
 /** 任务列表与提醒交互。参数 activeView、handleSwitchAppModule 由根组件注入，返回视图状态与操作。 */
-export function useTasks(activeView: Ref<'editor' | 'trash' | 'tasks'>, handleSwitchAppModule: (target: 'tasks') => Promise<void>) {
+export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: (target: 'tasks') => Promise<void>) {
   const tasks = ref<TaskItem[]>([]); // 全量任务列表状态
   const taskLists = ref<TaskListItem[]>([]); // 全量任务清单列表状态
   const taskScope = ref<TaskScopeKey>('mine'); // 任务侧栏当前范围（切回文档时保留）

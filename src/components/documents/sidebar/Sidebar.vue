@@ -15,6 +15,7 @@ import {
   CornerLeftUp, // 移回根目录图标
   ChevronsDownUp, // 全部折叠图标
   ChevronsUpDown, // 全部展开图标
+  Home, // 云文档主页图标
 } from 'lucide-vue-next'; // 引入 Lucide Vue 3 图标库
 import SidebarTreeNode from './SidebarTreeNode.vue'; // 引入递归树节点组件
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键菜单组件
@@ -26,6 +27,7 @@ const props = defineProps<{ // 声明侧边栏接收的属性
   documents: DocItem[]; // 全量文件夹与文档节点数组
   activeDocId: string; // 当前激活文档 ID
   isOpen: boolean; // 侧边栏是否展开
+  isHomeActive: boolean; // 当前是否处于云文档主页视图
   isTrashActive: boolean; // 当前是否正处于回收站页面
 }>(); // Props 结束
 
@@ -42,6 +44,7 @@ const emit = defineEmits<{ // 声明向 App 派发的目录树管理事件
   (e: 'reorder-node', payload: { id: string; targetParentId: string | null; anchorId: string | null; position: 'before' | 'after' | 'inside' }): void; // 同级手动排序或精确落点插入（M06）
   (e: 'delete-doc', id: string): void; // 删除文档或级联删除文件夹
   (e: 'toggle-pin', id: string): void; // 切换置顶
+  (e: 'open-home'): void; // 切换到云文档主页视图
   (e: 'open-trash'): void; // 切换到回收站页面
 }>(); // Emits 结束
 
@@ -396,6 +399,16 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
       <span class="sidebar-search-kbd">Ctrl+K</span>
     </button>
 
+    <!-- 飞书同款顶部「主页」导航入口 -->
+    <button
+      type="button"
+      :class="['sidebar-home-nav', { 'is-active': isHomeActive }]"
+      @click="emit('open-home')"
+    >
+      <Home :size="15" />
+      <span>主页</span>
+    </button>
+
     <div
       :class="['sidebar-section-label', { 'is-root-drop-active': dragOverTargetId === '__ROOT__' }]"
       @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"
@@ -467,3 +480,33 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     />
   </aside>
 </template>
+
+<style scoped>
+.sidebar-home-nav { /* 飞书同款侧栏顶部「主页」导航按钮。 */
+  display: flex; /* 横向排布图标与文字。 */
+  align-items: center; /* 垂直居中。 */
+  gap: 8px; /* 图标与文字间距。 */
+  width: calc(100% - 20px); /* 左右各留 10px 边距与搜索框对齐。 */
+  margin: 0 10px 8px 10px; /* 上下留白。 */
+  padding: 7px 10px; /* 舒适点击热区。 */
+  border: none; /* 无边框。 */
+  border-radius: 6px; /* 统一圆角。 */
+  background: transparent; /* 默认透明。 */
+  color: var(--text-primary); /* 主文字色。 */
+  font-size: 13px; /* 与侧栏条目字号一致。 */
+  font-weight: 500; /* 适度加粗区分主入口。 */
+  cursor: pointer; /* 指针反馈。 */
+  text-align: left; /* 左对齐。 */
+  transition: background-color 0.15s ease, color 0.15s ease; /* 平滑悬停切换。 */
+}
+
+.sidebar-home-nav:hover { /* 悬停浅灰底色。 */
+  background: var(--bg-hover); /* 主题悬停色。 */
+}
+
+.sidebar-home-nav.is-active { /* 激活态飞书淡蓝底色与品牌蓝文字。 */
+  background: var(--bg-active); /* 主题激活底色。 */
+  color: var(--brand-primary); /* 品牌蓝高亮。 */
+  font-weight: 600; /* 激活加粗。 */
+}
+</style>

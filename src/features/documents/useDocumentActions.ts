@@ -1,5 +1,5 @@
 import { computed, ref, type Ref } from 'vue'; // 引入响应式与计算属性工具。
-import type { DocItem, DocumentBatchReqParams } from '@/types/document'; // 引入文档与批量操作类型。
+import type { DocItem, WorkspaceView } from '@/types/document'; // 引入文档与工作区视图类型。
 import type { IssueDocEntry } from '@/components/documents/editor/DocumentTopbar.vue'; // 引入顶栏待同步条目类型。
 import {
   createDocumentApi,
@@ -8,7 +8,6 @@ import {
   fetchDocumentsApi,
   migrateLocalDocsApi,
   reorderDocumentApi,
-  submitDocumentBatch,
   updateDocumentApi,
 } from '@/api/documentApi'; // 引入文档领域 API 客户端。
 import { downloadMarkdownFile, htmlToMarkdown } from './editor/markdown'; // 引入 Markdown 转换与下载工具。
@@ -38,7 +37,7 @@ interface UseDocumentActionsOptions {
   /** 左侧已打开文档与最近浏览管理器。 */
   openedDocs: ReturnType<typeof useOpenedDocs>; // 同步置顶访问记录与删除清理。
   /** 当前主工作区视图模式。 */
-  activeView: Ref<'editor' | 'trash' | 'tasks'>; // 切换文档或新建文档时回到编辑视图。
+  activeView: Ref<WorkspaceView>; // 切换文档或新建文档时回到编辑视图。
   /** 当前选中的导入目标文件夹编号。 */
   selectedFolderId: Ref<string | null>; // 删除或打开文档时同步清理选中文件夹。
   /** 顶栏其他待同步文档浮层显隐状态。 */
@@ -738,43 +737,6 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
   }
 
   /**
-   * 提交批量移动或批量移入回收站请求，并同步更新工作区状态。
-   * @param params 已确认的批量操作参数。
-   * @param onCloseBatch 批量操作结束后关闭弹窗的回调。
-   */
-  async function handleBatchSubmit(params: DocumentBatchReqParams, onCloseBatch: () => void): Promise<void> {
-    if (params.operation === 'trash') { // 批量回收前必须确保所有受影响节点已落盘且无未处理草稿。
-      await Promise.all(params.idList.map((id) => saveManager.flush(id))); // 冲刷所有待回收节点的保存队列。
-      for (const id of params.idList) { // 逐项复核保存状态与草稿列表。
-        const hasDraft = draftCandidates.value.some((candidate) => candidate.docId === id); // 检查是否含待恢复草稿。
-        if (saveManager.getSnapshot(id).hasPendingChanges || hasDraft) { // 存在未落盘修改或草稿时拒绝回收。
-          throw new Error('所选内容仍有未保存修改或草稿，请处理后再移入回收站'); // 抛错由弹窗保留勾选并提示。
-        }
-      }
-    }
-    const { changedIdList } = await submitDocumentBatch(params); // 提交批量操作并取回实际变更范围。
-    if (params.operation === 'move') { // 批量移动仅更新最外层节点的父目录与排序权重。
-      const movedSet = new Set(changedIdList); // 转为查重集合。
-      documents.value = documents.value.map((item) => { // 保留本地已加载正文与未保存字段。
-        return movedSet.has(item.id) ? { ...item, parentId: params.parentId, sortOrder: null } : item; // 同步位置。
-      });
-    } else { // 批量回收已在服务端完成，应用变更时需隔离后续异常。
-      try { // 同步清理工作区状态。
-        await applyDeletedDocuments(changedIdList); // 更新保存队列与历史记录。
-      } catch { // 仅界面同步或补建失败。
-        onCloseBatch(); // 关闭弹窗防止用户重复提交。
-        showMessage('已移入回收站，但页面更新失败，请刷新', 'error'); // 明确提示服务端已生效。
-        return; // 不再显示正常完成消息。
-      }
-    }
-    onCloseBatch(); // 关闭批量管理弹窗。
-    showMessage(
-      params.operation === 'move' ? `已移动 ${changedIdList.length} 项` : '已移入回收站',
-      'success',
-    ); // 反馈批量操作结果。
-  }
-
-  /**
    * 切换指定文档的置顶收藏状态并立即通过队列落盘。
    * @param docId 目标文档编号。
    */
@@ -821,22 +783,6 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
     }
   }
 
-  /**
-   * 登记由模板库新建的文档或保存的模板副本。
-   * @param created 服务端返回的新建文档对象。
-   * @param shouldOpen 是否立即打开新创建的文档。
-   */
-  function registerCreatedDocument(created: DocItem, shouldOpen: boolean): void {
-    loadedContentIds.add(created.id); // 新建响应已包含完整正文。
-    syncServerVersions([created]); // 登记后续乐观锁保存所需基线。
-    documents.value = [created, ...documents.value]; // 追加到目录头部。
-    if (shouldOpen) { // 从模板新建文档时切入新文档编辑。
-      handleSelectDoc(created.id); // 复用切换与旧文档冲刷逻辑。
-    } else { // 另存为模板时留在原文档并给出成功提示。
-      showMessage('已将当前文档另存为模板', 'success'); // 反馈模板保存成功。
-    }
-  }
-
   return {
     draftModalVisible, // 暴露草稿恢复弹窗显隐状态。
     migrationIssue, // 暴露旧版数据迁移异常状态。
@@ -874,10 +820,8 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
     handleMoveNode, // 暴露拖拽移动节点方法。
     handleReorderNode, // 暴露拖拽排序重排方法。
     handleDeleteDoc, // 暴露删除文档或文件夹方法。
-    handleBatchSubmit, // 暴露批量移动或回收提交方法。
     handleTogglePin, // 暴露切换置顶状态方法。
     handleExportSpecificDoc, // 暴露导出指定文档方法。
     handleExportCurrentMarkdown, // 暴露导出当前文档方法。
-    registerCreatedDocument, // 暴露模板创建文档登记方法。
   };
 }

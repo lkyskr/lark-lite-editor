@@ -16,7 +16,7 @@
     "test:save": "tsx --test tests/save-recovery.test.ts",
     "test:db": "tsx --test tests/db-integration.test.ts",
     "test:tasks": "tsx --test tests/tasks.test.ts",
-    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts tests/tasks.test.ts tests/clipboard.test.ts tests/document-import.test.ts tests/backlinks.test.ts tests/folder-exchange.test.ts tests/pdf-export.test.ts tests/docx-export.test.ts tests/document-export.test.ts tests/outline-metrics.test.ts"
+    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts tests/tasks.test.ts tests/clipboard.test.ts tests/document-import.test.ts tests/backlinks.test.ts tests/folder-exchange.test.ts tests/pdf-export.test.ts tests/docx-export.test.ts tests/document-export.test.ts tests/outline-metrics.test.ts tests/document-home.test.ts"
   },
   "dependencies": {
     "@tiptap/extension-code-block-lowlight": "^2.11.5",
