@@ -376,7 +376,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     <div class="sidebar-brand">
       <div class="brand-title">
         <span class="brand-logo"><FileText :size="16" /></span>
-        <span>LarkLite 云文档</span>
+        <span>LarkLite</span>
       </div>
       <div class="sidebar-brand-actions">
         <button type="button" class="sidebar-new-btn" title="新建文件夹" @click="emit('create-folder', null)">

@@ -5,7 +5,7 @@ export interface AssemblePortableOptions {
   appSourceDir: string; // electron-builder 输出的纯程序源目录路径。
   outputDir: string; // 目标便携目录输出路径。
   version: string; // 当前构建版本号字符串。
-  exeName?: string; // 可选主程序可执行文件名，默认为 Lark Lite Editor.exe。
+  exeName?: string; // 可选主程序可执行文件名，默认为 LarkLite.exe。
 }
 
 /** 便携目录组装完成后返回的路径清单契约。 */

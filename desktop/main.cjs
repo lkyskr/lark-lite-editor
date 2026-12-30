@@ -179,7 +179,7 @@ function setupSystemTray() {
     return; // 保持单托盘图标。
   }
   appTray = new Tray(appIcon || loadAppIcon()); // 使用应用图标初始化系统托盘。
-  appTray.setToolTip('Lark Lite Editor（后台运行中）'); // 设置悬停提示文案。
+  appTray.setToolTip('LarkLite（后台运行中）'); // 设置悬停提示文案。
 
   const trayMenu = Menu.buildFromTemplate([ // 构造托盘右键菜单。
     {
@@ -281,7 +281,7 @@ async function startDesktop() {
         lastBalloonTaskPayload = null; // 此提示不关联具体任务。
         appTray.displayBalloon({ // 提示用户程序仍在托盘运行。
           icon: appIcon && !appIcon.isEmpty() ? appIcon : undefined, // 附带应用图标。
-          title: 'Lark Lite Editor 已最小化到托盘', // 提示标题。
+          title: 'LarkLite 已最小化到托盘', // 提示标题。
           content: '任务到期将继续通过 Windows 系统通知提醒，右键托盘图标可彻底退出。', // 提示正文。
         });
       }

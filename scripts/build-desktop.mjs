@@ -25,6 +25,6 @@ await writeFile(path.join(outputDirectory, 'package.json'), JSON.stringify({ // 
   name: 'lark-lite-desktop', // 稳定的内部应用名称。
   version: packageInfo.version, // 与仓库发布版本保持一致。
   main: 'main.cjs', // Electron 原生启动入口。
-  description: 'Lark Lite Editor offline desktop', // Windows 程序描述。
-  author: 'Lark Lite Editor', // 分发元数据，不含个人信息。
+  description: 'LarkLite offline desktop', // Windows 程序描述。
+  author: 'LarkLite', // 分发元数据，不含个人信息。
 }, null, 2)); // 使用双空格缩进便于检查构建结果。

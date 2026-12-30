@@ -1,6 +1,6 @@
 # Windows 桌面端
 
-`main.cjs` 管理 Electron 窗口、系统托盘常驻、Windows 原生任务通知（含托盘气泡兜底）、单实例唤醒与内置 Express 服务，`preload.cjs` 通过 `contextBridge` 仅向前端暴露受限的系统通知与点击定位任务接口，`icon.png` 作为窗口、托盘与通知复用图标，`portablePaths.cjs` 解析并初始化 T02 独立数据目录布局，`builder.cjs` 定义 Windows x64 纯程序目录白名单打包。
+`main.cjs` 管理 Electron 窗口、系统托盘常驻、Windows 原生任务通知（含托盘气泡兜底）、单实例唤醒与内置 Express 服务，`preload.cjs` 通过 `contextBridge` 仅向前端暴露受限的系统通知与点击定位任务接口，`icon.png` 作为窗口、托盘与通知复用图标，`icon.ico` 作为 Windows 多分辨率打包图标，`portablePaths.cjs` 解析并初始化 T02 独立数据目录布局，`builder.cjs` 定义 Windows x64 纯程序目录白名单打包（产物名 `LarkLite`）。
 
 点击窗口关闭按钮默认隐藏至右下角系统托盘以保持任务到期提醒持续运行（开启 `backgroundThrottling: false` 防止渲染进程轮询被挂起），无论前台还是后台到点均会弹出 Windows 系统通知，点击通知自动唤醒置顶主窗口并定位到对应任务；升级或迁移前请在托盘图标右键选择「彻底退出」。
 
@@ -10,7 +10,7 @@
 
 构建中间目录为 `.desktop-build/`，最终便携目录与 ZIP 输出到 `release/`。生成的 package.json 字段依次为内部名称、仓库版本、启动入口、程序描述和作者；无运行依赖，Express 已打包，SQLite 由 Electron 提供。
 
-T02 便携目录采用程序与数据完全分离结构：程序文件位于 `app/`，数据库及图片、备份、配置及草稿分别位于同级的 `data/`、`backups/`、`userData/`；根目录提供 `Lark Lite Editor.cmd` 快捷启动脚本与说明文档。固定端口 43187 保持草稿与配置来源不变；被占用时停止启动，不连接其他服务。升级时退出程序后仅替换 `app/`，迁移时退出程序后复制整个便携目录即可。关闭时等待在途请求完成，再关闭 SQLite。未配置应用签名及离线升级功能。
+T02 便携目录采用程序与数据完全分离结构：程序文件位于 `app/`（主程序 `LarkLite.exe`），数据库及图片、备份、配置及草稿分别位于同级的 `data/`、`backups/`、`userData/`；根目录提供 `LarkLite.cmd` 快捷启动脚本与说明文档。固定端口 43187 保持草稿与配置来源不变；被占用时停止启动，不连接其他服务。升级时退出程序后仅替换 `app/`，迁移时退出程序后复制整个便携目录即可。关闭时等待在途请求完成，再关闭 SQLite。未配置应用签名及离线升级功能。
 
 实际验证与未完成项见 [桌面验证记录](../docs/desktop-regression.md)。
 
