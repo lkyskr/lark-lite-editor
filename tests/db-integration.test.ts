@@ -771,6 +771,14 @@ test('F03: 清理前复核图片引用并保存原图备份', async () => {
     // 映射回调接收候选图片 file，返回其原文件名，不修改预览数据。
     const result = cleanupImages(preview.files.map((file) => file.name)); // 提交用户确认的文件名，复核后备份并删除。
     assert.deepEqual(scanUnusedImages(), { totalCount: 4, totalBytes: 18, files: [] }); // 清理后重新统计，剩余四张均受保护。
+    const encodedName = '1700000000000_666666666666.png'; // 第六张图只通过 HTML 命名实体路径引用。
+    const encodedPath = path.join(directory, encodedName); // 将测试文件限定在当前隔离图库。
+    fs.writeFileSync(encodedPath, 'entity'); // 创建可在预览后被正文引用的样本。
+    fs.utimesSync(encodedPath, 1, 1); // 排除近期上传保护对本次引用验证的影响。
+    assert.equal(scanUnusedImages().files[0]?.name, encodedName); // 确认新增引用前文件确实可以清理。
+    createDocument({ content: '<img src="/uploads/1700000000000&lowbar;666666666666&period;png">' }); // 浏览器将命名实体解析为下划线和点。
+    cleanupImages([encodedName]); // 模拟用户提交尚未包含新增引用的旧预览。
+    assert.ok(fs.existsSync(encodedPath)); // 即使原始 HTML 中找不到完整文件名也必须保留原图。
     assert.equal(result.count, 1);
     assert.equal(fs.existsSync(path.join(directory, names[3])), false); // 仅移除最后一张。
     assert.ok(fs.existsSync(path.join(temporary.dir, 'copies', result.backupId!, 'uploads', names[3]))); // 可恢复原件。

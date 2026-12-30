@@ -18,7 +18,13 @@ export function scanUnusedImages(): ImageScan {
   const rows = getDb().prepare('SELECT content FROM documents UNION ALL SELECT content FROM document_versions'); // 包含回收站和全部历史。
   for (const row of rows.iterate()) { // 逐篇读取，不在内存保留全库正文。
     if (typeof row.content !== 'string') throw new Error('无法确认图片引用');
-    const html = row.content.replace(/%([a-f0-9]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))); // 兼容转义文件名。
+    const normalized = row.content // 先按 HTML 属性解析顺序还原受管文件名及 URL 转义可能使用的命名实体。
+      .replace(/&(?:lowbar|UnderBar);/g, '_') // 两种下划线实体都可分隔时间戳和随机串。
+      .replace(/&period;/g, '.') // 还原图片扩展名前的点。
+      .replace(/&percnt;/g, '%') // 先还原百分号，供下一步识别 URL 编码。
+      .replace(/&(?:Tab|NewLine);|[\t\r\n]/g, ''); // 浏览器解析 URL 时忽略制表符及换行，避免文件名被截断。
+    // 替换回调接收完整转义片段 _ 和两位十六进制字符串 hex，返回对应字节字符，不改变原始正文。
+    const html = normalized.replace(/%([a-f0-9]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))); // 扫描单层 URL 转义后的文件名。
     if (/uploads[^"'< >]*(?:&#|%[a-f0-9]{2})/i.test(html)) throw new Error('存在无法确认的图片路径'); // 跳过二次编码等可疑引用。
     for (const match of html.matchAll(/[0-9]{13}_[a-f0-9]{12}[.](?:png|jpg|webp|gif|bmp)/gi)) {
       referenced.add(match[0].toLowerCase()); // 只要正文出现文件名就保留。
