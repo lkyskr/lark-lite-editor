@@ -1,7 +1,7 @@
 /* ==================== 任务二级侧边栏样式 ==================== */
-.task-sidebar { /* 任务模块第二栏 */
-  width: 236px; /* 与原型 226-240px 协调 */
-  min-width: 236px; /* 禁止被压窄 */
+.task-sidebar { /* 任务模块第二栏（与文档目录栏共用可拖拽宽度） */
+  width: var(--sidebar-width, 236px); /* 动态绑定可拖拽侧栏宽度 */
+  min-width: var(--sidebar-width, 236px); /* 禁止被压窄 */
   background-color: var(--bg-sidebar); /* 沿用工作区浅灰/暗黑侧栏底色 */
   border-right: 1px solid var(--border-color); /* 右侧分割线 */
   display: flex; /* 纵向弹性布局 */

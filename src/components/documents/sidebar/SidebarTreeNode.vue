@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isImeKey } from '@/utils/ui/keyboard'; // 识别输入法正在处理的按键，避免误触发编辑命令。
+import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import {
   FilePlus2, // 新建文档图标
@@ -188,8 +189,12 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
           aria-keyshortcuts="Shift+F10"
           @keydown.shift.f10.exact="emit('node-contextmenu', { event: $event, node })"
         >
-          <!-- 保留无标题节点的可访问名称。 -->
-          {{ node.title || (node.isFolder ? '新建文件夹' : '无标题文档') }}
+          <!-- 仅在标题溢出省略时在整行右侧弹出深色带尖角小浮窗。 -->
+          <OverflowTooltip
+            :text="node.title || (node.isFolder ? '新建文件夹' : '无标题文档')"
+            placement="right"
+            anchor-selector=".sidebar-tree-row"
+          />
         </button>
       </div>
 

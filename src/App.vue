@@ -33,6 +33,13 @@ const NARROW_VIEWPORT_MEDIA_QUERY = '(max-width: 1024px)'; // 两侧面板同时
 
 // 一级应用栏初始自动收窄宽度阈值（单位：像素）。
 const RAIL_COMPACT_INIT_WIDTH = 1100; // 初始窗口窄于此值时默认窄栏展示。
+const RAIL_WIDTH_STORAGE_KEY = 'lark_lite_rail_width_v1'; // 本地存储一级应用栏宽度的键名。
+const SIDEBAR_WIDTH_STORAGE_KEY = 'lark_lite_sidebar_width_v1'; // 本地存储二级目录侧栏宽度的键名。
+const RAIL_MIN_WIDTH = 132; // 一级应用栏展开态最小宽度（像素）。
+const RAIL_MAX_WIDTH = 280; // 一级应用栏最大宽度（像素）。
+const RAIL_COMPACT_DRAG_THRESHOLD = 104; // 向左拖过此阈值自动折叠为 68px 窄栏。
+const SIDEBAR_MIN_WIDTH = 196; // 二级目录侧栏最小宽度（像素）。
+const SIDEBAR_MAX_WIDTH = 480; // 二级目录侧栏最大宽度（像素）。
 
 // 任务截止时刻自动刷新周期（单位：毫秒）。
 const TASK_CLOCK_INTERVAL_MS = 30_000; // 每 30 秒推进时间基准。
@@ -78,6 +85,90 @@ const theme = ref<'light' | 'dark'>(loadTheme()); // 读取持久化的主题偏
 
 // 一级应用导航栏是否处于紧凑窄栏状态。
 const railCompact = ref(typeof window !== 'undefined' ? window.innerWidth < RAIL_COMPACT_INIT_WIDTH : false); // 根据首屏宽度确定默认形态。
+
+/** 从 localStorage 读取并钳制侧栏宽度，读取失败时回退默认值。 */
+function loadSavedPaneWidth(storageKey: string, fallback: number, min: number, max: number): number {
+  try { // 防御禁用存储或非法数值。
+    const raw = Number(localStorage.getItem(storageKey)); // 读取历史宽度。
+    if (Number.isFinite(raw) && raw >= min && raw <= max) { // 仅接受合理范围内的数值。
+      return Math.round(raw); // 取整避免亚像素模糊。
+    }
+  } catch { // 忽略本地存储异常。
+    return fallback; // 回退默认宽度。
+  }
+  return fallback; // 默认宽度。
+}
+
+// 一级应用栏宽度与二级目录侧栏宽度（单位：像素，支持拖拽调宽与刷新记忆）。
+const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 166, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 一级应用栏宽度。
+const sidebarWidth = ref(loadSavedPaneWidth(SIDEBAR_WIDTH_STORAGE_KEY, 256, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)); // 二级目录侧栏宽度。
+const resizingPane = ref<'rail' | 'sidebar' | null>(null); // 当前正在拖动的边界标识，用于高亮蓝线。
+let resizeStartX = 0; // 拖动按下时的鼠标横坐标（像素）。
+let resizeStartWidth = 0; // 拖动按下时的目标栏初始宽度（像素）。
+
+/** 派发给根壳层的动态 CSS 变量，驱动一级应用栏与二级侧栏实时调宽。 */
+const workspaceLayoutStyle = computed(() => {
+  return { // 通过 CSS 变量无闪烁同步两栏宽度。
+    '--rail-width': `${railWidth.value}px`, // 一级应用栏宽度变量。
+    '--sidebar-width': `${sidebarWidth.value}px`, // 二级侧栏宽度变量。
+  };
+});
+
+/** 拖动过程中实时更新目标菜单栏宽度，event 为鼠标移动事件，无返回值。 */
+function handlePaneResizeMove(event: MouseEvent): void {
+  const target = resizingPane.value; // 读取当前拖动目标。
+  if (!target) { // 非拖动状态直接返回。
+    return; // 防御空调用。
+  }
+  const deltaX = event.clientX - resizeStartX; // 计算水平拖动位移。
+  const nextWidth = resizeStartWidth + deltaX; // 推算目标宽度。
+  if (target === 'rail') { // 调节最左侧一级应用栏。
+    if (nextWidth < RAIL_COMPACT_DRAG_THRESHOLD) { // 拖窄过阈值自动切入 68px 窄栏。
+      railCompact.value = true; // 切换窄栏。
+    } else { // 拖宽过阈值自动展开宽栏并跟随宽度。
+      railCompact.value = false; // 恢复宽栏。
+      railWidth.value = Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(nextWidth))); // 钳制有效范围。
+    }
+    return; // 结束本次更新。
+  }
+  sidebarWidth.value = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(nextWidth))); // 钳制二级侧栏有效范围。
+}
+
+/** 松开鼠标或组件卸载时结束拖动、恢复文本选择并持久化宽度，无返回值。 */
+function stopPaneResize(): void {
+  const target = resizingPane.value; // 读取刚结束拖动的栏。
+  if (!target) { // 未在拖动中直接返回。
+    return; // 无需清理。
+  }
+  resizingPane.value = null; // 取消高亮蓝线。
+  document.body.style.cursor = ''; // 恢复默认光标。
+  document.body.style.userSelect = ''; // 恢复正文划词选择。
+  window.removeEventListener('mousemove', handlePaneResizeMove); // 解绑移动监听。
+  window.removeEventListener('mouseup', stopPaneResize); // 解绑松手监听。
+  try { // 将新宽度持久化到本地存储。
+    if (target === 'rail') { // 保存一级应用栏宽度。
+      localStorage.setItem(RAIL_WIDTH_STORAGE_KEY, String(railWidth.value)); // 写入宽栏宽度。
+    } else { // 保存二级侧栏宽度。
+      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth.value)); // 写入侧栏宽度。
+    }
+  } catch { // 存储失败不影响当前会话。
+    // 静默忽略本地存储异常。
+  }
+}
+
+/** 按下左侧两栏边缘分割条时启动拖拽调宽，target 指定调节哪一栏，无返回值。 */
+function handleStartPaneResize(target: 'rail' | 'sidebar', event: MouseEvent): void {
+  if (narrowEditor.value) { // 窄屏浮动面板模式下不启用桌面拖拽。
+    return; // 保持窄屏体验。
+  }
+  resizingPane.value = target; // 激活对应分割条的蓝色高亮线。
+  resizeStartX = event.clientX; // 记录起始横坐标。
+  resizeStartWidth = target === 'rail' ? (railCompact.value ? 68 : railWidth.value) : sidebarWidth.value; // 记录当前实际宽度。
+  document.body.style.cursor = 'col-resize'; // 拖动期间全屏锁定左右缩放光标。
+  document.body.style.userSelect = 'none'; // 防止拖动时意外选中文档文字。
+  window.addEventListener('mousemove', handlePaneResizeMove); // 监听水平拖动。
+  window.addEventListener('mouseup', stopPaneResize); // 监听松手结束。
+}
 
 // 桌面端工作区阅读偏好开关。
 const sidebarOpen = ref(loadReadingPreference('sidebar')); // 左侧目录及任务侧栏开关。
@@ -691,6 +782,7 @@ onMounted(async () => {
 
 // 卸载前释放全部事件监听、定时器、提醒调度器、导入监听及保存队列。
 onBeforeUnmount(() => {
+  stopPaneResize(); // 卸载前清理可能残留的侧栏拖拽全局监听。
   narrowQuery.removeEventListener('change', handleViewportChange); // 释放媒体查询监听。
   documentImport.dispose(); // 释放文件拖拽监听并隔离未完成导入。
   documentExport.dispose(); // 中止在途导出任务并释放暂存文件。
@@ -753,6 +845,7 @@ onBeforeUnmount(() => {
     v-else
     class="lark-app-shell"
     :class="{ 'is-narrow-editor': narrowEditor }"
+    :style="workspaceLayoutStyle"
     @click="moreMenuVisible = false"
   >
     <!-- 最左侧一级应用导航栏 -->
@@ -768,6 +861,17 @@ onBeforeUnmount(() => {
       @close-doc="handleRailCloseDoc"
       @close-all-docs="openedDocs.handleCloseAllOpenedDocs"
       @open-task-stats="handleRailOpenTaskStats"
+    />
+
+    <!-- 一级应用栏右侧拖拽调宽分割条（悬停与拖动时亮起 2px 飞书蓝竖线） -->
+    <div
+      v-if="!narrowEditor"
+      :class="['pane-resize-handle', { 'is-dragging': resizingPane === 'rail' }]"
+      title="左右拖动调节导航栏宽度"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调节一级导航栏宽度"
+      @mousedown.prevent="handleStartPaneResize('rail', $event)"
     />
 
     <!-- 第二栏随当前一级模块切换：任务模式展示任务目录，文档与回收站展示知识库目录 -->
@@ -807,6 +911,17 @@ onBeforeUnmount(() => {
       @toggle-pin="handleTogglePin"
       @open-home="handleEnterHomePage"
       @open-trash="handleEnterTrashPage"
+    />
+
+    <!-- 二级侧栏右侧拖拽调宽分割条（悬停与拖动时亮起 2px 飞书蓝竖线） -->
+    <div
+      v-if="!narrowEditor && ((activeView === 'tasks' && sidebarOpen) || (activeView !== 'tasks' && sidebarVisible))"
+      :class="['pane-resize-handle', { 'is-dragging': resizingPane === 'sidebar' }]"
+      title="左右拖动调节目录栏宽度"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调节二级目录栏宽度"
+      @mousedown.prevent="handleStartPaneResize('sidebar', $event)"
     />
 
     <!-- 第三栏主工作区：任务、回收站与文档编辑三态对称切换 -->
@@ -858,7 +973,7 @@ onBeforeUnmount(() => {
         @create-doc="handleCreateDoc"
         @create-folder="handleCreateFolder"
         @import-files="documentImport.openFiles($event)"
-        @import-folder="documentImport.openFiles($event)"
+        @import-folder="documentImport.openFiles($event, true)"
         @create-from-template="handleCreateFromTemplate"
         @toggle-pin="handleTogglePin"
         @duplicate-doc="handleDuplicateDoc"

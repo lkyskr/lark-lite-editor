@@ -1,6 +1,6 @@
 /* ==================== 一级应用栏与任务模块样式 ==================== */
-.lark-app-rail { /* 最左侧一级应用栏（宽栏 166px，与原型视觉保持一致） */
-  width: 166px; /* 宽栏固定宽度 */
+.lark-app-rail { /* 最左侧一级应用栏（支持左右拖动调节宽度，默认 166px） */
+  width: var(--rail-width, 166px); /* 动态绑定可拖拽宽度变量 */
   flex: none; /* 禁止被主内容区挤压 */
   height: 100vh; /* 占满视口高度 */
   background: linear-gradient(155deg, #e3edf7, #dce7fa 60%, #eaeffa); /* 浅蓝渐变区分一级应用区 */
@@ -22,6 +22,34 @@
   width: 68px; /* 紧凑宽度 */
   padding-inline: 5px; /* 收紧左右留白 */
   align-items: center; /* 图标居中 */
+}
+
+/* 左侧双菜单栏拖拽调宽分割条：6px 透明命中热区，悬停或拖动时亮起 2px 飞书品牌蓝竖线。 */
+.pane-resize-handle {
+  position: relative; /* 供居中 2px 视觉竖线定位。 */
+  width: 6px; /* 舒适鼠标命中热区宽度。 */
+  margin-left: -3px; /* 精确居中压在两栏交界线上。 */
+  margin-right: -3px; /* 不占用额外横向布局空间。 */
+  flex: none; /* 禁止被弹性容器挤压。 */
+  cursor: col-resize; /* 左右拖拽光标反馈。 */
+  z-index: 40; /* 位于两栏边界之上。 */
+  user-select: none; /* 拖动时禁止选中文字。 */
+}
+
+.pane-resize-handle::after {
+  content: ''; /* 居中高亮细竖线。 */
+  position: absolute; /* 相对热区居中。 */
+  top: 0; /* 顶通视口顶部。 */
+  bottom: 0; /* 底通视口底部。 */
+  left: 2px; /* 6px 热区居中偏移。 */
+  width: 2px; /* 飞书同款 2px 品牌蓝竖线。 */
+  background: transparent; /* 默认隐藏，保持原细边框清爽。 */
+  transition: background-color 0.12s ease; /* 平滑显隐。 */
+}
+
+.pane-resize-handle:hover::after,
+.pane-resize-handle.is-dragging::after {
+  background: var(--brand-primary); /* 悬停或拖动中亮起飞书蓝高亮竖线。 */
 }
 .rail-btn { /* 应用栏通用导航按钮 */
   width: 100%; /* 占满栏宽 */

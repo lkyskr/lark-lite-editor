@@ -27,6 +27,7 @@ import {
   FolderUp, // 上传文件夹下拉项图标。
 } from 'lucide-vue-next'; // 复用项目 Lucide 图标库。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 复用通用上下文菜单组件。
+import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
 import { getFolderOptions } from '@/features/documents/folderOptions'; // 复用完整目录筛选选项。
 import { MEETING_NOTES_TEMPLATE, WEEKLY_REPORT_TEMPLATE } from '@/features/documents/templates'; // 引入内置模板正文片段。
 import {
@@ -521,7 +522,11 @@ onBeforeUnmount(() => {
         >
           <div class="doc-home-col-title" role="cell">
             <span class="doc-home-doc-icon">{{ row.doc.icon || '📄' }}</span>
-            <span class="doc-home-doc-name">{{ row.doc.title || '无标题文档' }}</span>
+            <OverflowTooltip
+              class="doc-home-doc-name"
+              :text="row.doc.title || '无标题文档'"
+              placement="top"
+            />
             <span v-if="row.isTemplate" class="doc-home-badge">模板</span>
             <Pin v-if="row.doc.pinned" :size="13" class="doc-home-pin-icon" title="已置顶" />
           </div>

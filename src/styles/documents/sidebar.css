@@ -1,7 +1,7 @@
 /* 左侧文档目录树侧边栏 */
-.lark-sidebar { /* 左侧边栏主容器 */
-  width: 256px; /* 固定侧边栏宽度 */
-  min-width: 256px; /* 防止被压缩 */
+.lark-sidebar { /* 左侧边栏主容器（支持左右拖动调节宽度，默认 256px） */
+  width: var(--sidebar-width, 256px); /* 动态绑定可拖拽侧栏宽度 */
+  min-width: var(--sidebar-width, 256px); /* 防止被右侧工作区压缩 */
   background-color: var(--bg-sidebar); /* 柔和浅灰底色 */
   border-right: 1px solid var(--border-color); /* 右侧分割线 */
   display: flex; /* 纵向弹性布局 */

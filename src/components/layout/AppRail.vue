@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'; // 管理仅属于导航栏的入口显示状态，并跟随统计访问恢复历史项。
+import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
 import {
   FileText, // 云文档与已打开文档图标
   CheckSquare, // 任务模块图标
@@ -129,12 +130,26 @@ watch(() => props.isTaskStatsActive, (active) => {
           <button
             type="button"
             class="rail-btn rail-history-btn"
-            :title="doc.title || '无标题文档'"
             @click="emit('open-doc', doc.id)"
           >
             <FileText :size="18" class="rail-icon rail-icon-blue" />
-            <span v-if="!compact" class="rail-wide-text rail-ellipsis">{{ doc.title || '无标题文档' }}</span>
-            <span v-else class="rail-label rail-ellipsis">{{ (doc.title || '文档').slice(0, 3) }}</span>
+            <OverflowTooltip
+              v-if="!compact"
+              class="rail-wide-text rail-ellipsis"
+              :text="doc.title || '无标题文档'"
+              placement="right"
+              anchor-selector=".rail-history-item"
+            />
+            <OverflowTooltip
+              v-else
+              class="rail-label rail-ellipsis"
+              :text="doc.title || '无标题文档'"
+              placement="right"
+              anchor-selector=".rail-history-item"
+              :always-show="(doc.title || '文档').length > 3"
+            >
+              {{ (doc.title || '文档').slice(0, 3) }}
+            </OverflowTooltip>
           </button>
 
           <button
