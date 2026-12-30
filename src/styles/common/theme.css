@@ -17,6 +17,7 @@
   --brand-primary: #3370ff; /* 飞书经典品牌主蓝色 */
   --brand-hover: #245bdb; /* 品牌蓝悬停加深色 */
   --danger-color: #f54a45; /* 删除等危险操作红色 */
+  --success-color: #2ea121; /* 下载成功等完成态绿色 */
   --shadow-popup: 0 8px 24px rgba(31, 35, 41, 0.12), 0 1px 4px rgba(31, 35, 41, 0.06); /* 浮层菜单柔和阴影 */
   --scrollbar-thumb: rgba(31, 35, 41, 0.16); /* 浅色模式细滚动条滑块默认色 */
   --scrollbar-thumb-hover: rgba(31, 35, 41, 0.34); /* 浅色模式细滚动条滑块悬停色 */
@@ -35,6 +36,7 @@
   --text-secondary: #a6aab3; /* 暗黑次要文字色 */
   --text-muted: #6c727f; /* 暗黑弱化文字色 */
   --border-color: #2e323a; /* 暗黑细边框色 */
+  --success-color: #47c13a; /* 暗黑模式完成态绿色 */
   --shadow-popup: 0 10px 28px rgba(0, 0, 0, 0.45); /* 暗黑浮层阴影 */
   --scrollbar-thumb: rgba(255, 255, 255, 0.16); /* 暗黑模式细滚动条滑块默认色 */
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32); /* 暗黑模式细滚动条滑块悬停色 */

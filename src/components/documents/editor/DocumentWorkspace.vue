@@ -7,6 +7,7 @@ import FindReplaceBar from './FindReplaceBar.vue'; // 引入文档内查找替�
 import LarkEditor from './LarkEditor.vue'; // 引入核心文档编辑器组件。
 import OutlinePanel from './OutlinePanel.vue'; // 引入右侧文档大纲面板组件。
 import type { DocItem, OutlineHeading } from '@/types/document'; // 引入文档与大纲标题类型。
+import type { DocumentExportFormat } from '@/features/documents/useDocumentExport'; // 引入 K11 导出格式类型。
 import type { DocPatch, DocSaveSnapshot } from '@/features/documents/saveManager'; // 引入补丁与保存快照类型。
 import type { LegacyMigrationResult } from '@/features/documents/legacyMigration'; // 引入旧数据迁移结果类型。
 import type { ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析类型。
@@ -100,6 +101,8 @@ interface DocumentWorkspaceEmits {
   (event: 'import-folder', fileList: File[]): void; // 向上透传导入文件夹文件列表。
   /** 导出当前文档为 Markdown 事件。 */
   (event: 'export-markdown'): void; // 向上透传导出操作。
+  /** 通过「下载为」二级菜单导出指定格式事件。 */
+  (event: 'download-as', format: DocumentExportFormat): void; // 向上透传格式导出操作。
   /** 打开文件夹导出窗口事件。 */
   (event: 'open-folder-export'): void; // 向上透传文件夹导出入口。
   /** 打开批量管理窗口事件。 */
@@ -379,6 +382,7 @@ defineExpose({
     @import-files="emit('import-files', $event)"
     @import-folder="emit('import-folder', $event)"
     @export-markdown="emit('export-markdown')"
+    @download-as="emit('download-as', $event)"
     @open-folder-export="emit('open-folder-export')"
     @open-batch="emit('open-batch')"
     @open-tags="emit('open-tags')"

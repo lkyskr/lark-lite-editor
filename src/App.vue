@@ -15,6 +15,9 @@ import { useDocuments } from '@/features/documents/useDocuments'; // 引入文�
 import { useOpenedDocs } from '@/features/documents/useOpenedDocs'; // 引入已打开历史栏与最近浏览 Hook。
 import { useDocumentActions } from '@/features/documents/useDocumentActions'; // 引入文档领域业务动作 Hook。
 import { useDocumentImport } from '@/features/documents/useDocumentImport'; // 引入全局文档与文件夹导入 Hook。
+import { useDocumentExport, type DocumentExportFormat } from '@/features/documents/useDocumentExport'; // 引入 K11-K14 文档导出与下载编排 Hook。
+import { htmlToMarkdown } from '@/features/documents/editor/markdown'; // 引入 Markdown 转换函数供「下载为 Markdown」复用。
+import DocumentExportPanel from '@/components/documents/DocumentExportPanel.vue'; // 引入导出进度条、下载确认与任务面板。
 import { useHistory } from '@/features/documents/history/useHistory'; // 引入历史版本管理 Hook。
 import { useTrash } from '@/features/documents/trash/useTrash'; // 引入回收站管理 Hook。
 import { useBackup } from '@/features/storage/useBackup'; // 引入本地备份与图库清理 Hook。
@@ -52,6 +55,7 @@ const DocumentBatch = defineAsyncComponent(() => import('@/components/documents/
 const BackupModal = defineAsyncComponent(() => import('@/components/documents/modals/BackupModal.vue')); // 首次打开备份管理时加载。
 const ConflictModal = defineAsyncComponent(() => import('@/components/documents/modals/ConflictModal.vue')); // 发生多窗口冲突时按需加载。
 const DraftRecoveryModal = defineAsyncComponent(() => import('@/components/documents/modals/DraftRecoveryModal.vue')); // 检测到未提交草稿时按需加载。
+const PdfPreviewModal = defineAsyncComponent(() => import('@/components/documents/PdfPreviewModal.vue')); // K07 PDF 分页预览按需加载。
 
 // -------------------- 跨模块工作区基础状态 --------------------
 
@@ -440,6 +444,36 @@ function handleOpenBatch(): void {
   batchVisible.value = true; // 挂载批量管理弹窗。
 }
 
+/** 通过浏览器临时链接发起单文件下载并立即释放对象地址，无返回值。 */
+function triggerBrowserFileDownload(blob: Blob, fileName: string): void {
+  const objectUrl = URL.createObjectURL(blob); // 生成临时内存下载地址。
+  const anchor = document.createElement('a'); // 创建隐藏下载链接。
+  anchor.href = objectUrl; // 指向导出文件。
+  anchor.download = fileName; // 设置文档标题与扩展名。
+  document.body.appendChild(anchor); // 挂载到 DOM 以确保各浏览器触发下载。
+  anchor.click(); // 发起浏览器下载。
+  document.body.removeChild(anchor); // 移除临时节点。
+  URL.revokeObjectURL(objectUrl); // 释放对象 URL 防止内存泄漏。
+}
+
+// 当前文档多格式导出控制器（K11-K14：导出进度、下载确认、PDF 预览与下载任务面板）。
+const documentExport = useDocumentExport({
+  loadCompleteDocument: getCompleteDocument, // 复用按需加载完整文档正文入口。
+  convertMarkdown: htmlToMarkdown, // 复用现有 Markdown 转换逻辑与降级提示。
+  triggerBrowserDownload: triggerBrowserFileDownload, // 浏览器默认下载管理器降级触发器。
+  onMessage: (text, type) => { // 透传提示到工作区统一消息胶囊。
+    showMessage(text, type); // 统一展示操作结果。
+  },
+});
+
+/** 通过顶栏「下载为」二级菜单导出当前激活文档，format 为目标格式，无返回值。 */
+function handleDownloadCurrentAs(format: DocumentExportFormat): void {
+  if (!activeDoc.value) { // 无打开文档时忽略。
+    return; // 防御空调用。
+  }
+  void documentExport.startExport(activeDoc.value, format); // 进入统一导出与下载确认流程。
+}
+
 /**
  * 打开文件夹导出弹窗，默认预选当前文档所在父目录。
  */
@@ -695,6 +729,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   narrowQuery.removeEventListener('change', handleViewportChange); // 释放媒体查询监听。
   documentImport.dispose(); // 释放文件拖拽监听并隔离未完成导入。
+  documentExport.dispose(); // 中止在途导出任务并释放暂存文件。
   window.removeEventListener('beforeunload', handleBeforeUnload); // 解绑离开拦截。
   window.removeEventListener('keydown', handleGlobalKeydown); // 解绑全局快捷键。
   window.removeEventListener('lark:open-doc-ref', handleOpenDocRefPicker); // 解绑引用选择事件。
@@ -712,6 +747,18 @@ onBeforeUnmount(() => {
     :state="documentImport"
     :document-list="documents"
     @open-document="handleSelectDoc"
+  />
+
+  <!-- K12-K14 顶部导出进度、下载确认弹窗与右下角下载任务面板。 -->
+  <DocumentExportPanel :state="documentExport" />
+
+  <!-- K07 按需加载的 PDF 分页预览弹窗。 -->
+  <PdfPreviewModal
+    v-if="documentExport.pdfPreviewDoc.value"
+    :title="documentExport.pdfPreviewDoc.value.title"
+    :content="documentExport.pdfPreviewDoc.value.content"
+    @close="documentExport.closePdfPreview"
+    @printed="documentExport.recordPdfPrintInitiated"
   />
 
   <!-- 按需挂载的文档级模态弹窗。 -->
@@ -898,6 +945,7 @@ onBeforeUnmount(() => {
         @import-files="documentImport.openFiles($event)"
         @import-folder="documentImport.openFiles($event, true)"
         @export-markdown="handleExportCurrentMarkdown"
+        @download-as="handleDownloadCurrentAs"
         @open-folder-export="handleOpenFolderExport"
         @open-batch="handleOpenBatch"
         @open-tags="handleOpenTags"

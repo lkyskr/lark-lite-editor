@@ -27,6 +27,7 @@ import {
 } from 'lucide-vue-next'; // 引入顶栏与更多菜单所需图标。
 import ActionButton from '@/components/common/ActionButton.vue'; // 引入统一操作按钮组件。
 import type { DocItem } from '@/types/document'; // 引入文档实体类型。
+import type { DocumentExportFormat } from '@/features/documents/useDocumentExport'; // 引入 K11 导出格式类型。
 import type { DocSaveSnapshot } from '@/features/documents/saveManager'; // 引入保存状态快照类型。
 import { isImeKey } from '@/utils/ui/keyboard'; // 引入输入法组合键识别工具。
 
@@ -110,6 +111,8 @@ interface DocumentTopbarEmits {
   (event: 'import-folder', fileList: File[]): void; // 提交带相对路径的文件夹文件列表。
   /** 导出当前文档为 Markdown 文件事件。 */
   (event: 'export-markdown'): void; // 触发当前文档导出。
+  /** K11 通过「下载为」二级菜单导出当前文档事件。 */
+  (event: 'download-as', format: DocumentExportFormat): void; // 依次支持 docx、pdf、markdown。
   /** 打开文件夹导出窗口事件。 */
   (event: 'open-folder-export'): void; // 打开预选当前目录的批量导出弹窗。
   /** 打开批量管理窗口事件。 */
@@ -255,6 +258,25 @@ function handleClickBackup(): void {
 function handleClickTrash(): void {
   emit('update:moreMenuVisible', false); // 收起更多菜单。
   emit('open-trash'); // 通知父级切换到回收站视图。
+}
+
+const downloadSubmenuOpen = ref(false); // 控制 K11「下载为」二级菜单展开状态。
+
+/**
+ * 切换「下载为」二级菜单展开状态，支持鼠标点击与键盘 Enter 展开。
+ */
+function handleToggleDownloadSubmenu(): void {
+  downloadSubmenuOpen.value = !downloadSubmenuOpen.value; // 翻转二级菜单可见性。
+}
+
+/**
+ * 选择具体导出格式后收起菜单、固定焦点返回点并通知父级开始导出。
+ */
+function handleSelectDownloadFormat(format: DocumentExportFormat): void {
+  downloadSubmenuOpen.value = false; // 收起二级菜单。
+  emit('update:moreMenuVisible', false); // 收起外层更多菜单。
+  moreButtonRef.value?.focus(); // 保留弹窗关闭后返回的焦点目标。
+  emit('download-as', format); // 触发 K11-K14 统一导出流程。
 }
 
 /**
@@ -545,6 +567,46 @@ defineExpose({
             <span>正文字号 · {{ largeReading ? '大号' : '标准' }}</span>
           </button>
           <div class="topbar-more-divider" />
+          <!-- K11「下载为」二级菜单：依次列出 Word (.docx)、PDF (.pdf)、Markdown (.md)。 -->
+          <div class="topbar-submenu-group">
+            <button
+              type="button"
+              class="topbar-more-item topbar-submenu-trigger"
+              :aria-expanded="downloadSubmenuOpen"
+              :disabled="!contentLoaded"
+              @click="handleToggleDownloadSubmenu"
+            >
+              <Download :size="14" />
+              <span class="topbar-submenu-label">下载为</span>
+              <ChevronRight :size="13" :class="['topbar-submenu-arrow', { 'is-open': downloadSubmenuOpen }]" />
+            </button>
+            <div v-if="downloadSubmenuOpen" class="topbar-submenu-list" role="menu" aria-label="下载格式列表">
+              <button
+                type="button"
+                class="topbar-more-item topbar-submenu-item"
+                role="menuitem"
+                @click="handleSelectDownloadFormat('docx')"
+              >
+                <span>Word（.docx）</span>
+              </button>
+              <button
+                type="button"
+                class="topbar-more-item topbar-submenu-item"
+                role="menuitem"
+                @click="handleSelectDownloadFormat('pdf')"
+              >
+                <span>PDF（.pdf）</span>
+              </button>
+              <button
+                type="button"
+                class="topbar-more-item topbar-submenu-item"
+                role="menuitem"
+                @click="handleSelectDownloadFormat('markdown')"
+              >
+                <span>Markdown（.md）</span>
+              </button>
+            </div>
+          </div>
           <!-- 目录导入由用户显式选择文件夹，不扫描工作区之外的其他路径。 -->
           <button
             type="button"
@@ -649,3 +711,40 @@ defineExpose({
     </div>
   </header>
 </template>
+
+<style scoped>
+.topbar-submenu-group { /* 二级菜单分组容器。 */
+  display: flex; /* 纵向排列触发项与子菜单项。 */
+  flex-direction: column; /* 垂直展开避免窄屏横向溢出。 */
+}
+
+.topbar-submenu-trigger { /* 二级菜单触发按钮。 */
+  justify-content: flex-start; /* 图标与文案左对齐。 */
+}
+
+.topbar-submenu-label { /* 「下载为」文字撑满中间宽度，将箭头推至右侧。 */
+  flex: 1; /* 占据剩余空间。 */
+  text-align: left; /* 左对齐标签文本。 */
+}
+
+.topbar-submenu-arrow { /* 展开指示箭头。 */
+  color: var(--text-muted); /* 弱化辅助色。 */
+  transition: transform 0.15s ease; /* 平滑旋转反馈。 */
+}
+
+.topbar-submenu-arrow.is-open { /* 展开后向下旋转 90 度。 */
+  transform: rotate(90deg); /* 指示子项已展开。 */
+}
+
+.topbar-submenu-list { /* 二级格式选项列表。 */
+  display: flex; /* 纵向排布格式项。 */
+  flex-direction: column; /* 垂直列表。 */
+  padding-left: 20px; /* 缩进体现二级层级。 */
+  border-left: 1px solid var(--border-color); /* 细竖线视觉引导。 */
+  margin: 2px 0 4px 12px; /* 与上下菜单项留白。 */
+}
+
+.topbar-submenu-item { /* 二级菜单子项样式。 */
+  font-size: 12px; /* 略紧凑区分主菜单层级。 */
+}
+</style>
