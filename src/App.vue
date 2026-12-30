@@ -26,6 +26,7 @@ import { useBackup } from '@/features/storage/useBackup'; // 引入本地备份�
 import { useTasks } from '@/features/tasks/useTasks'; // 引入任务与提醒状态 Hook。
 import { useLanWorkbench } from '@/features/lan/useLanWorkbench'; // 引入局域网身份、设置与设备通讯录 Hook。
 import { useLanMessages } from '@/features/lan/useLanMessages'; // 引入局域网私聊会话与消息管理 Hook。
+import { useLanTransfers } from '@/features/lan/useLanTransfers'; // 引入局域网文件直传队列管理 Hook。
 import { TaskReminderScheduler } from '@/features/tasks/taskReminder'; // 引入工作区级任务提醒调度器。
 import { loadReadingPreference, loadTheme, saveActiveDocId, saveReadingPreference, saveTheme } from '@/utils/preferences/storage'; // 引入界面偏好持久化工具。
 import { isImeKey } from '@/utils/ui/keyboard'; // 引入输入法按键识别工具。
@@ -67,6 +68,7 @@ const PdfPreviewModal = defineAsyncComponent(() => import('@/components/document
 const SettingsWorkspace = defineAsyncComponent(() => import('@/components/settings/SettingsWorkspace.vue')); // 首次进入设置模块时按需加载。
 const ContactsWorkspace = defineAsyncComponent(() => import('@/components/contacts/ContactsWorkspace.vue')); // 首次进入通讯录模块时按需加载。
 const MessagesWorkspace = defineAsyncComponent(() => import('@/components/messages/MessagesWorkspace.vue')); // 首次进入消息模块时按需加载。
+const FilesWorkspace = defineAsyncComponent(() => import('@/components/files/FilesWorkspace.vue')); // 首次进入文件中心模块时按需加载。
 
 // -------------------- 跨模块工作区基础状态 --------------------
 
@@ -105,6 +107,14 @@ async function handleAddManualLanDevice(
 
 // 局域网消息与会话状态管理器（阶段 C）。
 const lanMessages = useLanMessages(); // 初始化会话与消息管理 Hook。
+
+// 局域网文件直传队列管理器（阶段 D，与聊天文件卡片共用同一 transferId）。
+const lanTransfers = useLanTransfers((conversationId) => { // 发起新文件传输后同步刷新会话列表与当前聊天流。
+  void lanMessages.refreshConversations(); // 更新会话文件标记与摘要。
+  if (lanMessages.activeConversationId.value === conversationId) { // 若正查看目标会话则刷新文件卡片。
+    void lanMessages.selectConversation(conversationId); // 拉取新文件消息。
+  }
+});
 
 /** 从通讯录名片点击「发消息」跳转到与该同事的私聊会话（LAN-02 / MSG-04）。 */
 async function handleStartChatWithDevice(device: LanDevice): Promise<void> {
@@ -916,6 +926,7 @@ onMounted(async () => {
     await refreshTasksData(); // 拉取任务与清单数据。
     void initLanWorkbench(); // 异步初始化局域网身份、网卡与设备通讯录，不阻塞首屏文档展示。
     void lanMessages.refreshConversations(); // 异步拉取会话列表与未读角标。
+    void lanTransfers.refreshTransfers(); // 异步拉取文件直传任务队列。
     taskClockTimer = window.setInterval(() => { // 定时刷新任务时间基准。
       taskNowMs.value = Date.now(); // 跨截止时刻自动刷新列表与仪表盘。
     }, TASK_CLOCK_INTERVAL_MS);
@@ -1120,12 +1131,17 @@ onBeforeUnmount(() => {
         :scroll-top-map="lanMessages.scrollTopMap.value"
         :highlight-message-id="lanMessages.highlightMessageId.value"
         :device-list="lanDeviceList"
+        :transfer-map="lanTransfers.transferMap.value"
         :local-ip="lanActiveLocalIp"
         :sidebar-open="messagesSidebarOpen"
         @select-conversation="lanMessages.selectConversation"
         @update-draft="lanMessages.setConversationDraft"
         @update-scroll="lanMessages.setConversationScrollTop"
         @send-message="lanMessages.sendMessage"
+        @send-files="lanTransfers.createTransfersWithConfirm"
+        @transfer-accept="lanTransfers.acceptTransfer"
+        @transfer-save-as="lanTransfers.saveAsTransfer"
+        @transfer-action="lanTransfers.runTransferAction"
         @patch-conversation="lanMessages.patchConversation"
         @clear-history="lanMessages.clearConversationHistory"
         @toggle-like="lanMessages.toggleLike"
@@ -1135,13 +1151,16 @@ onBeforeUnmount(() => {
         @search-history="handleSearchLanHistory"
       />
 
-      <section
+      <FilesWorkspace
         v-else-if="activeView === 'files'"
-        class="lark-status-screen"
-        :aria-label="activeModule"
-      >
-        <span>局域网文件直传与共享模块就绪中…</span>
-      </section>
+        :transfer-list="lanTransfers.transferList.value"
+        :pending-accept-count="lanTransfers.pendingAcceptCount.value"
+        @accept="lanTransfers.acceptTransfer"
+        @save-as="lanTransfers.saveAsTransfer"
+        @accept-all="lanTransfers.acceptAllPending"
+        @action="lanTransfers.runTransferAction"
+        @complete-now="lanTransfers.reportTransferProgress"
+      />
 
       <TasksWorkspace
         v-else-if="activeView === 'tasks'"

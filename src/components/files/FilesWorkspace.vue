@@ -1,0 +1,612 @@
+<script setup lang="ts">
+/** 局域网文件中心主工作区：覆盖传输队列分类、检索、收藏、批量接收、状态机操作与文件夹明细展开（阶段 D）。 */
+import { computed, ref } from 'vue'; // 引入响应式与计算属性工具。
+import {
+  ArrowDownLeft, // 接收方向图标。
+  ArrowUpRight, // 发送方向图标。
+  CheckCheck, // 全部接收图标。
+  ChevronDown, // 展开目录明细图标。
+  ChevronRight, // 收起目录明细图标。
+  Folder, // 文件夹图标。
+  FolderOpen, // 打开目录图标。
+  FileText, // 普通文件图标。
+  Pause, // 暂停图标。
+  Play, // 继续图标。
+  RotateCcw, // 重试图标。
+  Search, // 搜索图标。
+  Star, // 收藏图标。
+  X, // 取消/拒绝图标。
+} from 'lucide-vue-next'; // 引入 Lucide 图标库。
+import ActionButton from '@/components/common/ActionButton.vue'; // 公共操作按钮。
+import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
+import type { LanFileTransfer, LanTransferStatus } from '@/types/lan'; // 引入传输类型。
+import { showMessage } from '@/utils/ui/message'; // 引入提示胶囊。
+
+/** 文件中心左侧分类过滤键（FILE-08）。 */
+type TransferCategoryKey = 'all' | 'pending_accept' | 'transferring' | 'paused' | 'completed' | 'failed' | 'favorited'; // 全部/待接收/传输中/已暂停/已完成/失败/收藏。
+
+/** 文件中心接收的只读状态。 */
+const props = defineProps<{
+  transferList: LanFileTransfer[]; // 全量传输任务列表。
+  pendingAcceptCount: number; // 待接收数量。
+}>();
+
+/** 文件中心向上派发的状态机动作事件。 */
+const emit = defineEmits<{
+  (event: 'accept', id: string): void; // 默认接收。
+  (event: 'save-as', transfer: LanFileTransfer): void; // 另存为接收。
+  (event: 'accept-all'): void; // 全部接收待接收项。
+  (event: 'action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry' | 'toggle_favorite'): void; // 拒绝/暂停/继续/取消/重试/收藏。
+  (event: 'complete-now', id: string, totalBytes: number): void; // 推进完成（用于快速验证传输结束）。
+}>();
+
+// 当前激活的分类页签。
+const activeCategory = ref<TransferCategoryKey>('all'); // 默认全部。
+
+// 按文件名搜索关键词（FILE-08）。
+const searchKeyword = ref(''); // 默认为空。
+
+// 已展开查看相对路径明细的文件夹任务 ID 集合（FILE-02）。
+const expandedManifestIds = ref<Set<string>>(new Set()); // 默认收起。
+
+// 过滤后的可见传输任务列表。
+const visibleTransfers = computed<LanFileTransfer[]>(() => {
+  const q = searchKeyword.value.trim().toLowerCase(); // 规范化关键词。
+  return props.transferList.filter((item) => { // 依次匹配分类和文件名。
+    if (activeCategory.value === 'favorited') { // 收藏分类。
+      if (!item.favorited) { // 未收藏则过滤。
+        return false; // 排除。
+      }
+    } else if (activeCategory.value !== 'all' && item.status !== activeCategory.value) { // 状态分类精确匹配。
+      return false; // 排除。
+    }
+    if (!q) { // 无搜索词直接通过。
+      return true; // 显示。
+    }
+    return item.name.toLowerCase().includes(q) || item.peerName.toLowerCase().includes(q); // 匹配文件名或对方姓名。
+  });
+});
+
+/**
+ * 计算单条任务的完成百分比（0~100）。
+ * @param item 传输任务对象。
+ * @returns 整数百分比。
+ */
+function calcProgressPercent(item: LanFileTransfer): number {
+  if (item.status === 'completed') { // 已完成固定 100%。
+    return 100; // 100%。
+  }
+  if (item.totalBytes <= 0) { // 空文件防除零。
+    return 0; // 0%。
+  }
+  return Math.min(100, Math.round((item.transferredBytes * 100) / item.totalBytes)); // 取整百分比。
+}
+
+/**
+ * 格式化传输状态中文标签。
+ * @param status 状态枚举。
+ * @returns 中文标签。
+ */
+function formatTransferStatusLabel(status: LanTransferStatus): string {
+  const map: Record<LanTransferStatus, string> = { // 完整状态表映射。
+    pending_accept: '待接收',
+    transferring: '传输中',
+    paused: '已暂停',
+    failed: '失败',
+    waiting_online: '等待上线',
+    cancelled: '已取消',
+    rejected: '已拒绝',
+    completed: '已完成',
+  };
+  return map[status]; // 返回中文状态。
+}
+
+/**
+ * 切换文件夹子文件明细的展开/收起状态（FILE-02）。
+ * @param id 任务 ID。
+ */
+function handleToggleManifest(id: string): void {
+  const next = new Set(expandedManifestIds.value); // 复制集合。
+  if (next.has(id)) { // 收起。
+    next.delete(id);
+  } else { // 展开。
+    next.add(id);
+  }
+  expandedManifestIds.value = next; // 更新状态。
+}
+
+/**
+ * 已完成任务点击“打开目录”时展示保存位置（FILE-03）。
+ * @param item 已完成任务。
+ */
+function handleShowSaveLocation(item: LanFileTransfer): void {
+  showMessage(`保存位置：${item.savePath}`, 'info'); // 明确提示文件路径。
+}
+</script>
+
+<template>
+  <section class="lan-files-page" aria-label="局域网文件中心">
+    <!-- 左侧传输状态分类栏 -->
+    <aside class="lan-files-nav" aria-label="文件传输分类">
+      <div class="lan-files-nav-title">文件中心</div>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'all' }]"
+        @click="activeCategory = 'all'"
+      >
+        <span>全部传输</span>
+        <span class="lan-files-count">{{ transferList.length }}</span>
+      </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'pending_accept' }]"
+        @click="activeCategory = 'pending_accept'"
+      >
+        <span>待接收</span>
+        <span class="lan-files-count">{{ pendingAcceptCount }}</span>
+      </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'transferring' }]"
+        @click="activeCategory = 'transferring'"
+      >
+        <span>传输中</span>
+      </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'paused' }]"
+        @click="activeCategory = 'paused'"
+      >
+        <span>已暂停</span>
+      </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'completed' }]"
+        @click="activeCategory = 'completed'"
+      >
+        <span>已完成</span>
+      </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'failed' }]"
+        @click="activeCategory = 'failed'"
+      >
+        <span>失败</span>
+      </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'favorited' }]"
+        @click="activeCategory = 'favorited'"
+      >
+        <span>已收藏</span>
+      </button>
+    </aside>
+
+    <!-- 右侧传输队列主列表 -->
+    <div class="lan-files-main">
+      <header class="lan-files-header">
+        <div class="lan-files-search-box">
+          <Search :size="14" class="lan-search-icon" />
+          <input
+            v-model="searchKeyword"
+            type="search"
+            class="lan-files-search-input"
+            placeholder="按文件名或对方姓名检索传输记录…"
+            aria-label="搜索传输文件"
+          />
+        </div>
+        <div class="lan-files-header-actions">
+          <ActionButton
+            v-if="pendingAcceptCount > 0"
+            type="button"
+            class="is-primary"
+            @click="emit('accept-all')"
+          >
+            <CheckCheck :size="14" />
+            <span>全部接收（{{ pendingAcceptCount }}）</span>
+          </ActionButton>
+        </div>
+      </header>
+
+      <div class="lan-files-list">
+        <div v-if="visibleTransfers.length === 0" class="lan-files-empty">
+          {{ searchKeyword.trim() ? '没有匹配的文件传输记录' : '当前分类暂无传输记录，可在消息窗口点击「＋」发送文件或文件夹' }}
+        </div>
+        <article v-for="item in visibleTransfers" :key="item.id" class="lan-xfer-card">
+          <div class="lan-xfer-top">
+            <span class="lan-xfer-icon">
+              <Folder v-if="item.isFolder" :size="20" />
+              <FileText v-else :size="20" />
+            </span>
+            <div class="lan-xfer-info">
+              <div class="lan-xfer-name-row">
+                <strong class="lan-xfer-name">{{ item.name }}</strong>
+                <span :class="['lan-xfer-status', `is-${item.status}`]">
+                  {{ formatTransferStatusLabel(item.status) }}
+                </span>
+              </div>
+              <div class="lan-xfer-meta">
+                <span class="lan-xfer-dir">
+                  <ArrowUpRight v-if="item.direction === 'send'" :size="12" />
+                  <ArrowDownLeft v-else :size="12" />
+                  {{ item.direction === 'send' ? '发送给' : '来自' }} {{ item.peerName }}
+                </span>
+                <span>· {{ formatByteSize(item.transferredBytes) }} / {{ formatByteSize(item.totalBytes) }}（{{ calcProgressPercent(item) }}%）</span>
+                <span v-if="item.isFolder && item.manifest.length > 0">· 共 {{ item.manifest.length }} 个文件</span>
+              </div>
+              <div v-if="item.errorMessage" class="lan-xfer-error">{{ item.errorMessage }}</div>
+            </div>
+            <button
+              type="button"
+              :class="['lan-fav-btn', { 'is-fav': item.favorited }]"
+              :title="item.favorited ? '取消收藏' : '收藏此记录'"
+              @click="emit('action', item.id, 'toggle_favorite')"
+            >
+              <Star :size="15" />
+            </button>
+          </div>
+
+          <div class="lan-xfer-progress-track">
+            <div class="lan-xfer-progress-fill" :style="{ width: `${calcProgressPercent(item)}%` }" />
+          </div>
+
+          <!-- 文件夹子文件相对路径明细展开区（FILE-02） -->
+          <div v-if="item.isFolder && item.manifest.length > 0" class="lan-manifest-box">
+            <button type="button" class="lan-manifest-toggle" @click="handleToggleManifest(item.id)">
+              <ChevronDown v-if="expandedManifestIds.has(item.id)" :size="13" />
+              <ChevronRight v-else :size="13" />
+              <span>{{ expandedManifestIds.has(item.id) ? '收起目录明细' : `查看目录明细（${item.manifest.length} 项）` }}</span>
+            </button>
+            <ul v-if="expandedManifestIds.has(item.id)" class="lan-manifest-list">
+              <li v-for="entry in item.manifest" :key="entry.relativePath" class="lan-manifest-row">
+                <span class="lan-manifest-path">{{ entry.relativePath }}</span>
+                <span class="lan-manifest-size">{{ formatByteSize(entry.sizeBytes) }}</span>
+              </li>
+            </ul>
+          </div>
+
+          <!-- 按文件状态表精确展示的操作按钮组 -->
+          <div class="lan-xfer-actions">
+            <template v-if="item.status === 'pending_accept'">
+              <ActionButton type="button" class="is-primary" @click="emit('accept', item.id)">接收</ActionButton>
+              <ActionButton type="button" @click="emit('save-as', item)">另存为</ActionButton>
+              <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'reject')">拒绝</ActionButton>
+            </template>
+            <template v-else-if="item.status === 'transferring'">
+              <ActionButton type="button" @click="emit('action', item.id, 'pause')">
+                <Pause :size="13" />
+                <span>暂停</span>
+              </ActionButton>
+              <ActionButton type="button" @click="emit('complete-now', item.id, item.totalBytes)">
+                完成传输
+              </ActionButton>
+              <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'cancel')">
+                <X :size="13" />
+                <span>取消</span>
+              </ActionButton>
+            </template>
+            <template v-else-if="item.status === 'paused'">
+              <ActionButton type="button" class="is-primary" @click="emit('action', item.id, 'resume')">
+                <Play :size="13" />
+                <span>继续</span>
+              </ActionButton>
+              <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'cancel')">取消</ActionButton>
+            </template>
+            <template v-else-if="item.status === 'failed'">
+              <ActionButton type="button" class="is-primary" @click="emit('action', item.id, 'retry')">
+                <RotateCcw :size="13" />
+                <span>从断点重试</span>
+              </ActionButton>
+              <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'cancel')">取消</ActionButton>
+            </template>
+            <template v-else-if="item.status === 'waiting_online'">
+              <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'cancel')">取消</ActionButton>
+            </template>
+            <template v-else-if="item.status === 'cancelled'">
+              <ActionButton type="button" @click="emit('action', item.id, 'retry')">
+                <RotateCcw :size="13" />
+                <span>重新开始</span>
+              </ActionButton>
+            </template>
+            <template v-else-if="item.status === 'completed'">
+              <ActionButton type="button" @click="handleShowSaveLocation(item)">
+                <FolderOpen :size="13" />
+                <span>打开目录</span>
+              </ActionButton>
+            </template>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.lan-files-page {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.lan-files-nav {
+  width: 210px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-color);
+  background-color: var(--bg-sidebar);
+  padding: 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lan-files-nav-title {
+  font-size: 16px;
+  font-weight: 600;
+  padding: 4px 10px 12px;
+}
+
+.lan-files-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lan-files-nav-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.lan-files-nav-btn.is-active {
+  background-color: var(--bg-active);
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+
+.lan-files-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lan-files-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.lan-files-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border-color);
+  flex-wrap: wrap;
+}
+
+.lan-files-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  max-width: 380px;
+}
+
+.lan-search-icon {
+  position: absolute;
+  left: 10px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.lan-files-search-input {
+  width: 100%;
+  padding: 7px 10px 7px 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+
+.lan-files-search-input:focus {
+  border-color: var(--brand-primary);
+}
+
+.lan-files-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lan-files-empty {
+  text-align: center;
+  padding: 40px 16px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.lan-xfer-card {
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lan-xfer-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.lan-xfer-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background-color: var(--bg-sidebar);
+  color: var(--brand-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lan-xfer-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.lan-xfer-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lan-xfer-name {
+  font-size: 14px;
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.lan-xfer-status {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background-color: var(--bg-sidebar);
+  color: var(--text-secondary);
+}
+
+.lan-xfer-status.is-completed {
+  color: var(--success-color);
+}
+
+.lan-xfer-status.is-failed,
+.lan-xfer-status.is-rejected {
+  color: var(--danger-color);
+}
+
+.lan-xfer-status.is-transferring {
+  color: var(--brand-primary);
+}
+
+.lan-xfer-status.is-waiting_online,
+.lan-xfer-status.is-paused {
+  color: var(--warning-color);
+}
+
+.lan-xfer-meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lan-xfer-dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.lan-xfer-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--danger-color);
+}
+
+.lan-fav-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.lan-fav-btn.is-fav {
+  color: var(--warning-color);
+}
+
+.lan-xfer-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background-color: var(--bg-sidebar);
+  overflow: hidden;
+}
+
+.lan-xfer-progress-fill {
+  height: 100%;
+  background-color: var(--brand-primary);
+  transition: width 180ms ease;
+}
+
+.lan-manifest-box {
+  background-color: var(--bg-sidebar);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+
+.lan-manifest-toggle {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.lan-manifest-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lan-manifest-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.lan-manifest-path {
+  word-break: break-all;
+}
+
+.lan-manifest-size {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.lan-xfer-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+</style>

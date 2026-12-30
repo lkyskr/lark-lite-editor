@@ -2,9 +2,11 @@
 import { readJson, request } from './client'; // 引入公共请求与响应解析工具。
 import type {
   AddManualDeviceReqParams,
+  CreateLanTransferReqParams,
   LanConversation,
   LanDevice,
   LanDiagnosticsResInfo,
+  LanFileTransfer,
   LanMessage,
   LanMessageKind,
   LanMessageSearchHit,
@@ -263,4 +265,57 @@ export async function searchLanMessagesApi(params: {
   const res = await request(`/api/lan/messages/search?${searchParams.toString()}`); // 发起 GET 请求。
   const data = await readJson<{ hits: LanMessageSearchHit[] }>(res, '搜索聊天记录失败'); // 解析响应。
   return data.hits; // 返回命中列表。
+}
+
+/**
+ * 拉取全部局域网文件直传任务列表（FILE-08）。
+ * @returns 传输任务数组。
+ */
+export async function fetchLanTransfersApi(): Promise<LanFileTransfer[]> {
+  const res = await request('/api/lan/transfers'); // 发起 GET 请求。
+  const data = await readJson<{ transfers: LanFileTransfer[] }>(res, '读取文件传输列表失败'); // 解析响应。
+  return data.transfers; // 返回数组。
+}
+
+/**
+ * 创建文件或文件夹直传任务并同步生成聊天文件卡片（FILE-01 / FILE-02）。
+ * @param params 创建参数。
+ * @returns 新建传输任务对象。
+ */
+export async function createLanTransferApi(params: CreateLanTransferReqParams): Promise<LanFileTransfer> {
+  const res = await request('/api/lan/transfers', { // 发起 POST 请求。
+    method: 'POST', // 创建方法。
+    body: JSON.stringify(params), // 序列化参数。
+  });
+  const data = await readJson<{ transfer: LanFileTransfer }>(res, '发起文件传输失败'); // 解析响应。
+  return data.transfer; // 返回任务。
+}
+
+/**
+ * 批量接收全部待接收文件任务（FILE-04）。
+ * @returns 接收数量与最新任务列表。
+ */
+export async function acceptAllLanTransfersApi(): Promise<{ acceptedCount: number; transfers: LanFileTransfer[] }> {
+  const res = await request('/api/lan/transfers/accept-all', { method: 'POST' }); // 发起批量接收请求。
+  return readJson(res, '批量接收文件失败'); // 解析响应。
+}
+
+/**
+ * 执行单条文件传输任务状态机动作（FILE-03 ~ FILE-08）。
+ * @param id 任务编号。
+ * @param action 目标动作。
+ * @param options 附加参数（另存为路径、进度、错误信息）。
+ * @returns 更新后的任务对象。
+ */
+export async function applyLanTransferActionApi(
+  id: string, // 任务 ID。
+  action: 'accept' | 'reject' | 'pause' | 'resume' | 'cancel' | 'retry' | 'progress' | 'fail' | 'toggle_favorite', // 状态机动作。
+  options?: { savePath?: string; transferredBytes?: number; errorMessage?: string }, // 可选参数。
+): Promise<LanFileTransfer> {
+  const res = await request(`/api/lan/transfers/${encodeURIComponent(id)}/action`, { // 发起 POST 请求。
+    method: 'POST', // 动作提交。
+    body: JSON.stringify({ action, ...options }), // 序列化载荷。
+  });
+  const data = await readJson<{ transfer: LanFileTransfer }>(res, '更新传输状态失败'); // 解析响应。
+  return data.transfer; // 返回更新后任务。
 }

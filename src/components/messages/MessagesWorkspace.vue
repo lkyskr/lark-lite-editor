@@ -9,6 +9,7 @@ import {
   Maximize2, // 展开长文输入框图标。
   Minimize2, // 收起长文输入框图标。
   Pin, // 置顶图标。
+  Plus, // 附件菜单加号图标（IN-08）。
   Reply, // 引用回复图标。
   RotateCcw, // 撤回消息图标。
   Search, // 搜索图标。
@@ -20,13 +21,16 @@ import {
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
 import type {
+  CreateLanTransferReqParams,
   LanConversation,
   LanDevice,
+  LanFileTransfer,
   LanMessage,
   LanMessageReplyMeta,
   LanMessageSearchHit,
   SendLanMessageReqParams,
 } from '@/types/lan'; // 引入共享消息与设备类型。
+import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
 import { isImeKey } from '@/utils/ui/keyboard'; // 输入法选词保护工具（IN-02）。
 import { showMessage } from '@/utils/ui/message'; // 轻量消息提示。
 
@@ -46,6 +50,7 @@ const props = defineProps<{
   scrollTopMap: Record<string, number>; // 按会话隔离的阅读滚动位置。
   highlightMessageId: string; // 搜索定位需要高亮的消息编号。
   deviceList: LanDevice[]; // 通讯录设备列表（用于展示对端 IP 检索与状态）。
+  transferMap: Record<string, LanFileTransfer>; // 按 transferId 共享的传输任务字典（E2E-04）。
   localIp: string; // 本机当前生效 IPv4（SET-02 联动）。
   sidebarOpen: boolean; // 独立会话侧栏展开态（NAV-02）。
 }>();
@@ -56,6 +61,10 @@ const emit = defineEmits<{
   (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
   (event: 'update-scroll', conversationId: string, top: number): void; // 记忆滚动位置。
   (event: 'send-message', params: SendLanMessageReqParams): void; // 发送消息。
+  (event: 'send-files', paramsList: CreateLanTransferReqParams[]): void; // 通过附件菜单发送文件或文件夹（IN-08 / FILE-01 / FILE-02）。
+  (event: 'transfer-accept', id: string): void; // 文件卡直接接收（E2E-04）。
+  (event: 'transfer-save-as', transfer: LanFileTransfer): void; // 文件卡另存为（E2E-04）。
+  (event: 'transfer-action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry'): void; // 文件卡状态操作（E2E-04）。
   (event: 'patch-conversation', id: string, patch: Partial<Pick<LanConversation, 'pinned' | 'muted' | 'hidden' | 'unreadCount'>>): void; // 更新会话状态。
   (event: 'clear-history', id: string): void; // 清空会话聊天记录。
   (event: 'toggle-like', messageId: string): void; // 切换点赞。
@@ -91,6 +100,13 @@ const messageListRef = ref<HTMLElement | null>(null); // 用于读取与恢复 s
 
 // 输入框 DOM 引用（用于自适应增高与聚焦）。
 const composerTextareaRef = ref<HTMLTextAreaElement | null>(null); // 绑定 textarea。
+
+// 隐藏文件与文件夹选择输入控件（IN-08 / FILE-01 / FILE-02）。
+const attachFileInputRef = ref<HTMLInputElement | null>(null); // 单/多文件选择器。
+const attachFolderInputRef = ref<HTMLInputElement | null>(null); // 文件夹选择器。
+
+// 是否展开输入栏左侧「＋」附件菜单（IN-08，关闭不丢失草稿）。
+const attachMenuVisible = ref(false); // 附件菜单开关。
 
 // 是否离底部较远以展示「回到最新消息」浮标（MSG-11）。
 const showScrollToBottom = ref(false); // 距离底部超过 160px 显示。
@@ -292,6 +308,89 @@ async function handleCopyMessageText(text: string): Promise<void> {
   } catch { // 受限环境降级提示。
     showMessage(`复制受限，请手动复制：${text.slice(0, 40)}`, 'info'); // 降级说明。
   }
+}
+
+/**
+ * 附件菜单选择发送本地文件（IN-08 / FILE-01）。
+ * @param event 原生文件选择事件。
+ */
+function handleAttachFileChange(event: Event): void {
+  const input = event.target as HTMLInputElement; // 读取文件控件。
+  const conv = props.activeConversation; // 当前目标会话。
+  if (input.files?.length && conv) { // 为每个选中的文件建立独立传输参数。
+    const paramsList: CreateLanTransferReqParams[] = Array.from(input.files).map((file) => ({
+      conversationId: conv.id, // 目标会话。
+      peerDeviceId: conv.peerDeviceId, // 对端 ID。
+      peerName: conv.title, // 收件人名称。
+      direction: 'send', // 发送方向。
+      isFolder: false, // 单文件。
+      name: file.name, // 文件名。
+      totalBytes: file.size, // 文件字节大小。
+    }));
+    emit('send-files', paramsList); // 交由 Hook 确认并创建。
+  }
+  input.value = ''; // 清空允许重复选择。
+}
+
+/**
+ * 附件菜单选择发送本地文件夹（IN-08 / FILE-02：一个文件夹对应一个任务并附相对路径明细）。
+ * @param event 原生目录选择事件。
+ */
+function handleAttachFolderChange(event: Event): void {
+  const input = event.target as HTMLInputElement; // 读取目录控件。
+  const conv = props.activeConversation; // 当前目标会话。
+  if (input.files?.length && conv) { // 聚合整个目录为一个传输任务。
+    const files = Array.from(input.files); // 文件数组。
+    const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || files[0].name; // 读取根目录名。
+    const rootFolderName = firstRel.split('/')[0] || '发送的文件夹'; // 提取顶层目录名。
+    const manifest = files.map((file) => { // 构建相对路径明细。
+      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      return { relativePath: rel, sizeBytes: file.size };
+    });
+    const totalBytes = manifest.reduce((sum, entry) => sum + entry.sizeBytes, 0); // 合计总大小。
+    emit('send-files', [{
+      conversationId: conv.id,
+      peerDeviceId: conv.peerDeviceId,
+      peerName: conv.title,
+      direction: 'send',
+      isFolder: true,
+      name: rootFolderName,
+      totalBytes,
+      manifest,
+    }]);
+  }
+  input.value = ''; // 清空允许重选。
+}
+
+/**
+ * 附件菜单发送示例文件（IN-08 / FILE-05 快捷验证入口）。
+ */
+function handleSendSampleFile(): void {
+  attachMenuVisible.value = false; // 关闭菜单且保留草稿。
+  const conv = props.activeConversation; // 目标会话。
+  if (!conv) { // 无激活会话退出。
+    return;
+  }
+  emit('send-files', [{
+    conversationId: conv.id,
+    peerDeviceId: conv.peerDeviceId,
+    peerName: conv.title,
+    direction: 'send',
+    isFolder: false,
+    name: `示例资料_${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.zip`,
+    totalBytes: 18 * 1024 * 1024,
+  }]);
+}
+
+/** 计算文件卡百分比进度（E2E-04）。 */
+function getCardPercent(transfer: LanFileTransfer): number {
+  if (transfer.status === 'completed') { // 已完成 100%。
+    return 100;
+  }
+  if (transfer.totalBytes <= 0) { // 防除零。
+    return 0;
+  }
+  return Math.min(100, Math.round((transfer.transferredBytes * 100) / transfer.totalBytes));
 }
 
 /**
@@ -569,7 +668,38 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 <div v-if="msg.meta.replyTo" class="lan-reply-quote">
                   <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ msg.meta.replyTo.preview }}
                 </div>
-                <div class="lan-bubble-text">{{ msg.content }}</div>
+                <!-- 文件消息卡片：与文件中心共用同一 transferId 实时同步状态与进度（E2E-04） -->
+                <div v-if="msg.kind === 'file' && msg.meta.transferId && transferMap[msg.meta.transferId]" class="lan-file-card">
+                  <div class="lan-file-card-head">
+                    <strong>{{ transferMap[msg.meta.transferId].name }}</strong>
+                    <span class="lan-file-card-pct">{{ getCardPercent(transferMap[msg.meta.transferId]) }}%</span>
+                  </div>
+                  <div class="lan-file-card-sub">
+                    {{ formatByteSize(transferMap[msg.meta.transferId].totalBytes) }} · {{ transferMap[msg.meta.transferId].status }}
+                  </div>
+                  <div class="lan-file-card-actions">
+                    <template v-if="transferMap[msg.meta.transferId].status === 'pending_accept'">
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-accept', msg.meta.transferId)">接收</button>
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'reject')">拒绝</button>
+                    </template>
+                    <template v-else-if="transferMap[msg.meta.transferId].status === 'transferring'">
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'pause')">暂停</button>
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
+                    </template>
+                    <template v-else-if="transferMap[msg.meta.transferId].status === 'paused'">
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'resume')">继续</button>
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
+                    </template>
+                    <template v-else-if="transferMap[msg.meta.transferId].status === 'failed' || transferMap[msg.meta.transferId].status === 'cancelled'">
+                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'retry')">重试</button>
+                    </template>
+                    <template v-else-if="transferMap[msg.meta.transferId].status === 'completed'">
+                      <button type="button" class="lan-tool-chip" @click="showMessage(`保存位置：${transferMap[msg.meta.transferId].savePath}`, 'info')">打开目录</button>
+                    </template>
+                  </div>
+                </div>
+                <div v-else class="lan-bubble-text">{{ msg.content }}</div>
                 <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
                   <span v-if="msg.liked" class="lan-mini-badge">👍 已赞</span>
                   <span v-if="msg.favorited" class="lan-mini-badge">★ 已收藏</span>
@@ -626,7 +756,27 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             </button>
           </div>
           <div class="lan-composer-toolbar">
-            <span class="lan-hotkey-hint">{{ hotkeyHintText }}</span>
+            <div class="lan-composer-left-tools">
+              <input ref="attachFileInputRef" type="file" multiple hidden @change="handleAttachFileChange" />
+              <input ref="attachFolderInputRef" type="file" webkitdirectory directory multiple hidden @change="handleAttachFolderChange" />
+              <div class="lan-attach-wrap">
+                <button
+                  type="button"
+                  class="lan-tool-chip"
+                  title="发送文件、文件夹、云文档或示例文件"
+                  @click="attachMenuVisible = !attachMenuVisible"
+                >
+                  <Plus :size="13" />
+                  <span>附件</span>
+                </button>
+                <div v-if="attachMenuVisible" class="lan-attach-popover" role="menu">
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="attachMenuVisible = false; attachFileInputRef?.click()">发送文件</button>
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="attachMenuVisible = false; attachFolderInputRef?.click()">发送文件夹</button>
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleSendSampleFile">发送示例文件</button>
+                </div>
+              </div>
+              <span class="lan-hotkey-hint">{{ hotkeyHintText }}</span>
+            </div>
             <div class="lan-composer-right-tools">
               <button
                 type="button"
@@ -1210,6 +1360,78 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.lan-composer-left-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lan-attach-wrap {
+  position: relative;
+}
+
+.lan-attach-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 140px;
+  padding: 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-popup);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 20;
+}
+
+.lan-attach-item {
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lan-attach-item:hover {
+  background-color: var(--bg-hover);
+}
+
+.lan-file-card {
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lan-file-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.lan-file-card-pct {
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+
+.lan-file-card-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.lan-file-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .lan-hotkey-hint {

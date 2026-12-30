@@ -294,3 +294,81 @@ export interface LanMessageSearchHit {
   /** 所属会话类型。 */
   conversationKind: LanConversationKind; // 会话类型。
 }
+
+/** 文件传输方向枚举（发送 / 接收）。 */
+export type LanTransferDirection = 'send' | 'receive'; // 传输方向。
+
+/** 文件传输任务状态机（严格对应阶段 D 文件状态表）。 */
+export type LanTransferStatus =
+  | 'pending_accept' // 待接收确认。
+  | 'transferring' // 传输中。
+  | 'paused' // 手动已暂停（上线不自动启动）。
+  | 'failed' // 传输失败（重试保留断点进度）。
+  | 'waiting_online' // 对方离线等待上线（上线后自动续传）。
+  | 'cancelled' // 主动已取消（重试从零计数）。
+  | 'rejected' // 已拒绝（终态，无后续操作）。
+  | 'completed'; // 已完成。
+
+/** 文件夹传输中的单条子文件相对路径明细（FILE-02）。 */
+export interface LanTransferManifestEntry {
+  /** 标准化相对路径（禁止绝对路径与 .. 越界）。 */
+  relativePath: string; // 相对路径。
+  /** 单文件字节大小。 */
+  sizeBytes: number; // 文件大小（字节）。
+}
+
+/** 局域网文件/文件夹直传任务实体（聊天文件卡与文件中心共用同一 transferId）。 */
+export interface LanFileTransfer {
+  /** 传输任务全局唯一编号。 */
+  id: string; // 任务 ID。
+  /** 关联的会话编号（同步文件卡与会话）。 */
+  conversationId: string; // 会话 ID。
+  /** 对端设备编号（文件传输助手为 null）。 */
+  peerDeviceId: string | null; // 对端设备 ID。
+  /** 对端展示名称。 */
+  peerName: string; // 对方姓名。
+  /** 方向（发送 / 接收）。 */
+  direction: LanTransferDirection; // 传输方向。
+  /** 是否为文件夹打包任务（FILE-02）。 */
+  isFolder: boolean; // 目录标记。
+  /** 文件名或文件夹名。 */
+  name: string; // 展示名称。
+  /** 总大小（字节）。 */
+  totalBytes: number; // 总字节数。
+  /** 已确认连续传输大小（字节，用于断点续传）。 */
+  transferredBytes: number; // 已传字节数。
+  /** 当前状态机状态。 */
+  status: LanTransferStatus; // 传输状态。
+  /** 接收端保存路径（默认取 SET-03 saveDir，另存为优先）。 */
+  savePath: string; // 目标保存路径。
+  /** 文件夹相对路径明细列表（单文件时为空数组）。 */
+  manifest: LanTransferManifestEntry[]; // 目录清单。
+  /** 失败或异常说明（无异常为空串）。 */
+  errorMessage: string; // 失败原因。
+  /** 是否收藏（FILE-08）。 */
+  favorited: boolean; // 收藏标记。
+  /** 创建时间戳（毫秒）。 */
+  createdAt: number; // 创建时间。
+  /** 更新时间戳（毫秒）。 */
+  updatedAt: number; // 更新时间。
+}
+
+/** 创建发送/接收文件任务的请求参数（FILE-01 / FILE-02）。 */
+export interface CreateLanTransferReqParams {
+  /** 目标会话编号。 */
+  conversationId: string; // 所属会话。
+  /** 可选对端设备编号。 */
+  peerDeviceId?: string | null; // 对端 ID。
+  /** 可选对端展示名称。 */
+  peerName?: string; // 对端姓名。
+  /** 方向，默认 send。 */
+  direction?: LanTransferDirection; // 方向。
+  /** 是否文件夹。 */
+  isFolder?: boolean; // 是否目录。
+  /** 文件或文件夹名称。 */
+  name: string; // 名称。
+  /** 总大小（字节）。 */
+  totalBytes: number; // 总字节数。
+  /** 可选文件夹子文件相对路径明细。 */
+  manifest?: LanTransferManifestEntry[]; // 目录清单。
+}
