@@ -60,6 +60,10 @@ const readingSwitches = { // 复用各入口已绑定的响应式开关，不额
 
 /** 切换 name 指定的工作区偏好，无返回值，写入失败时保留当前效果并提示用户。 */
 function handleToggleReading(name: keyof typeof readingSwitches): void {
+  if (narrowEditor.value && (name === 'sidebar' || name === 'outline')) { // 窄屏只临时展开一个面板。
+    currentDrawer.value = currentDrawer.value === name ? null : name; // 再次点击收起，切换时关闭另一侧。
+    return; // 不将窄屏临时状态保存为桌面偏好。
+  }
   const currentSwitch = readingSwitches[name]; // 取得本次操作对应的响应式引用。
   currentSwitch.value = !currentSwitch.value; // 同步更新所有共享这一偏好的界面。
   if (!saveReadingPreference(name, currentSwitch.value)) { // 仅在用户操作时持久化，无需增加监听。
@@ -75,6 +79,30 @@ const migrationIssue = ref<Extract<LegacyMigrationResult, { status: 'parse-error
 const isRetryingMigration = ref(false); // 重试旧数据迁移加载态（S05）
 
 const activeView = ref<'editor' | 'trash' | 'tasks'>('editor'); // 主工作区当前视图模式（editor 文档 / trash 回收站 / tasks 任务）
+const narrowQuery = window.matchMedia('(max-width: 1024px)'); // 两侧面板同时占位将明显压缩正文的宽度范围。
+const narrowViewport = ref(narrowQuery.matches); // 首次渲染即采用当前视口的布局。
+const currentDrawer = ref<'sidebar' | 'outline' | null>(null); // 临时显示的目录或大纲，默认收起。
+
+/** 无参计算当前是否为窄屏文档视图，返回布尔值，不影响任务和回收站。 */
+const narrowEditor = computed(() => { // 仅文档页使用抽屉布局。
+  return narrowViewport.value && activeView.value === 'editor'; // 屏幕和页面类型共同决定布局。
+});
+
+/** 无参计算目录是否可见，返回当前布局的显示状态。 */
+const sidebarVisible = computed(() => { // 窄屏使用临时开关，桌面读取保存的选择。
+  return narrowEditor.value ? currentDrawer.value === 'sidebar' : sidebarOpen.value; // 同步目录与触发按钮。
+});
+
+/** 无参计算大纲是否可见，返回当前布局的显示状态。 */
+const outlineVisible = computed(() => { // 大纲与目录共用单一抽屉位置。
+  return narrowEditor.value ? currentDrawer.value === 'outline' : outlineOpen.value; // 同步大纲与触发按钮。
+});
+
+/** 处理断点变化事件 event，更新视口标记并收起临时面板，无返回值。 */
+function handleViewportChange(event: MediaQueryListEvent): void {
+  narrowViewport.value = event.matches; // 只在跨过断点时更新，无需监听每次缩放。
+  currentDrawer.value = null; // 防止恢复窄屏时旧面板遮挡输入位置。
+}
 const railCompact = ref(typeof window !== 'undefined' ? window.innerWidth < 1100 : false); // 一级应用栏宽窄状态（初始宽小于 1100px 默认窄栏）
 
 let taskClockTimer: number | null = null; // 跨截止时刻自动刷新计时器句柄
@@ -388,6 +416,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void { // 定义全局快捷
 } // 快捷键处理结束
 
 onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正文（M05），并绑定关闭前保存保护
+  narrowQuery.addEventListener('change', handleViewportChange); // 同步窗口拖动或旋转导致的布局切换。
   documentImport.start(); // 工作区生命周期内仅安装一次全局文件监听。
   window.addEventListener('beforeunload', handleBeforeUnload); // 注册卸载保护
   window.addEventListener('keydown', handleGlobalKeydown); // 注册全局快捷键（E01）
@@ -453,6 +482,7 @@ onMounted(async () => { // 首屏加载 SQLite 目录元数据与当前文档正
 }); // onMounted 结束
 
 onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
+  narrowQuery.removeEventListener('change', handleViewportChange); // 释放当前工作区的断点监听。
   documentImport.dispose(); // 移除文件拖拽监听并隔离未完成导入响应。
   window.removeEventListener('beforeunload', handleBeforeUnload); // 解绑卸载钩子
   window.removeEventListener('keydown', handleGlobalKeydown); // 解绑快捷键监听
@@ -466,6 +496,7 @@ onBeforeUnmount(() => { // 卸载时清理监听与保存队列定时器
  * 切换当前打开文档（独立冲刷上一篇文档并按需拉取目标文档正文，快速切换防旧响应覆盖 S03/M05）
  */
 function handleSelectDoc(nextId: string): void { // 定义切换文档函数
+  currentDrawer.value = null; // 选择文档后露出正文，包括重新选择当前文档。
   selectedFolderId.value = null; // 主动打开文档后，导入默认位置回到文档所在目录。
   const wasInTrash = activeView.value === 'trash'; // 记录切换前是否处于回收站页面
   activeView.value = 'editor'; // 切回文档编辑视图
@@ -816,6 +847,7 @@ function handleImportMarkdown(event: Event): void {
  * 点击右侧大纲条目平滑滚动定位至目标标题
  */
 function handleJumpToHeading(pos: number): void { // 定义大纲跳转函数
+  currentDrawer.value = null; // 大纲定位后露出目标标题。
   const instance = editorRef.value; // 获取编辑器实例
   if (!instance) return; // 未就绪退出
   instance.chain().focus().setTextSelection(pos + 1).run(); // 聚焦目标标题
@@ -1044,13 +1076,19 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
     <ActionButton type="button" @click="handleReloadPage">重新连接</ActionButton>
   </div>
 
-  <div v-else class="lark-app-shell" @click="moreMenuOpen = false">
+  <!-- 只为窄屏编辑器启用浮动面板，其他视图保留既有布局。 -->
+  <div
+    v-else
+    class="lark-app-shell"
+    :class="{ 'is-narrow-editor': narrowEditor }"
+    @click="moreMenuOpen = false"
+  >
     <!-- 最左侧一级应用栏：收起模块目录时仍常驻保留 -->
     <AppRail
       :active-module="activeView === 'tasks' ? 'tasks' : 'docs'"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
       :is-task-stats-active="activeView === 'tasks' && taskSubTab === 'dashboard' && taskScope === 'mine'"
-      :compact="railCompact"
+      :compact="narrowEditor || railCompact"
       :opened-docs="railOpenedDocs"
       @select-module="handleSwitchAppModule"
       @toggle-compact="railCompact = !railCompact"
@@ -1081,7 +1119,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
       ref="sidebarRef"
       :documents="documents"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
-      :is-open="sidebarOpen"
+      :is-open="sidebarVisible"
       :is-trash-active="activeView === 'trash'"
       @select-doc="handleSelectDoc"
       @select-folder="handleSelectImportFolder"
@@ -1143,8 +1181,9 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
         <div class="topbar-left">
           <button
             type="button"
-            :class="['topbar-icon-btn', { 'is-active': sidebarOpen }]"
-            :title="sidebarOpen ? '收起侧边栏' : '展开侧边栏'"
+            :class="['topbar-icon-btn', { 'is-active': sidebarVisible }]"
+            :title="sidebarVisible ? '收起侧边栏' : '展开侧边栏'"
+            :aria-expanded="sidebarVisible"
             @click="handleToggleReading('sidebar')"
           >
             <PanelLeft :size="16" />
@@ -1243,8 +1282,9 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 
           <button
             type="button"
-            :class="['topbar-icon-btn', { 'is-active': outlineOpen }]"
-            :title="outlineOpen ? '隐藏大纲' : '显示大纲'"
+            :class="['topbar-icon-btn', { 'is-active': outlineVisible }]"
+            :title="outlineVisible ? '隐藏大纲' : '显示大纲'"
+            :aria-expanded="outlineVisible"
             @click="handleToggleReading('outline')"
           >
             <ListTree :size="16" />
@@ -1374,6 +1414,8 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
         <LarkEditor
           v-else
           :key="activeDoc.id"
+          @focusin="currentDrawer = null"
+          @pointerdown="currentDrawer = null"
           :doc="activeDoc"
           @change-title="updateActiveDoc({ title: $event })"
           @change-icon="updateActiveDoc({ icon: $event })"
@@ -1386,7 +1428,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
         />
         <OutlinePanel
           :headings="headings"
-          :is-open="outlineOpen"
+          :is-open="outlineVisible"
           @jump="handleJumpToHeading"
         />
       </div>

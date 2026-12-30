@@ -24,6 +24,81 @@
 }
 
 
+.is-narrow-editor { /* 断点由工作区统一判断，避免两个面板同时挤占正文。 */
+  --editor-bar-height: 52px; /* 单行工具栏高度，同时作为目录上边界。 */
+}
+
+.is-narrow-editor .rail-bottom-fold { /* 窄屏固定使用紧凑应用栏。 */
+  display: none; /* 隐藏当前布局无法执行的宽栏切换。 */
+}
+
+.is-narrow-editor .lark-sidebar { /* 临时目录从紧凑应用栏右侧弹出。 */
+  position: fixed; /* 脱离横向布局，不再压缩正文。 */
+  inset: var(--editor-bar-height) auto 0 68px; /* 让出工具栏与紧凑应用栏。 */
+  min-width: 0; /* 覆盖桌面目录的最小宽度。 */
+  max-width: calc(100vw - 68px); /* 在极窄窗口内保留完整右边缘。 */
+  z-index: 200; /* 高于正文、低于更多菜单。 */
+  box-shadow: var(--shadow-popup); /* 以主题阴影区分浮层和正文。 */
+}
+
+.is-narrow-editor .lark-outline-panel { /* 大纲停靠在文档画布右边缘。 */
+  position: absolute; /* 相对内容舞台定位，不挤占正文宽度。 */
+  inset: 0 0 0 auto; /* 在顶栏下方占满可用高度。 */
+  z-index: 200; /* 覆盖正文但不遮挡更多菜单。 */
+  background-color: var(--bg-surface); /* 阻止正文透出。 */
+  box-shadow: var(--shadow-popup); /* 与目录使用相同阴影。 */
+}
+
+.is-narrow-editor .lark-editor-scroll-area { /* 为窄屏释放左右留白。 */
+  padding: 20px 14px 100px 8px; /* 保留块操作通道以及末尾滚动空间。 */
+}
+
+.is-narrow-editor .topbar-right { /* 保证操作区在面包屑较长时仍可点击。 */
+  flex-shrink: 0; /* 优先截断文档路径。 */
+  gap: 4px; /* 缩小操作按钮之间的间距。 */
+}
+
+.is-narrow-editor .topbar-word-count { /* 优先为保存反馈和操作按钮留位。 */
+  display: none; /* 窄屏隐藏非必要统计。 */
+}
+
+.is-narrow-editor .topbar-right > .topbar-action-btn { /* 搜索和文件操作改用紧凑的图标宽度。 */
+  width: 30px; /* 与同组图标按钮等宽。 */
+  padding: 0; /* 清除文字按钮的水平留白。 */
+  justify-content: center; /* 图标水平居中。 */
+}
+
+.is-narrow-editor .topbar-right > .topbar-action-btn span { /* 视觉隐藏文案，读屏仍可识别操作名称。 */
+  position: absolute; /* 隐藏文字不占图标的排列空间。 */
+  clip-path: inset(50%); /* 裁切文字，不影响按钮的可访问名称。 */
+  width: 1px; /* 将隐藏区域限制在按钮内。 */
+  height: 1px; /* 避免长文本拉高顶栏。 */
+  overflow: hidden; /* 不产生额外滚动。 */
+}
+
+@media (max-width: 600px) { /* 手机宽度下将保存反馈与操作区分行。 */
+  .is-narrow-editor { /* 统一更新顶栏和浮动目录的位置。 */
+    --editor-bar-height: 84px; /* 为两行按钮留足垂直空间。 */
+  }
+
+  .is-narrow-editor .lark-topbar { /* 工具栏参与正常布局，不覆盖编辑位置。 */
+    flex-direction: column; /* 首行展示目录和保存状态，第二行放操作按钮。 */
+    align-items: stretch; /* 两行均占满正文宽度。 */
+    height: var(--editor-bar-height); /* 与目录抽屉起点保持一致。 */
+    flex-shrink: 0; /* 低高度屏幕仍保留两个操作行。 */
+    gap: 4px; /* 两行间以小间距分隔。 */
+    padding: 6px 8px; /* 保留按钮边缘的安全间距。 */
+  }
+
+  .is-narrow-editor .topbar-right { /* 紧凑按钮均匀分布。 */
+    justify-content: space-between; /* 使最右侧菜单贴近可用右边缘。 */
+  }
+
+  .is-narrow-editor .topbar-more-menu { /* 双行顶栏下方按实际可用高度滚动。 */
+    max-height: calc(100vh - var(--editor-bar-height) - 12px); /* 保留底部操作空间。 */
+  }
+}
+
 /* ==================== M06 目录树同级拖拽前插/后插蓝色指示线 ==================== */
 .sidebar-tree-row.is-drop-before { /* 拖拽到节点上方前插蓝色指示线 */
   box-shadow: inset 0 2px 0 0 var(--brand-primary); /* 顶部 2px 品牌蓝线 */
