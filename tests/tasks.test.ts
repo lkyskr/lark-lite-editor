@@ -329,3 +329,40 @@ test('Tasks-05: 系统通知单条与多条聚合载荷构造正确', () => { //
   assert.equal(batchPayload.taskId, 'task_b1'); // 点击默认定位首条任务
   assert.equal(batchPayload.planVersion, 1); // 附带首条任务版本
 }); // 用例 5 结束
+
+test('TASK-07: 任务清单新建与重命名统一拦截空名与重名，默认清单受保护', async () => {
+  const ctx = createTempDb('lark-task07-'); // 创建隔离测试数据库。
+  try { // 执行清单校验断言。
+    await initDatabase(ctx.dbPath); // 初始化数据库与默认清单。
+    const created = createTaskList({ name: '研发冲刺' }); // 新建合法清单。
+    assert.equal(created.name, '研发冲刺'); // 校验创建成功。
+
+    assert.throws( // 拦截新建空名称清单。
+      () => createTaskList({ name: '   ' }),
+      /请输入清单名称/,
+    );
+    assert.throws( // 拦截新建重名清单（忽略前后空白）。
+      () => createTaskList({ name: ' 研发冲刺 ' }),
+      /已存在/,
+    );
+    assert.throws( // 拦截重命名为空名称。
+      () => updateTaskList(created.id, { name: '  ' }),
+      /不能为空/,
+    );
+    assert.throws( // 拦截重命名为已有默认清单名。
+      () => updateTaskList(created.id, { name: '产品迭代' }),
+      /已存在/,
+    );
+
+    const renamed = updateTaskList(created.id, { name: '研发冲刺 V2' }); // 合法改名。
+    assert.equal(renamed?.name, '研发冲刺 V2'); // 校验改名成功。
+    const defaultList = listTaskLists().find((item) => item.isDefault); // 查找默认清单。
+    assert.ok(defaultList); // 必然存在默认清单。
+    assert.throws( // 默认清单受保护不可删除。
+      () => deleteTaskList(defaultList.id),
+      /默认清单不能删除/,
+    );
+  } finally { // 释放测试资源。
+    ctx.cleanup(); // 清理隔离目录。
+  }
+});

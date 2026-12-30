@@ -68,16 +68,38 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
   } // 切换范围结束
 
   /**
+   * 校验任务清单名称是否为空或与已有清单重名（TASK-07）。
+   * @param rawName 待校验的原始清单名称。
+   * @param excludeId 可选排除的自身清单编号。
+   * @returns 校验失败返回中文提示，合法返回 null。
+   */
+  function validateTaskListName(rawName: string, excludeId?: string): string | null {
+    const trimmed = rawName.trim(); // 去除首尾空白。
+    if (!trimmed) { // 拦截空白名称。
+      return '清单名称不能为空'; // 返回空名提示。
+    }
+    const lower = trimmed.toLowerCase(); // 统一小写做不区分大小写判重。
+    const duplicated = taskLists.value.some((item) => { // 扫描全量清单（含已归档）判重。
+      return item.id !== excludeId && item.name.trim().toLowerCase() === lower; // 排除自身比对名称。
+    });
+    if (duplicated) { // 命中重名时返回明确提示。
+      return `已存在名为「${trimmed}」的任务清单`; // 提示重名原因。
+    }
+    return null; // 校验通过。
+  }
+
+  /**
    * 新建任务清单
    */
   async function handleCreateTaskList(): Promise<void> { // 定义新建清单函数
     const name = await showPrompt('请输入新任务清单名称：', ''); // 弹出输入框
     if (name === null) return; // 取消退出
+    const validationError = validateTaskListName(name); // 统一执行空名与重名校验（TASK-07）。
+    if (validationError) { // 校验失败拦截并提示。
+      showMessage(validationError, 'error'); // 展示失败原因。
+      return; // 终止新建。
+    }
     const trimmed = name.trim(); // 清洗名称
-    if (!trimmed) { // 空名称提示
-      showMessage('清单名称不能为空', 'error'); // 提示错误
-      return; // 终止
-    } // 空校验结束
     const color = TASK_LIST_COLOR_PALETTE[taskLists.value.length % TASK_LIST_COLOR_PALETTE.length]; // 轮换分配默认颜色
     try { // 提交新建
       const created = await createTaskListApi({ name: trimmed, color }); // 写入 SQLite
@@ -95,8 +117,13 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
   async function handleRenameTaskList(list: TaskListItem): Promise<void> { // 定义重命名清单函数
     const nextName = await showPrompt('请输入新的清单名称：', list.name); // 弹出输入框
     if (nextName === null) return; // 取消退出
+    const validationError = validateTaskListName(nextName, list.id); // 统一执行空名与重名校验（TASK-07）。
+    if (validationError) { // 校验失败拦截并提示。
+      showMessage(validationError, 'error'); // 展示失败原因。
+      return; // 终止重命名。
+    }
     const trimmed = nextName.trim(); // 清洗名称
-    if (!trimmed || trimmed === list.name) return; // 未变更退出
+    if (trimmed === list.name) return; // 未变更退出
     try { // 提交更新
       const updated = await updateTaskListApi(list.id, { name: trimmed }); // 持久化更新
       taskLists.value = taskLists.value.map((item) => (item.id === updated.id ? updated : item)); // 更新本地列表

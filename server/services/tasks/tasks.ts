@@ -335,6 +335,21 @@ export function listTaskLists(): DbTaskList[] { // 导出查询清单列表函�
 } // 查询清单结束
 
 /**
+ * 校验任务清单名称在全局范围内不重名（忽略首尾空白与大小写 TASK-07）。
+ * @param db 当前使用的 SQLite 同步连接。
+ * @param name 已去除首尾空白的清单名称。
+ * @param excludeId 可选排除的自身清单编号（重命名时使用）。
+ */
+function assertUniqueTaskListName(db: DatabaseSync, name: string, excludeId?: string): void {
+  const duplicateRow = db.prepare( // 查询是否存在同名清单。
+    'SELECT id FROM task_lists WHERE LOWER(TRIM(name)) = LOWER(?) AND id != ? LIMIT 1',
+  ).get(name, excludeId ?? '') as Record<string, unknown> | undefined; // 执行查重查询。
+  if (duplicateRow) { // 命中重名时拦截。
+    throw new Error(`已存在名为「${name}」的任务清单`); // 抛出友好重名错误。
+  }
+}
+
+/**
  * 新建一个任务清单
  */
 export function createTaskList(input: { name: string; color?: string }): DbTaskList { // 导出新建清单函数
@@ -344,6 +359,7 @@ export function createTaskList(input: { name: string; color?: string }): DbTaskL
   const color = input.color && /^#[0-9a-fA-F]{6}$/.test(input.color) ? input.color : '#4177f7'; // 校验颜色格式
 
   return runInTransaction((db) => { // 事务内计算排序并写入
+    assertUniqueTaskListName(db, name); // 统一服务端重名校验（TASK-07）。
     const maxRow = db.prepare('SELECT MAX(sort_order) AS max_order FROM task_lists').get() as Record<string, unknown> | undefined; // 查询最大排序值
     const nextOrder = maxRow?.max_order !== null && maxRow?.max_order !== undefined ? Number(maxRow.max_order) + 1 : 0; // 计算下一排序位
     const now = Date.now(); // 当前时间
@@ -381,6 +397,9 @@ export function updateTaskList(
   const nextName = patch.name !== undefined ? patch.name.trim() : existing.name; // 计算新名称
   if (!nextName) throw new Error('清单名称不能为空'); // 拦截空名称
   if (nextName.length > 40) throw new Error('清单名称不能超过 40 个字符'); // 限制长度
+  if (patch.name !== undefined) { // 重命名时统一校验全局不重名（TASK-07）。
+    assertUniqueTaskListName(db, nextName, id); // 排除自身后查重。
+  }
   const nextColor = patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color) ? patch.color : existing.color; // 校验颜色
   const nextOrder = typeof patch.sortOrder === 'number' && Number.isFinite(patch.sortOrder) ? patch.sortOrder : existing.sortOrder; // 校验排序
   const nextArchived = patch.archived !== undefined ? Boolean(patch.archived) : existing.archived; // 归档标记
