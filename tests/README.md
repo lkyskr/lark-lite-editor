@@ -12,6 +12,7 @@
 - [browserHarness.ts](browserHarness.ts) · E10/K15/K01 共用的 Vite 构建与隔离 Edge 运行器，显式关闭浏览器并删除临时文件
 - [backlinks.test.ts](backlinks.test.ts) · K01 浏览器回归入口，已加入 `npm test` 的显式列表
 - [backlinks.browser.ts](backlinks.browser.ts) · K01 实际弹窗、请求竞态、分页、更新及焦点清理；真实 HTTP 与持久化由数据库集成测试补充
+- [desktop-portable.test.ts](desktop-portable.test.ts) · T02 独立数据目录路径解析、便携包组装、仅替换 `app/` 升级与跨目录复制迁移回归，已加入 `npm test` 的显式列表
 
 配置说明：`tsconfig.server.json` 排除 `tests/**/*.browser.ts`，这些使用 DOM 的夹具改由 `tsconfig.json` 与前端代码一起检查；服务端检查保留 Node 测试及共用运行器。`package.json` 的显式测试列表新增 K15 入口；配置文件不支持注释，故在这里记录变更含义。
 

@@ -8,7 +8,7 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:client": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "build:desktop": "npm run check && node scripts/build-desktop.mjs && node scripts/verify-desktop.mjs && electron-builder --config desktop/builder.cjs --win",
+    "build:desktop": "npm run check && node scripts/build-desktop.mjs && node scripts/verify-desktop.mjs && electron-builder --config desktop/builder.cjs --win && node scripts/assemble-portable.mjs",
     "typecheck:client": "vue-tsc --noEmit",
     "typecheck:server": "tsc -p tsconfig.server.json --noEmit",
     "check": "npm run typecheck:client && npm run typecheck:server && vite build",
@@ -17,7 +17,7 @@
     "test:save": "tsx --test tests/save-recovery.test.ts",
     "test:db": "tsx --test tests/db-integration.test.ts",
     "test:tasks": "tsx --test tests/tasks.test.ts",
-    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts tests/tasks.test.ts tests/clipboard.test.ts tests/document-import.test.ts tests/backlinks.test.ts tests/folder-import.test.ts tests/pdf-export.test.ts tests/docx-export.test.ts tests/document-export.test.ts tests/outline-metrics.test.ts tests/document-home.test.ts"
+    "test": "tsx --test tests/save-recovery.test.ts tests/db-integration.test.ts tests/tasks.test.ts tests/clipboard.test.ts tests/document-import.test.ts tests/backlinks.test.ts tests/folder-import.test.ts tests/pdf-export.test.ts tests/docx-export.test.ts tests/document-export.test.ts tests/outline-metrics.test.ts tests/document-home.test.ts tests/desktop-portable.test.ts"
   },
   "dependencies": {
     "@tiptap/extension-code-block-lowlight": "^2.11.5",
