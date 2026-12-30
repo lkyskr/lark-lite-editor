@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'; // 按当前窗口生命周期管理选择范围。
-import type { DocItem } from '../../../types/document'; // 目录节点和完整导出文档。
-import type { DocumentBatchReqParams } from '../../../features/documents/types'; // 复用批量移动和回收契约。
+import type { DocItem, DocumentBatchReqParams } from '../../../types/document'; // 复用目录节点与批量移动回收契约。
 import { getFolderOptions } from '../../../features/documents/folderOptions'; // 复用完整目录路径。
 import {
   exportFolderPackage, // 执行保留相对路径与图片资源的目录打包。

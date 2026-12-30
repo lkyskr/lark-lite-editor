@@ -25,7 +25,7 @@ const BacklinksModal = defineAsyncComponent(() => import('./components/documents
 const TemplateLibrary = defineAsyncComponent(() => {
   return import('./components/documents/modals/TemplateLibrary.vue'); // 首次进入模板库才加载选择与保存界面。
 });
-import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
+import type { DocItem, DocumentBatchReqParams, OutlineHeading } from './types/document'; // 引入文档与批量操作类型定义
 import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/docRef'; // 引入内部引用目标解析工具（M09）
 import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入任务提醒调度工具
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/preferences/storage'; // 引入界面偏好工具
@@ -33,9 +33,7 @@ import { loadReadingPreference, saveReadingPreference } from './utils/preference
 import { MoveHorizontal, Type } from 'lucide-vue-next'; // 分别标识宽版正文和大字号开关。
 import { Tags } from 'lucide-vue-next'; // 标记文档标签与组合筛选入口。
 import { ListChecks } from 'lucide-vue-next'; // 表示目录批量选择。
-import { submitDocumentBatch } from './features/documents/api'; // 一次提交确认过的完整目录范围。
-import type { DocumentBatchReqParams } from './features/documents/types'; // 约束批量写入的动作与参数。
-import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
+import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, submitDocumentBatch, updateDocumentApi } from './api/documentApi'; // 引入文档领域 API 客户端
 import { downloadMarkdownFile, htmlToMarkdown } from './features/documents/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
 import { type DocPatch, type DocSaveSnapshot } from './features/documents/saveManager'; // 引入按文档隔离的串行保存队列管理器

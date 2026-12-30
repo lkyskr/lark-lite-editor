@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'; // 管理当前弹窗的焦点、加载和筛选状态。
 import { getFolderOptions } from '../../../features/documents/folderOptions'; // 使用完整路径区分重名目录。
 import type { DocItem } from '../../../types/document'; // 复用目录已加载的文档元数据。
-import { fetchDocumentTags, submitDocumentTag } from '../../../features/documents/api'; // 仅按单个标签写入。
+import { fetchDocumentTags, submitDocumentTag } from '../../../api/documentApi'; // 仅按单个标签写入。
 import ActionButton from '../../common/ActionButton.vue'; // 复用原生按钮的键盘行为。
 
 /** 弹窗操作的目标和筛选范围，均来自当前工作区。 */

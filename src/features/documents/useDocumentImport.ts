@@ -1,9 +1,8 @@
 /** 管理全局文件拖入、确认和串行导入；组件显式启动和释放监听。 */
 import { computed, ref } from 'vue'; // 响应式状态归属当前工作区实例。
-import { submitImportNode } from './api'; // 单文件和文件夹共享导入接口。
+import { fetchDocumentsApi, submitImportNode } from '../../api/documentApi'; // 统一从 src/api/ 引入文档与导入接口。
 import { createFolderImport } from './folderImport'; // 目录层级和相对资源仅在明确选择文件夹时启用。
-import { fetchDocumentsApi } from '../../api/documentApi'; // 提交前刷新结构用于复核目标目录。
-import type { DocumentImportItem, DocumentImportOptions } from './types'; // Hook 状态与注入回调集中定义。
+import type { DocumentImportItem, DocumentImportOptions } from '../../types/document'; // 统一从 src/types/ 引入文档导入类型定义。
 import { convertImportFile, validateImportFile, IMPORT_FILE_COUNT, IMPORT_TOTAL_BYTES } from './importFiles'; // 共享边界及转换规则。
 import { showMessage } from '../../utils/ui/message'; // 未打开导入窗口时也能显示操作被阻止的原因。
 
