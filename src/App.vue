@@ -31,6 +31,7 @@ import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/preferences/storage'; // 引入界面偏好工具
 import { loadReadingPreference, saveReadingPreference } from './utils/preferences/storage'; // 读取和保存工作区阅读开关。
 import { MoveHorizontal, Type } from 'lucide-vue-next'; // 分别标识宽版正文和大字号开关。
+import { Tags } from 'lucide-vue-next'; // 标记文档标签与组合筛选入口。
 import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown } from './features/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
@@ -128,6 +129,25 @@ const docRefModalOpen = ref(false); // 控制文档与标题引用选择弹窗�
 const backlinksVisible = ref(false); // 反向链接打开时才挂载异步组件。
 const moreButtonRef = ref<HTMLButtonElement | null>(null); // 弹窗关闭后恢复到稳定存在的更多操作按钮。
 const templateLibraryVisible = ref(false); // 按需挂载模板库，关闭时释放本次填写的名称。
+const documentTagsVisible = ref(false); // 控制按需挂载的标签与筛选窗口。
+
+/** 无参加载标签窗口，返回异步组件模块，导入失败由 Vue 处理。 */
+const DocumentTags = defineAsyncComponent(() => {
+  return import('./components/documents/DocumentTags.vue'); // 打开标签入口后再请求对应界面。
+});
+
+/** 无参打开标签窗口，关闭菜单并记录原生焦点返回位置，无返回值。 */
+function handleOpenTags(): void {
+  moreMenuOpen.value = false; // 收起菜单，避免浮层残留。
+  moreButtonRef.value?.focus(); // 关闭模态层后返回稳定的触发按钮。
+  documentTagsVisible.value = true; // 加载当前资料库标签。
+}
+
+/** id 是筛选命中的普通文档编号，关闭窗口后走原切换流程，无返回值。 */
+function handleOpenTaggedDocument(id: string): void {
+  documentTagsVisible.value = false; // 卸载筛选窗口并释放请求。
+  handleSelectDoc(id); // 复用原保存队列和按需加载逻辑。
+}
 
 /** 无参打开模板库并关闭更多菜单，原文未加载时不允许保存空模板，无返回值。 */
 function handleOpenTemplates(): void {
@@ -1099,6 +1119,14 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 <template>
   <!-- 全局入口独立于加载态和当前页面，避免切换任务或回收站后监听失效。 -->
   <DocumentImport :state="documentImport" :document-list="documents" @open-document="handleSelectDoc" />
+  <!-- 仅在有当前文档时挂载，关闭即释放本轮标签索引。 -->
+  <DocumentTags
+    v-if="documentTagsVisible && activeDoc"
+    :source="activeDoc"
+    :document-list="documents"
+    @close="documentTagsVisible = false"
+    @open="handleOpenTaggedDocument"
+  />
   <!-- 只在用户打开模板库后挂载，关闭时释放原生模态层。 -->
   <TemplateLibrary
     v-if="templateLibraryVisible && activeDoc"
@@ -1388,6 +1416,17 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
               </button>
               <!-- 将阅读偏好与文档操作分组。 -->
               <div class="topbar-more-divider" />
+              <!-- 备份和恢复期间避免同时修改标签。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                :disabled="backupBusy"
+                @click="handleOpenTags"
+              >
+                <!-- 标签入口同时提供组合筛选。 -->
+                <Tags :size="14" />
+                <span>标签与筛选</span>
+              </button>
               <!-- 模板保存要求当前正文完整，并避免在备份恢复期间创建文档。 -->
               <button
                 type="button"

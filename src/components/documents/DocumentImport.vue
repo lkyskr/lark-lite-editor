@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { getFolderOptions } from '../../features/documents/folderOptions'; // 与标签筛选共用目录路径。
 /** 全局拖入提示与导入确认界面，业务队列由工作区 Hook 提供。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 弹窗焦点和展示派生值留在组件。
 import ActionButton from '../common/ActionButton.vue'; // 复用禁用态与键盘焦点样式。
@@ -17,24 +18,9 @@ const { itemList, importVisible, dropVisible, importLoading, selectedParentId, e
 const dialogRef = ref<HTMLDialogElement | null>(null); // 原生 dialog 提供焦点圈定、Esc 和背景隔离。
 let previousFocus: HTMLElement | null = null; // 关闭后恢复到进入导入前的操作位置。
 
-/** 目录选项沿父链显示完整路径，遇到损坏关系时停止，避免无限循环。 */
+/** 无参返回当前可导入目录的完整路径选项，不读取正文。 */
 const folderOptions = computed(() => {
-  const nodeMap = new Map(props.documentList.map((item) => [item.id, item])); // 一次构建目录索引。
-  return props.documentList.filter((item) => item.isFolder && !item.deletedAt).map((folder) => {
-    const pathList = [folder.title]; // 当前目录作为路径尾部。
-    const visited = new Set([folder.id]); // 防止异常循环路径卡住界面。
-    let parentId = folder.parentId; // 沿父节点向根回溯。
-    while (parentId && !visited.has(parentId)) {
-      visited.add(parentId);
-      const parent = nodeMap.get(parentId); // 缺失父节点时仍允许显示当前目录名称。
-      if (!parent) {
-        break;
-      }
-      pathList.unshift(parent.title);
-      parentId = parent.parentId;
-    }
-    return { value: folder.id, label: pathList.join(' / ') }; // value 使用稳定 ID，不依赖重名标题。
-  });
+  return getFolderOptions(props.documentList); // 根据最新目录编号和祖先名称生成选项。
 });
 
 /** event 为原生选择器变更，统一将根目录空值交给 Hook 转为 null。 */

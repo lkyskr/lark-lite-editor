@@ -4,6 +4,7 @@
 
 - [DocRefModal.vue](DocRefModal.vue)
 - [TemplateLibrary.vue](TemplateLibrary.vue) · 从内置或自定义模板创建独立文档，支持另存当前正文为模板
+- [DocumentTags.vue](DocumentTags.vue) · 维护当前文档的标签并按标签交集、直属目录和更新起始日期查找文档
 - [GlobalSearchModal.vue](GlobalSearchModal.vue)
 - [HistoryViewer.vue](HistoryViewer.vue)
 - [TrashPage.vue](TrashPage.vue)

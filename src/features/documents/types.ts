@@ -1,5 +1,19 @@
-/** 文档导入队列及反向链接契约；业务状态由所属 Hook 管理，组件只调用公开操作。 */
+/** 文档导入、反向链接和标签接口契约。 */
 import type { DocItem } from '../../types/document'; // 成功结果沿用现有文档模型。
+
+/** 文档标签列表中的单一关联，不携带正文。 */
+export interface DocumentTagResInfo {
+  documentId: string; // 关联的有效文档编号。
+  name: string; // 服务端规范化后的标签名。
+}
+
+/** 要求服务端将单条标签关联调整至指定状态。 */
+export interface DocumentTagReqParams extends DocumentTagResInfo {
+  enabled: boolean; // 真为添加，假为解除当前文档上的关联。
+}
+
+/** 写入响应会带回实际名称及关联状态。 */
+export type DocumentTagChangeResInfo = DocumentTagReqParams; // 与请求共用字段，响应名称已去掉首尾空白。
 
 /** 一项文件在确认、读取、提交及结果展示期间的全部状态。 */
 export interface DocumentImportItem {
