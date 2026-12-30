@@ -1,8 +1,19 @@
 <script setup lang="ts">
-import { getFolderOptions } from '@/features/documents/folderOptions'; // 与标签筛选共用目录路径。
+import { getFolderOptions } from '@/features/documents/folderOptions'; // 生成目标目录路径选项。
 /** 全局拖入提示与导入确认界面，业务队列由工作区 Hook 提供。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 弹窗焦点和展示派生值留在组件。
+import {
+  AlertCircle, // 批次与文件异常提示图标。
+  CheckCircle2, // 导入成功状态图标。
+  FileText, // 待导入文档图标。
+  FileWarning, // 无法导入或失败文件图标。
+  Folder, // 目标目录图标。
+  Loader2, // 正在导入加载动画图标。
+  Upload, // 弹窗标题上传图标。
+  X, // 顶栏关闭图标。
+} from 'lucide-vue-next'; // 复用项目统一图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 复用禁用态与键盘焦点样式。
+import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用人性化文件体积格式化工具。
 import type { DocItem } from '@/types/document'; // 显示目标目录的结构信息。
 import type { useDocumentImport } from '@/features/documents/useDocumentImport'; // 组件只消费公开状态和方法。
 
@@ -68,58 +79,137 @@ onBeforeUnmount(() => {
 <template>
   <!-- 提示层不接收鼠标事件，保证子元素进出不会触发额外拖拽抖动。 -->
   <div v-if="dropVisible" class="document-drop-overlay" role="status" aria-live="polite">
-    <strong>松开以导入文档</strong>
-    <span>支持 Markdown、TXT；松开后确认导入位置</span>
+    <div class="document-drop-card">
+      <span class="document-drop-icon">
+        <Upload :size="28" />
+      </span>
+      <strong>松开以导入文档</strong>
+      <span>支持 Markdown（.md / .markdown）与 TXT，松开后确认导入位置</span>
+    </div>
   </div>
   <!-- dialog 常驻，打开时再由浏览器管理焦点，避免首次拖入丢失模态引用。 -->
   <dialog ref="dialogRef" class="document-import-dialog" aria-labelledby="document-import-title" @cancel.prevent="handleClose">
-    <h2 id="document-import-title">导入文档</h2>
-    <!-- 明确文件夹授权后的资源处理范围，只有确认后才实际上传。 -->
-    <p v-if="itemList[0]?.file.webkitRelativePath">保留目录结构，仅上传文档中独立成行的相对路径图片。重名会自动追加序号。</p>
-    <p>支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，单个 5 MiB，合计 20 MiB。</p>
-    <label for="document-import-parent">导入到</label>
-    <select
-      id="document-import-parent"
-      :value="selectedParentId ?? ''"
-      :disabled="importLoading"
-      @change="handleParentChange"
-    >
-      <option value="">根目录</option>
-      <option
-        v-if="selectedParentId && !folderOptions.some((option) => option.value === selectedParentId)"
-        :value="selectedParentId"
-        disabled
-      >目标目录已失效，请重新选择</option>
-      <option v-for="option in folderOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-    </select>
-    <p v-if="errorMessage" role="alert" class="document-import-error">{{ errorMessage }}</p>
-    <ul class="document-import-list" aria-label="导入文件列表">
-      <li v-for="item in itemList" :key="item.id">
-        <!-- 显示来源相对路径，方便定位同名文件和失败项。 -->
-        <strong>{{ item.file.webkitRelativePath || item.file.name }}</strong>
-        <span>{{ item.file.size.toLocaleString() }} 字节</span>
-        <span v-if="item.status === 'ready'">等待导入</span>
-        <span v-else-if="item.status === 'importing'">正在导入…</span>
-        <span v-else-if="item.status === 'success'">已导入：{{ item.created?.title }}</span>
-        <span v-else class="document-import-error">{{ item.status === 'invalid' ? '无法导入' : '导入失败' }}</span>
-        <p v-if="item.message">{{ item.message }}</p>
-        <ActionButton v-if="item.created" type="button" :disabled="importLoading" @click="handleOpenDocument(item.created.id)">
-          打开文档
-        </ActionButton>
-      </li>
-    </ul>
-    <p role="status" aria-live="polite">
-      已处理 {{ processedCount }} / {{ itemList.length }} 个文件，成功 {{ completedCount }} 个，
-      失败 {{ itemList.filter((item) => item.status === 'error').length }} 个，
-      无法导入 {{ itemList.filter((item) => item.status === 'invalid').length }} 个
-    </p>
-    <footer>
-      <ActionButton type="button" :disabled="importLoading" @click="handleClose">
-        {{ completedCount ? '关闭' : '取消' }}
-      </ActionButton>
-      <ActionButton type="button" :disabled="importLoading || !pendingCount" @click="handleSubmit">
-        {{ importLoading ? '正在导入…' : itemList.some((item) => item.status === 'error') ? '重试失败项' : '导入' }}
-      </ActionButton>
-    </footer>
+    <div class="document-import-shell">
+      <header class="document-import-header">
+        <div class="document-import-title-group">
+          <span class="document-import-title-icon">
+            <Upload :size="18" />
+          </span>
+          <div>
+            <h2 id="document-import-title">导入文档</h2>
+            <p class="document-import-subtitle">
+              支持 UTF-8 编码的 .md、.markdown、.txt；每批最多 50 个文件，单个 5 MiB，合计 20 MiB。
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="document-import-close"
+          :disabled="importLoading"
+          aria-label="关闭导入文档窗口"
+          @click="handleClose"
+        >
+          <X :size="16" />
+        </button>
+      </header>
+
+      <div class="document-import-body">
+        <div class="document-import-target">
+          <label for="document-import-parent" class="document-import-label">
+            <Folder :size="15" />
+            <span>导入到</span>
+          </label>
+          <select
+            id="document-import-parent"
+            class="document-import-select"
+            :value="selectedParentId ?? ''"
+            :disabled="importLoading"
+            @change="handleParentChange"
+          >
+            <option value="">根目录</option>
+            <option
+              v-if="selectedParentId && !folderOptions.some((option) => option.value === selectedParentId)"
+              :value="selectedParentId"
+              disabled
+            >
+              目标目录已失效，请重新选择
+            </option>
+            <option v-for="option in folderOptions" :key="option.value" :value="option.value">
+              {{ option.label }}
+            </option>
+          </select>
+        </div>
+
+        <div v-if="errorMessage" role="alert" class="document-import-alert">
+          <AlertCircle :size="15" class="document-import-alert-icon" />
+          <span>{{ errorMessage }}</span>
+        </div>
+
+        <ul class="document-import-list" aria-label="导入文件列表">
+          <li
+            v-for="item in itemList"
+            :key="item.id"
+            :class="['document-import-item', `is-${item.status}`]"
+          >
+            <span class="document-import-file-icon">
+              <CheckCircle2 v-if="item.status === 'success'" :size="16" />
+              <Loader2 v-else-if="item.status === 'importing'" :size="16" class="is-spin" />
+              <FileWarning v-else-if="item.status === 'invalid' || item.status === 'error'" :size="16" />
+              <FileText v-else :size="16" />
+            </span>
+
+            <div class="document-import-file-main">
+              <div class="document-import-file-top">
+                <strong class="document-import-file-name" :title="item.file.webkitRelativePath || item.file.name">
+                  {{ item.file.webkitRelativePath || item.file.name }}
+                </strong>
+                <span class="document-import-file-size">{{ formatByteSize(item.file.size) }}</span>
+              </div>
+              <p v-if="item.message" class="document-import-file-msg">{{ item.message }}</p>
+            </div>
+
+            <div class="document-import-file-right">
+              <span v-if="item.status === 'ready'" class="document-import-badge is-ready">等待导入</span>
+              <span v-else-if="item.status === 'importing'" class="document-import-badge is-importing">正在导入…</span>
+              <span v-else-if="item.status === 'success'" class="document-import-badge is-success">
+                已导入：{{ item.created?.title }}
+              </span>
+              <span v-else class="document-import-badge is-error">
+                {{ item.status === 'invalid' ? '无法导入' : '导入失败' }}
+              </span>
+              <ActionButton
+                v-if="item.created"
+                type="button"
+                :disabled="importLoading"
+                @click="handleOpenDocument(item.created.id)"
+              >
+                打开文档
+              </ActionButton>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <footer class="document-import-footer">
+        <p class="document-import-summary" role="status" aria-live="polite">
+          已处理 {{ processedCount }} / {{ itemList.length }} 个文件，成功 {{ completedCount }} 个，
+          失败 {{ itemList.filter((item) => item.status === 'error').length }} 个，
+          无法导入 {{ itemList.filter((item) => item.status === 'invalid').length }} 个
+        </p>
+        <div class="document-import-actions">
+          <ActionButton type="button" :disabled="importLoading" @click="handleClose">
+            {{ completedCount ? '关闭' : '取消' }}
+          </ActionButton>
+          <ActionButton
+            type="button"
+            class="is-primary"
+            :disabled="importLoading || !pendingCount"
+            @click="handleSubmit"
+          >
+            {{ importLoading ? '正在导入…' : itemList.some((item) => item.status === 'error') ? '重试失败项' : '导入' }}
+          </ActionButton>
+        </div>
+      </footer>
+    </div>
   </dialog>
 </template>

@@ -1,83 +1,384 @@
-/* 全局外部文件提示覆盖页面，但不改变应用内拖拽的命中目标。 */
+/* 全局外部文件拖入提示遮罩：半透明磨砂居中卡片，不阻断页面拖拽事件。 */
 .document-drop-overlay {
-  position: fixed; /* 覆盖任务、回收站及文档工作区。 */
-  inset: 12px; /* 与窗口四边保持 12 像素留白。 */
-  z-index: 2000; /* 高于页面工具栏，原生模态弹窗由浏览器顶层管理。 */
-  pointer-events: none; /* 禁止提示层制造 dragleave/dragenter 循环。 */
-  display: flex; /* 提示文字居中并纵向排列。 */
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px; /* 标题与格式提示间隔 12 像素。 */
-  border: 2px dashed var(--brand-primary); /* 虚线表示可复制到应用中的文件。 */
-  border-radius: 12px;
-  background: var(--bg-active); /* 使用主题激活底色。 */
-  color: var(--text-primary);
+  position: fixed; /* 覆盖全部工作区视图。 */
+  inset: 14px; /* 视口四边留出安全边距。 */
+  z-index: 2000; /* 高于顶栏与悬浮浮层。 */
+  pointer-events: none; /* 避免经过子元素时反复触发 dragleave。 */
+  display: flex; /* 居中展示提示卡片。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  border: 2px dashed var(--brand-primary); /* 虚线边框提示文件可投放区域。 */
+  border-radius: 14px; /* 柔和圆角。 */
+  background: var(--bg-active); /* 复用主题淡蓝底色。 */
+  backdrop-filter: blur(4px); /* 轻微背景模糊增强层次感。 */
+  color: var(--text-primary); /* 主题主文字色。 */
 }
 
-/* 确认及结果弹窗限制到视口内，文件名和失败原因允许换行。 */
+.document-drop-card {
+  display: flex; /* 纵向排布图标与说明文字。 */
+  flex-direction: column; /* 垂直方向。 */
+  align-items: center; /* 水平居中。 */
+  gap: 8px; /* 元素间距。 */
+  padding: 24px 36px; /* 卡片内边距。 */
+  border: 1px solid var(--border-color); /* 主题细边框。 */
+  border-radius: 12px; /* 卡片圆角。 */
+  background: var(--bg-surface); /* 主题浮层底色。 */
+  box-shadow: var(--shadow-popup); /* 主题柔和阴影。 */
+}
+
+.document-drop-icon {
+  display: inline-flex; /* 居中图标。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  width: 52px; /* 圆形徽章宽度。 */
+  height: 52px; /* 圆形徽章高度。 */
+  border-radius: 14px; /* 圆角底框。 */
+  background: var(--bg-active); /* 品牌淡蓝底色。 */
+  color: var(--brand-primary); /* 品牌蓝图标色。 */
+}
+
+.document-drop-card strong {
+  font-size: 16px; /* 主提示字号。 */
+  font-weight: 600; /* 半粗体。 */
+}
+
+.document-drop-card span {
+  font-size: 13px; /* 辅助格式说明字号。 */
+  color: var(--text-secondary); /* 次要文字色。 */
+}
+
+/* 导入文档原生模态弹窗：三段式固定头尾布局，明暗主题通透一致。 */
 .document-import-dialog {
-  width: min(640px, calc(100vw - 40px)); /* 窄屏两边至少各留 20 像素。 */
-  max-height: calc(100vh - 48px); /* 高度超过可视区域时滚动整个弹窗。 */
-  box-sizing: border-box;
-  overflow: auto;
-  padding: 24px;
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-popup);
-  font: inherit; /* 与工作区字体保持一致。 */
-  overflow-wrap: anywhere;
+  width: min(640px, calc(100vw - 32px)); /* 宽敞列表视野并兼顾窄屏安全边距。 */
+  max-height: min(680px, calc(100vh - 48px)); /* 限制最大高度防止溢出视口。 */
+  padding: 0; /* 由内部三段式壳层控制精细内边距。 */
+  border: 1px solid var(--border-color); /* 主题细边框。 */
+  border-radius: 14px; /* 现代柔和圆角。 */
+  background: var(--bg-surface); /* 主题弹窗表面色。 */
+  color: var(--text-primary); /* 主题主文字色。 */
+  box-shadow: var(--shadow-popup); /* 主题柔和阴影。 */
+  font: inherit; /* 继承工作区字体栈。 */
+  overflow: hidden; /* 裁切圆角并由内部列表独立滚动。 */
 }
 
 .document-import-dialog::backdrop {
-  background: rgb(0 0 0 / 35%); /* 降低背景干扰，点击背景不取消正在写入的导入。 */
+  background: var(--scrollbar-thumb-active); /* 使用主题半透明遮罩层。 */
+  backdrop-filter: blur(2px); /* 轻微柔化背景界面。 */
 }
 
-.document-import-dialog h2 {
-  margin-top: 0; /* 首行标题与弹窗上内边距对齐。 */
-  font-size: 20px;
+.document-import-shell {
+  display: flex; /* 纵向分为顶栏、内容区与底栏。 */
+  flex-direction: column; /* 垂直排列。 */
+  max-height: min(680px, calc(100vh - 48px)); /* 与弹窗最大高度一致。 */
 }
 
-.document-import-dialog select {
-  display: block; /* 标签和选择器独占一行。 */
-  width: 100%;
-  margin-top: 8px;
-  padding: 8px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-page);
-  color: var(--text-primary);
+.document-import-header {
+  display: flex; /* 左右排布标题组与关闭按钮。 */
+  align-items: flex-start; /* 顶部对齐。 */
+  justify-content: space-between; /* 两端分布。 */
+  gap: 12px; /* 最小间距。 */
+  padding: 18px 22px 14px 22px; /* 舒适顶栏留白。 */
+  border-bottom: 1px solid var(--border-color); /* 顶栏底部分割线。 */
+}
+
+.document-import-title-group {
+  display: flex; /* 图标与标题副标题并排。 */
+  align-items: flex-start; /* 顶部齐平。 */
+  gap: 12px; /* 图标与文字间距。 */
+}
+
+.document-import-title-icon {
+  display: inline-flex; /* 居中图标。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  width: 36px; /* 固定宽。 */
+  height: 36px; /* 固定高。 */
+  border-radius: 10px; /* 圆角徽章。 */
+  background: var(--bg-active); /* 品牌淡蓝底色。 */
+  color: var(--brand-primary); /* 品牌蓝图标。 */
+  flex-shrink: 0; /* 不被挤压。 */
+}
+
+.document-import-header h2 {
+  margin: 0 0 4px 0; /* 紧凑标题下间距。 */
+  font-size: 16px; /* 清晰弹窗主标题字号。 */
+  font-weight: 600; /* 半粗体。 */
+  line-height: 1.3; /* 紧致行高。 */
+  color: var(--text-primary); /* 主文字色。 */
+}
+
+.document-import-subtitle {
+  margin: 0; /* 清除默认外边距。 */
+  font-size: 12px; /* 辅助说明字号。 */
+  line-height: 1.45; /* 易读行高。 */
+  color: var(--text-secondary); /* 次要文字色。 */
+}
+
+.document-import-close {
+  display: inline-flex; /* 居中关闭图标。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  width: 28px; /* 按钮宽度。 */
+  height: 28px; /* 按钮高度。 */
+  border: none; /* 无边框。 */
+  border-radius: 6px; /* 统一圆角。 */
+  background: transparent; /* 默认透明。 */
+  color: var(--text-secondary); /* 次要图标色。 */
+  cursor: pointer; /* 指针反馈。 */
+  flex-shrink: 0; /* 不压缩。 */
+}
+
+.document-import-close:hover:not(:disabled) {
+  background: var(--bg-hover); /* 悬停浅层底色。 */
+  color: var(--text-primary); /* 加深图标色。 */
+}
+
+.document-import-close:disabled {
+  opacity: 0.45; /* 导入中弱化禁用态。 */
+  cursor: not-allowed; /* 禁用指针。 */
+}
+
+.document-import-body {
+  display: flex; /* 纵向排列目录选择、错误条与文件列表。 */
+  flex-direction: column; /* 垂直方向。 */
+  gap: 12px; /* 区块间距。 */
+  padding: 16px 22px; /* 主内容区内边距。 */
+  min-height: 0; /* 允许内部列表独立滚动。 */
+  flex: 1; /* 占据中间全部高度。 */
+}
+
+.document-import-target {
+  display: flex; /* 横向紧凑排布标签与下拉框。 */
+  align-items: center; /* 垂直居中。 */
+  gap: 12px; /* 标签与选择器间距。 */
+}
+
+.document-import-label {
+  display: inline-flex; /* 文件夹图标与文字并排。 */
+  align-items: center; /* 垂直居中。 */
+  gap: 6px; /* 图标与文字间距。 */
+  font-size: 13px; /* 清晰表单字号。 */
+  font-weight: 500; /* 适度加粗。 */
+  color: var(--text-secondary); /* 次要文字色。 */
+  flex-shrink: 0; /* 固定标签宽度。 */
+}
+
+.document-import-select {
+  flex: 1; /* 占满剩余宽度。 */
+  min-width: 0; /* 防止长路径撑破布局。 */
+  height: 36px; /* 舒适控件高度。 */
+  padding: 0 12px; /* 左右内边距。 */
+  border: 1px solid var(--border-color); /* 柔和主题边框。 */
+  border-radius: 8px; /* 圆角输入框。 */
+  background: var(--bg-page); /* 与表面形成柔和层次。 */
+  color: var(--text-primary); /* 主文字色。 */
+  font-size: 13px; /* 表单字号。 */
+  outline: none; /* 使用下方自定义焦点边框。 */
+  transition: border-color 0.15s ease; /* 平滑聚焦过渡。 */
+}
+
+.document-import-select:hover:not(:disabled) {
+  border-color: var(--text-muted); /* 悬停边框微亮。 */
+}
+
+.document-import-select:focus-visible {
+  border-color: var(--brand-primary); /* 聚焦态品牌蓝高亮。 */
+}
+
+.document-import-alert {
+  display: flex; /* 图标与告警文字横向对齐。 */
+  align-items: center; /* 垂直居中。 */
+  gap: 8px; /* 间距。 */
+  padding: 9px 12px; /* 舒适横幅内边距。 */
+  border: 1px solid var(--danger-color); /* 警示细边框。 */
+  border-radius: 8px; /* 圆角卡片。 */
+  background: var(--bg-code); /* 柔和底色，暗黑模式下不刺眼。 */
+  color: var(--danger-color); /* 主题警示红文字。 */
+  font-size: 13px; /* 告警字号。 */
+  line-height: 1.4; /* 可读行高。 */
+}
+
+.document-import-alert-icon {
+  flex-shrink: 0; /* 图标不压缩。 */
 }
 
 .document-import-list {
-  max-height: 40vh; /* 大批次列表独立滚动，底部操作保持可达。 */
-  overflow: auto;
-  list-style: none;
-  padding: 0;
+  margin: 0; /* 清除默认外边距。 */
+  padding: 4px; /* 内部微距留白。 */
+  list-style: none; /* 移除列表圆点。 */
+  max-height: 320px; /* 超长列表独立滚动。 */
+  overflow-y: auto; /* 纵向滚动。 */
+  border: 1px solid var(--border-color); /* 柔和外框统一包裹文件队列。 */
+  border-radius: 10px; /* 卡片容器圆角。 */
+  background: var(--bg-page); /* 与弹窗底色区分层次。 */
 }
 
-.document-import-list li {
-  display: flex; /* 文件名、体积和结果纵向分组。 */
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--border-color);
+.document-import-item {
+  display: flex; /* 左侧图标 + 中间信息 + 右侧状态胶囊。 */
+  align-items: center; /* 垂直居中对齐。 */
+  gap: 12px; /* 列间距。 */
+  padding: 10px 12px; /* 单项舒适内边距。 */
+  border-radius: 8px; /* 悬停圆角。 */
+  transition: background-color 0.12s ease; /* 悬停平滑反馈。 */
 }
 
-.document-import-list p {
-  margin: 0; /* 失败详情与所属文件紧邻。 */
+.document-import-item + .document-import-item {
+  border-top: 1px solid var(--border-color); /* 项间细分割线。 */
+  border-top-left-radius: 0; /* 分割线边缘齐平。 */
+  border-top-right-radius: 0; /* 分割线边缘齐平。 */
 }
 
-.document-import-error {
-  color: var(--danger-color); /* 错误同时有文字描述，不只依赖颜色。 */
+.document-import-item:hover {
+  background: var(--bg-hover); /* 主题悬停高亮。 */
 }
 
-.document-import-dialog footer {
-  display: flex; /* 取消与导入操作并排，窄屏允许换行。 */
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
+.document-import-file-icon {
+  display: inline-flex; /* 居中图标。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  width: 32px; /* 图标框宽。 */
+  height: 32px; /* 图标框高。 */
+  border-radius: 8px; /* 圆角底框。 */
+  background: var(--bg-code); /* 默认浅层底色。 */
+  color: var(--text-secondary); /* 默认图标色。 */
+  flex-shrink: 0; /* 不压缩。 */
+}
+
+.document-import-item.is-success .document-import-file-icon {
+  color: var(--success-color); /* 成功态绿色图标。 */
+}
+
+.document-import-item.is-importing .document-import-file-icon {
+  background: var(--bg-active); /* 导入中淡蓝底色。 */
+  color: var(--brand-primary); /* 品牌蓝图标。 */
+}
+
+.document-import-item.is-invalid .document-import-file-icon,
+.document-import-item.is-error .document-import-file-icon {
+  color: var(--danger-color); /* 失败或不可导入警示红图标。 */
+}
+
+.document-import-file-main {
+  flex: 1; /* 占满中间弹性空间。 */
+  min-width: 0; /* 允许长文件名截断或换行。 */
+  display: flex; /* 纵向排布文件名行与提示原因。 */
+  flex-direction: column; /* 垂直方向。 */
+  gap: 3px; /* 行微距。 */
+}
+
+.document-import-file-top {
+  display: flex; /* 文件名与体积并排展示。 */
+  align-items: baseline; /* 基线对齐。 */
+  gap: 8px; /* 文件名与体积间距。 */
+  min-width: 0; /* 允许文件名省略。 */
+}
+
+.document-import-file-name {
+  font-size: 13px; /* 正文字号。 */
+  font-weight: 500; /* 中等字重。 */
+  color: var(--text-primary); /* 主文字色。 */
+  overflow: hidden; /* 隐藏溢出。 */
+  text-overflow: ellipsis; /* 省略号。 */
+  white-space: nowrap; /* 单行紧凑展示。 */
+}
+
+.document-import-file-size {
+  font-size: 11px; /* 辅助体积字号。 */
+  color: var(--text-muted); /* 弱化文字色。 */
+  white-space: nowrap; /* 不折行。 */
+  flex-shrink: 0; /* 保持体积可见。 */
+}
+
+.document-import-file-msg {
+  margin: 0; /* 清除默认外边距。 */
+  font-size: 12px; /* 紧凑说明字号。 */
+  line-height: 1.4; /* 可读行高。 */
+  color: var(--text-secondary); /* 柔和次要文字色，避免满屏大红刺眼。 */
+  overflow-wrap: anywhere; /* 长路径或原因允许折行。 */
+}
+
+.document-import-file-right {
+  display: flex; /* 状态徽章与打开文档按钮并排。 */
+  align-items: center; /* 垂直居中。 */
+  gap: 8px; /* 间距。 */
+  flex-shrink: 0; /* 右侧区域不被挤压。 */
+}
+
+.document-import-badge {
+  display: inline-flex; /* 居中胶囊文字。 */
+  align-items: center; /* 垂直居中。 */
+  padding: 3px 9px; /* 紧凑胶囊内边距。 */
+  border-radius: 999px; /* 全圆角胶囊。 */
+  font-size: 11px; /* 徽章字号。 */
+  font-weight: 500; /* 中等字重。 */
+  white-space: nowrap; /* 单行展示。 */
+  max-width: 160px; /* 超长已导入标题限制宽度。 */
+  overflow: hidden; /* 隐藏溢出。 */
+  text-overflow: ellipsis; /* 省略号。 */
+}
+
+.document-import-badge.is-ready {
+  background: var(--bg-code); /* 等待态中性浅底。 */
+  color: var(--text-secondary); /* 次要文字色。 */
+}
+
+.document-import-badge.is-importing {
+  background: var(--bg-active); /* 导入中淡蓝底。 */
+  color: var(--brand-primary); /* 品牌蓝文字。 */
+}
+
+.document-import-badge.is-success {
+  background: var(--bg-code); /* 成功态柔和底色。 */
+  color: var(--success-color); /* 成功绿文字。 */
+}
+
+.document-import-badge.is-error {
+  background: var(--bg-code); /* 失败态柔和底色。 */
+  color: var(--danger-color); /* 警示红文字。 */
+}
+
+.document-import-footer {
+  display: flex; /* 左侧汇总统计 + 右侧操作按钮。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: space-between; /* 两端对齐。 */
+  flex-wrap: wrap; /* 窄屏自动折行。 */
+  gap: 12px; /* 间距。 */
+  padding: 14px 22px 16px 22px; /* 底栏舒适留白。 */
+  border-top: 1px solid var(--border-color); /* 底栏顶部分割线。 */
+  background: var(--bg-sidebar); /* 轻微区分底栏层次。 */
+}
+
+.document-import-summary {
+  margin: 0; /* 清除默认外边距。 */
+  font-size: 12px; /* 辅助汇总字号。 */
+  color: var(--text-secondary); /* 次要文字色。 */
+}
+
+.document-import-actions {
+  display: flex; /* 取消与导入按钮并排。 */
+  align-items: center; /* 垂直居中。 */
+  gap: 8px; /* 按钮间距。 */
+}
+
+.is-spin {
+  animation: import-spin 0.9s linear infinite; /* 导入中图标旋转动画。 */
+}
+
+@keyframes import-spin {
+  from {
+    transform: rotate(0deg); /* 起始角度。 */
+  }
+  to {
+    transform: rotate(360deg); /* 旋转一周。 */
+  }
+}
+
+@media (max-width: 560px) {
+  .document-import-item {
+    flex-wrap: wrap; /* 极窄屏右侧胶囊自动折到下一行。 */
+  }
+  .document-import-file-right {
+    width: 100%; /* 占满整行。 */
+    justify-content: flex-end; /* 右对齐。 */
+  }
 }
