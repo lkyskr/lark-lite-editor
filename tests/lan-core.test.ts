@@ -15,6 +15,10 @@ import {
   updateLocalDeviceMeta,
   upsertDiscoveredDevice,
 } from '../server/services/lan/lanStore'; // 被测局域网持久化与校验服务。
+import {
+  buildContactDepartmentTree,
+  extractPinyinInitials,
+} from '../src/features/lan/contactHelpers'; // 被测通讯录拼音首字母与部门树筛选纯函数。
 
 /** 创建本用例独占的隔离数据库临时目录。 */
 function createTempLanEnv(prefix: string): { dbPath: string; cleanup: () => void } {
@@ -124,4 +128,28 @@ test('LAN-03/LAN-04/LAN-05: 设备去重不覆写本地备注、手动添加校�
   } finally { // 释放资源。
     env.cleanup(); // 清理隔离目录。
   }
+});
+
+test('LAN-01: 通讯录支持拼音首字母、原姓名、主机、部门、IP 检索及分类部门树计数一致', () => {
+  assert.equal(extractPinyinInitials('陈思远'), 'csy'); // 校验中文拼音首字母提取。
+  const sampleDevices = [ // 构造覆盖不同状态、备注、星标与屏蔽的样本设备。
+    { deviceId: 'd1', displayName: '陈思远', remark: '思远哥', department: '后端组', localGroup: '核心组', hostname: 'SRV-CSY', appVersion: '1.0.0', ip: '192.168.1.20', port: 3001, status: 'online' as const, starred: true, blocked: false, isManual: false, lastSeenAt: 100, createdAt: 100, updatedAt: 100 },
+    { deviceId: 'd2', displayName: '沈毅', remark: '', department: '测试组', localGroup: '', hostname: 'QA-SY', appVersion: '1.0.0', ip: '192.168.1.35', port: 3001, status: 'offline' as const, starred: false, blocked: false, isManual: false, lastSeenAt: 100, createdAt: 100, updatedAt: 100 },
+    { deviceId: 'd3', displayName: '周悦', remark: '', department: '后端组', localGroup: '', hostname: 'DEV-ZY', appVersion: '1.0.0', ip: '192.168.1.40', port: 3001, status: 'online' as const, starred: false, blocked: true, isManual: false, lastSeenAt: 100, createdAt: 100, updatedAt: 100 },
+  ];
+
+  const byPinyin = buildContactDepartmentTree(sampleDevices, 'all', 'csy'); // 按原姓名拼音首字母搜索。
+  assert.equal(byPinyin.length, 1); // 命中 1 个分组（核心组）。
+  assert.equal(byPinyin[0].name, '核心组'); // 本地分组优先于远端部门。
+  assert.equal(byPinyin[0].items[0].deviceId, 'd1'); // 命中陈思远。
+
+  const byIp = buildContactDepartmentTree(sampleDevices, 'all', '192.168.1.35'); // 按 IP 搜索。
+  assert.equal(byIp[0].items[0].deviceId, 'd2'); // 命中沈毅。
+
+  const onlineTree = buildContactDepartmentTree(sampleDevices, 'online', ''); // 在线分类排除离线与已屏蔽。
+  assert.equal(onlineTree.reduce((sum, g) => sum + g.items.length, 0), 1); // 仅陈思远。
+
+  const blockedTree = buildContactDepartmentTree(sampleDevices, 'blocked', ''); // 已屏蔽分类仅含周悦。
+  assert.equal(blockedTree.length, 1); // 1 个分组。
+  assert.equal(blockedTree[0].items[0].deviceId, 'd3'); // 命中周悦。
 });

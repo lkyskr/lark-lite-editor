@@ -10,6 +10,7 @@ import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; /
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区组件。
 import ReminderToast from '@/components/tasks/modals/ReminderToast.vue'; // 引入右下角站内任务提醒浮窗。
 import type { AppModuleKey, WorkspaceView } from '@/types/document'; // 引入一级应用模块与主工作区视图联合类型。
+import type { LanDevice } from '@/types/lan'; // 引入局域网设备类型。
 import { createDocumentApi, fetchTrashApi } from '@/api/documentApi'; // 引入新建文档与回收站查询接口。
 import { resolveDocRefTarget, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析工具。
 import { useDocuments } from '@/features/documents/useDocuments'; // 引入文档会话与保存队列 Hook。
@@ -63,6 +64,7 @@ const ConflictModal = defineAsyncComponent(() => import('@/components/documents/
 const DraftRecoveryModal = defineAsyncComponent(() => import('@/components/documents/modals/DraftRecoveryModal.vue')); // 检测到未提交草稿时按需加载。
 const PdfPreviewModal = defineAsyncComponent(() => import('@/components/documents/PdfPreviewModal.vue')); // K07 PDF 分页预览按需加载。
 const SettingsWorkspace = defineAsyncComponent(() => import('@/components/settings/SettingsWorkspace.vue')); // 首次进入设置模块时按需加载。
+const ContactsWorkspace = defineAsyncComponent(() => import('@/components/contacts/ContactsWorkspace.vue')); // 首次进入通讯录模块时按需加载。
 
 // -------------------- 跨模块工作区基础状态 --------------------
 
@@ -76,11 +78,28 @@ const {
   lanSettings, // 本机局域网配置。
   interfaceList: lanInterfaceList, // 本机实时网卡列表。
   diagnostics: lanDiagnostics, // 网络诊断摘要。
+  deviceList: lanDeviceList, // 通讯录设备列表。
   settingsSaving: lanSettingsSaving, // 设置保存加载态。
+  scanLoading: lanScanLoading, // 扫描加载态。
+  activeLocalIp: lanActiveLocalIp, // 当前生效本机 IP。
   initLanWorkbench, // 首屏初始化方法。
   saveLanSettings, // 保存配置方法。
   refreshDiagnostics: refreshLanDiagnostics, // 刷新诊断方法。
+  scanDevices: scanLanDevices, // 主动扫描方法。
+  addManualDevice: addManualLanDevice, // 手动添加设备方法。
+  updateDeviceMeta: updateLanDeviceMeta, // 维护本地联系人资料方法。
 } = lanWorkbench;
+
+/** 手动添加跨网段设备并在成功后回调通知通讯录打开名片（LAN-04）。 */
+async function handleAddManualLanDevice(
+  params: { ip: string; port?: number; displayName?: string }, // 目标地址参数。
+  onCreated: (device: LanDevice) => void, // 创建成功回调。
+): Promise<void> {
+  const created = await addManualLanDevice(params); // 执行校验与入库。
+  if (created) { // 成功创建后通知打开名片。
+    onCreated(created); // 派发给通讯录组件选中。
+  }
+}
 
 // 首屏连接本地 SQLite 服务的加载态。
 const initialLoading = ref(true); // 初始化为加载中。
@@ -1052,13 +1071,26 @@ onBeforeUnmount(() => {
         @open-backup="handleOpenBackupModal"
       />
 
+      <ContactsWorkspace
+        v-else-if="activeView === 'contacts'"
+        :device-list="lanDeviceList"
+        :scan-loading="lanScanLoading"
+        :local-ip="lanActiveLocalIp"
+        @scan="scanLanDevices"
+        @add-manual="handleAddManualLanDevice"
+        @update-meta="updateLanDeviceMeta"
+        @start-chat="handleSwitchAppModule('messages')"
+        @send-file="handleSwitchAppModule('files')"
+        @view-shares="handleSwitchAppModule('files')"
+      />
+
       <section
-        v-else-if="activeView === 'messages' || activeView === 'contacts' || activeView === 'files'"
+        v-else-if="activeView === 'messages' || activeView === 'files'"
         class="lark-status-screen"
         :aria-label="activeModule"
       >
         <span>
-          {{ activeView === 'messages' ? '局域网消息模块就绪中…' : activeView === 'contacts' ? '局域网通讯录模块就绪中…' : '局域网文件直传与共享模块就绪中…' }}
+          {{ activeView === 'messages' ? '局域网消息模块就绪中…' : '局域网文件直传与共享模块就绪中…' }}
         </span>
       </section>
 
