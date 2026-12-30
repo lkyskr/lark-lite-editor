@@ -396,3 +396,25 @@ test('TASK-08: 归档清单后常规列表、侧栏计数与仪表盘统计统�
   assert.equal(statsRestored.total, 3, '取消归档后仪表盘总数恢复完整'); // 校验恢复总数。
   assert.equal(statsRestored.completed, 1, '取消归档后已完成状态不丢失'); // 校验完成状态保留。
 });
+
+test('TASK-01/TASK-03/TASK-05: 任务说明与负责人落库兼容旧任务，按负责人精准计数', async () => {
+  const ctx = createTempDb('lark-task-f-'); // 创建隔离库。
+  try { // 执行升级与读写测试。
+    await initDatabase(ctx.dbPath); // 初始化库。
+    const defaultList = listTaskLists()[0]; // 取默认清单。
+    const mineTask = createTask({ title: '本机接口联调', description: '联调局域网直传接口', assignee: '', listId: defaultList.id }); // 未指定负责人默认归本人。
+    const otherTask = createTask({ title: 'UI 走查', description: '核对暗黑主题对比度', assignee: '陈思远', listId: defaultList.id }); // 指定他人负责。
+    assert.equal(mineTask.description, '联调局域网直传接口'); // 校验说明落库。
+    assert.equal(otherTask.assignee, '陈思远'); // 校验负责人落库。
+
+    const updated = updateTask(mineTask.id, { description: '已完成联调', assignee: '张工' }); // 更新说明与负责人。
+    assert.equal(updated?.description, '已完成联调'); // 校验更新说明。
+    assert.equal(updated?.assignee, '张工'); // 校验更新负责人。
+
+    const allTasks = listTasks(); // 读取全量任务。
+    assert.equal(countTasksForScope(allTasks, 'all', Date.now(), listTaskLists(), '张工'), 2, '全部任务计数包含所有人');
+    assert.equal(countTasksForScope(allTasks, 'mine', Date.now(), listTaskLists(), '张工'), 1, '我负责的仅计入本人与未指定任务');
+  } finally { // 清理资源。
+    ctx.cleanup(); // 删除隔离目录。
+  }
+});

@@ -51,6 +51,8 @@ export interface TaskReminderItem { // 导出任务提醒计划接口
 export interface TaskItem { // 导出任务项接口
   id: string; // 任务唯一标识
   title: string; // 任务标题
+  description?: string; // 任务详细说明（TASK-03 / TASK-05，兼容旧任务默认空串）
+  assignee?: string; // 任务负责人（TASK-01 / TASK-03，空串按本人计算）
   listId: string; // 所属清单 ID
   isAllDay: boolean; // 是否为全天任务
   startAt: number | null; // 具体开始时刻（UTC 毫秒）
@@ -85,6 +87,8 @@ export interface ClaimedTaskReminderItem { // 导出已领取提醒载荷接口
  */
 export interface TaskSavePayload { // 导出任务提交载荷接口
   title?: string; // 标题
+  description?: string; // 任务详细说明（TASK-03）
+  assignee?: string; // 任务负责人（TASK-03）
   listId?: string; // 所属清单 ID
   isAllDay?: boolean; // 是否全天
   startAt?: number | null; // 具体开始时刻
@@ -98,9 +102,9 @@ export interface TaskSavePayload { // 导出任务提交载荷接口
 } // 提交载荷结束
 
 /**
- * 侧栏导航范围标识（快捷范围或清单 ID）
+ * 侧栏导航范围标识（全部任务 / 我负责的 / 快捷范围 / 清单 ID TASK-01）
  */
-export type TaskScopeKey = 'mine' | 'today' | 'overdue' | 'completed' | `list:${string}`; // 导出侧栏范围联合类型
+export type TaskScopeKey = 'all' | 'mine' | 'today' | 'overdue' | 'completed' | `list:${string}`; // 导出侧栏范围联合类型
 
 /**
  * 列表页状态筛选枚举

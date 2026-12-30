@@ -163,12 +163,22 @@ const donutRingStyle = computed<Record<string, string>>(() => { // 计算三段�
 
 const groupedRows = computed<Array<{ key: string; label: string; items: TaskItem[] }>>(() => { // 计算列表页过滤、排序与分组后的行数据
   const keyword = props.searchQuery.trim().toLowerCase(); // 清洗搜索关键词
-  const filtered = scopedTasks.value // 应用状态筛选与标题检索
+  const filtered = scopedTasks.value // 应用状态筛选与标题/说明/负责人检索（TASK-05）
     .filter((t) => matchesTaskStatusFilter(t, props.statusFilter, props.nowMs)) // 状态过滤
-    .filter((t) => !keyword || t.title.toLowerCase().includes(keyword)) // 标题过滤
-    .sort((a, b) => { // 支持按创建时间排序，默认按截止时间升序、已逾期优先
+    .filter((t) => { // 同时匹配标题、说明与负责人（TASK-05）
+      if (!keyword) return true;
+      return (
+        t.title.toLowerCase().includes(keyword)
+        || (t.description ?? '').toLowerCase().includes(keyword)
+        || (t.assignee ?? '').toLowerCase().includes(keyword)
+      );
+    })
+    .sort((a, b) => { // 支持按创建时间排序，按截止时间时未完成优先、逾期优先（TASK-05）
       if (createdSortOrder.value === 'desc') return b.createdAt - a.createdAt; // 最新创建在前
       if (createdSortOrder.value === 'asc') return a.createdAt - b.createdAt; // 最早创建在前
+      const aDone = a.completedAt !== null ? 1 : 0; // 未完成优先于已完成（TASK-05）
+      const bDone = b.completedAt !== null ? 1 : 0; // 未完成优先于已完成
+      if (aDone !== bDone) return aDone - bDone; // 未完成排前
       const aLate = isTaskOverdue(a, props.nowMs) ? 0 : 1; // 逾期优先权
       const bLate = isTaskOverdue(b, props.nowMs) ? 0 : 1; // 逾期优先权
       if (aLate !== bLate) return aLate - bLate; // 已逾期排在最前

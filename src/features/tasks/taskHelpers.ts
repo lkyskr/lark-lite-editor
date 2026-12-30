@@ -162,17 +162,36 @@ export function buildArchivedListIdSet(lists?: TaskListItem[]): Set<string> {
 }
 
 /**
- * 判断任务是否匹配指定的侧栏导航范围（列表与仪表盘共用，常规范围统一排除已归档清单任务 TASK-08）
+ * 判断任务是否归属本人负责（未指定负责人、标记「我」或等于本机姓名均视为本人，兼容旧任务 TASK-01 / TASK-03）。
+ * @param task 任务实体。
+ * @param selfName 可选本机用户姓名。
+ * @returns 是否归本人负责。
+ */
+export function isTaskAssignedToMe(task: TaskItem, selfName?: string): boolean {
+  const assignee = (task.assignee ?? '').trim(); // 读取负责人文本。
+  if (!assignee || assignee === '我' || assignee === '本人') { // 未指定或显式本人均归本人。
+    return true; // 兼容旧任务。
+  }
+  if (selfName && assignee === selfName.trim()) { // 等于当前本机姓名。
+    return true; // 命中本人。
+  }
+  return false; // 归属其他同事。
+}
+
+/**
+ * 判断任务是否匹配指定的侧栏导航范围（列表与仪表盘共用，常规范围统一排除已归档清单任务 TASK-08 / TASK-01）
  */
 export function matchesTaskScope(
   task: TaskItem, // 待判定的任务对象。
   scope: TaskScopeKey, // 当前侧栏导航范围。
   nowMs = Date.now(), // 基准当前时间戳（毫秒）。
   archivedListIds?: ReadonlySet<string>, // 可选已归档清单编号集合。
+  selfName?: string, // 可选本机用户姓名，用于「我负责的」精准过滤。
 ): boolean { // 导出范围匹配函数
   if (scope.startsWith('list:')) return task.listId === scope.slice(5); // 指定具体清单时允许查看（含点开已归档清单）。
-  if (archivedListIds && archivedListIds.has(task.listId)) return false; // 常规范围（我负责的/今天/逾期/已完成）统一排除已归档清单任务（TASK-08）。
-  if (scope === 'mine') return true; // 我负责的：全部未归档个人任务
+  if (archivedListIds && archivedListIds.has(task.listId)) return false; // 常规范围（全部/我负责的/今天/逾期/已完成）统一排除已归档清单任务（TASK-08）。
+  if (scope === 'all') return true; // 全部未归档任务（TASK-01）。
+  if (scope === 'mine') return isTaskAssignedToMe(task, selfName); // 我负责的：按负责人判定，未指定默认归本人（TASK-01）。
   if (scope === 'today') return task.completedAt === null && isTaskDueToday(task, nowMs); // 今天到期：覆盖今天全部未完成任务
   if (scope === 'overdue') return isTaskOverdue(task, nowMs); // 已逾期：未完成且已超时
   if (scope === 'completed') return task.completedAt !== null; // 已完成：completedAt 非空
@@ -266,6 +285,7 @@ export function computeTaskDashboardStats(
   lists: TaskListItem[], // 全量清单数组
   scope: TaskScopeKey, // 当前侧栏范围
   nowMs = Date.now(), // 基准时刻
+  selfName?: string, // 可选本机姓名用于负责人过滤
 ): {
   total: number; // 全部任务数（已完成 + 未完成）
   completed: number; // 已完成数
@@ -276,7 +296,7 @@ export function computeTaskDashboardStats(
   listProgress: Array<{ list: TaskListItem; done: number; total: number }>; // 各非空清单完成进度
 } { // 导出仪表盘统计计算函数
   const archivedListIds = buildArchivedListIdSet(lists); // 提取已归档清单集合（TASK-08）。
-  const scoped = tasks.filter((t) => matchesTaskScope(t, scope, nowMs, archivedListIds)); // 复用侧栏范围筛选（常规范围排除已归档清单）。
+  const scoped = tasks.filter((t) => matchesTaskScope(t, scope, nowMs, archivedListIds, selfName)); // 复用侧栏范围筛选（常规范围排除已归档清单）。
   const total = scoped.length; // 总数
   const completed = scoped.filter((t) => t.completedAt !== null).length; // 已完成数
   const open = total - completed; // 未完成数
@@ -304,10 +324,11 @@ export function countTasksForScope(
   scope: TaskScopeKey, // 目标统计范围。
   nowMs = Date.now(), // 基准时间戳。
   lists?: TaskListItem[], // 可选清单列表用于排除已归档清单。
+  selfName?: string, // 可选本机姓名用于负责人过滤。
 ): number { // 导出侧栏计数函数
   const archivedListIds = buildArchivedListIdSet(lists); // 提取已归档清单集合。
   return tasks.filter((task) => { // 遍历过滤
-    if (!matchesTaskScope(task, scope, nowMs, archivedListIds)) return false; // 不属于该范围
+    if (!matchesTaskScope(task, scope, nowMs, archivedListIds, selfName)) return false; // 不属于该范围
     return scope === 'completed' ? true : task.completedAt === null; // 除已完成外仅统计未完成数
   }).length; // 返回匹配数量
 } // 侧栏计数结束

@@ -59,6 +59,8 @@ export interface DbTaskReminder { // 导出任务提醒计划接口
 export interface DbTask { // 导出任务记录接口
   id: string; // 任务全局唯一标识
   title: string; // 任务标题
+  description: string; // 任务详细说明（TASK-03）
+  assignee: string; // 任务负责人（TASK-01 / TASK-03，空串默认归本人）
   listId: string; // 所属清单 ID
   isAllDay: boolean; // 是否为全天任务（true 用本地日历日，false 用 UTC 毫秒）
   startAt: number | null; // 具体开始时刻（UTC 毫秒）
@@ -93,6 +95,8 @@ export interface ClaimedTaskReminder { // 导出已领取提醒载荷接口
  */
 export interface TaskMutationInput { // 导出任务写入入参接口
   title?: string; // 任务标题
+  description?: string; // 任务说明（TASK-03）
+  assignee?: string; // 任务负责人（TASK-03）
   listId?: string; // 目标清单 ID
   isAllDay?: boolean; // 是否全天任务
   startAt?: number | null; // 具体开始时刻（UTC 毫秒）
@@ -205,6 +209,8 @@ function mapTaskRow(row: Record<string, unknown>, reminder: DbTaskReminder | nul
   return { // 返回标准化任务对象
     id: String(row.id ?? ''), // 任务 ID
     title: String(row.title ?? ''), // 任务标题
+    description: String(row.description ?? ''), // 任务说明（兼容旧库默认空串）
+    assignee: String(row.assignee ?? ''), // 任务负责人（兼容旧库默认空串归本人）
     listId: String(row.list_id ?? ''), // 所属清单 ID
     isAllDay: Number(row.is_all_day ?? 0) === 1, // 是否全天
     startAt: row.start_at !== null && row.start_at !== undefined ? Number(row.start_at) : null, // 具体开始时刻
@@ -271,6 +277,13 @@ export function migrateTaskSchema(db: DatabaseSync): void { // 导出任务表�
   if (!listCols.some((c) => String(c.name ?? '') === 'archived')) { // 缺失 archived 列时自动补齐
     db.exec('ALTER TABLE task_lists ADD COLUMN archived INTEGER NOT NULL DEFAULT 0'); // 增量添加归档列
   } // 字段检查结束
+  const taskCols = db.prepare('PRAGMA table_info(tasks)').all() as Array<Record<string, unknown>>; // 检查旧版任务表字段（TASK-03 兼容旧任务）
+  if (!taskCols.some((c) => String(c.name ?? '') === 'description')) { // 缺失 description 列时自动补齐
+    db.exec("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''"); // 增量添加说明列
+  }
+  if (!taskCols.some((c) => String(c.name ?? '') === 'assignee')) { // 缺失 assignee 列时自动补齐
+    db.exec("ALTER TABLE tasks ADD COLUMN assignee TEXT NOT NULL DEFAULT ''"); // 增量添加负责人列
+  }
 } // 表结构迁移结束
 
 /**
@@ -452,7 +465,7 @@ export function deleteTaskList(id: string): { deletedId: string; movedCount: num
 export function listTasks(): DbTask[] { // 导出任务列表查询函数
   const db = getDb(); // 获取连接
   const taskRows = db.prepare( // 读取全部任务
-    'SELECT id, title, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at FROM tasks ORDER BY created_at DESC',
+    'SELECT id, title, description, assignee, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at FROM tasks ORDER BY created_at DESC',
   ).all() as Array<Record<string, unknown>>; // 执行查询
   const reminderRows = db.prepare( // 读取全部提醒计划
     'SELECT task_id, preset, offset_minutes, next_trigger_at, plan_version, status, claimed_by, claim_expires_at, sent_at, read_at, updated_at FROM task_reminders',
@@ -476,7 +489,7 @@ export function listTasks(): DbTask[] { // 导出任务列表查询函数
 export function getTaskById(id: string): DbTask | null { // 导出单任务查询函数
   const db = getDb(); // 获取连接
   const row = db.prepare( // 查询任务行
-    'SELECT id, title, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at FROM tasks WHERE id = ?',
+    'SELECT id, title, description, assignee, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at FROM tasks WHERE id = ?',
   ).get(id) as Record<string, unknown> | undefined; // 执行查询
   if (!row) return null; // 不存在返回 null
 
@@ -630,15 +643,19 @@ export function createTask(input: TaskMutationInput): DbTask { // 导出新建�
     } // 提醒校验结束
 
     const id = generateTaskEntityId('task'); // 生成任务 ID
+    const description = String(input.description ?? '').trim().slice(0, 2000); // 规范化任务说明（TASK-03）
+    const assignee = String(input.assignee ?? '').trim().slice(0, 40); // 规范化负责人（空串归本人 TASK-03）
     const completedAt = input.completed ? now : null; // 初始完成时间
     const sourceDocId = input.sourceDocId?.trim() || null; // 可空来源文档 ID
 
     db.prepare( // 插入任务主表
-      `INSERT INTO tasks (id, title, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, title, description, assignee, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       id, // 任务 ID
       title, // 标题
+      description, // 任务说明
+      assignee, // 负责人
       targetListId, // 清单 ID
       schedule.isAllDay ? 1 : 0, // 全天标记
       schedule.startAt, // 开始时刻
@@ -665,6 +682,8 @@ export function createTask(input: TaskMutationInput): DbTask { // 导出新建�
     return { // 返回完整新建任务
       id, // ID
       title, // 标题
+      description, // 任务说明
+      assignee, // 负责人
       listId: targetListId, // 清单 ID
       isAllDay: schedule.isAllDay, // 全天标记
       startAt: schedule.startAt, // 开始时刻
@@ -686,7 +705,7 @@ export function createTask(input: TaskMutationInput): DbTask { // 导出新建�
 export function updateTask(id: string, input: TaskMutationInput): DbTask | null { // 导出更新任务函数
   return runInTransaction((db) => { // 放入单个原子事务
     const existingRow = db.prepare( // 查询原任务记录
-      'SELECT id, title, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at FROM tasks WHERE id = ?',
+      'SELECT id, title, description, assignee, list_id, is_all_day, start_at, due_at, start_date, due_date, completed_at, source_doc_id, created_at, updated_at FROM tasks WHERE id = ?',
     ).get(id) as Record<string, unknown> | undefined; // 执行查询
     if (!existingRow) return null; // 任务不存在返回 null
 
@@ -719,16 +738,20 @@ export function updateTask(id: string, input: TaskMutationInput): DbTask | null 
 
     const wasCompleted = existing.completedAt !== null; // 原完成态
     const nextCompleted = input.completed !== undefined ? Boolean(input.completed) : wasCompleted; // 目标完成态
+    const nextDescription = input.description !== undefined ? String(input.description).trim().slice(0, 2000) : existing.description; // 更新或保留说明
+    const nextAssignee = input.assignee !== undefined ? String(input.assignee).trim().slice(0, 40) : existing.assignee; // 更新或保留负责人
     const nextCompletedAt = nextCompleted ? (existing.completedAt ?? now) : null; // 计算完成时间戳
     const nextSourceDocId = input.sourceDocId !== undefined ? (input.sourceDocId?.trim() || null) : existing.sourceDocId; // 来源文档
     const nextUpdatedAt = Math.max(now, existing.updatedAt + 1); // 严格递增更新时间
 
     db.prepare( // 更新任务主表
       `UPDATE tasks
-       SET title = ?, list_id = ?, is_all_day = ?, start_at = ?, due_at = ?, start_date = ?, due_date = ?, completed_at = ?, source_doc_id = ?, updated_at = ?
+       SET title = ?, description = ?, assignee = ?, list_id = ?, is_all_day = ?, start_at = ?, due_at = ?, start_date = ?, due_date = ?, completed_at = ?, source_doc_id = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       nextTitle, // 标题
+      nextDescription, // 任务说明
+      nextAssignee, // 负责人
       nextListId, // 清单 ID
       schedule.isAllDay ? 1 : 0, // 全天标记
       schedule.startAt, // 开始时刻
@@ -814,6 +837,8 @@ export function updateTask(id: string, input: TaskMutationInput): DbTask | null 
     return { // 返回更新后的完整任务对象
       id, // 任务 ID
       title: nextTitle, // 标题
+      description: nextDescription, // 任务说明
+      assignee: nextAssignee, // 任务负责人
       listId: nextListId, // 清单 ID
       isAllDay: schedule.isAllDay, // 全天标记
       startAt: schedule.startAt, // 开始时刻

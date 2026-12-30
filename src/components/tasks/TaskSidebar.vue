@@ -93,6 +93,16 @@ function handleListContextMenu(event: MouseEvent, list: TaskListItem): void { //
     <div class="task-sidebar-scroll">
       <button
         type="button"
+        :class="['task-nav-btn', { 'is-active': activeScope === 'all' }]"
+        @click="emit('select-scope', 'all')"
+      >
+        <User :size="16" class="task-nav-icon" />
+        <span class="task-nav-label">全部任务</span>
+        <em class="task-nav-count">{{ scopeCount('all') }}</em>
+      </button>
+
+      <button
+        type="button"
         :class="['task-nav-btn', { 'is-active': activeScope === 'mine' }]"
         @click="emit('select-scope', 'mine')"
       >
