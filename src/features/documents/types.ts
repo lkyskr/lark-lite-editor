@@ -1,5 +1,17 @@
-/** 文档导入、反向链接和标签接口契约。 */
+/** 文档批量变更、导入、反向链接和标签接口契约。 */
 import type { DocItem } from '../../types/document'; // 成功结果沿用现有文档模型。
+
+/** 正常目录内需要在同一事务执行的一组变更。 */
+export interface DocumentBatchReqParams {
+  operation: 'move' | 'trash'; // 只允许移动和软删除。
+  idList: string[]; // 用户确认的完整节点范围，包含所选目录的全部后代。
+  parentId: string | null; // 移动目标编号，根目录或软删除使用 null。
+}
+
+/** 批量操作实际生效的节点编号。 */
+export interface DocumentBatchResInfo {
+  changedIdList: string[]; // 移动仅含改变父目录的根节点，回收包含全部后代。
+}
 
 /** 文档标签列表中的单一关联，不携带正文。 */
 export interface DocumentTagResInfo {

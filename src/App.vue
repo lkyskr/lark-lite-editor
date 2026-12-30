@@ -32,6 +32,9 @@ import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/
 import { loadReadingPreference, saveReadingPreference } from './utils/preferences/storage'; // 读取和保存工作区阅读开关。
 import { MoveHorizontal, Type } from 'lucide-vue-next'; // 分别标识宽版正文和大字号开关。
 import { Tags } from 'lucide-vue-next'; // 标记文档标签与组合筛选入口。
+import { ListChecks } from 'lucide-vue-next'; // 表示目录批量选择。
+import { submitDocumentBatch } from './features/documents/api'; // 一次提交确认过的完整目录范围。
+import type { DocumentBatchReqParams } from './features/documents/types'; // 约束批量写入的动作与参数。
 import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown } from './features/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
@@ -130,6 +133,19 @@ const backlinksVisible = ref(false); // 反向链接打开时才挂载异步组�
 const moreButtonRef = ref<HTMLButtonElement | null>(null); // 弹窗关闭后恢复到稳定存在的更多操作按钮。
 const templateLibraryVisible = ref(false); // 按需挂载模板库，关闭时释放本次填写的名称。
 const documentTagsVisible = ref(false); // 控制按需挂载的标签与筛选窗口。
+const batchVisible = ref(false); // 控制批量管理窗口的挂载周期。
+
+/** 无参按需加载批量管理窗口，返回组件模块，加载异常由 Vue 处理。 */
+const DocumentBatch = defineAsyncComponent(() => {
+  return import('./components/documents/DocumentBatch.vue'); // 只在使用多选时加载。
+});
+
+/** 无参从更多菜单进入批量管理，保留关闭后返回的焦点，无返回值。 */
+function handleOpenBatch(): void {
+  moreMenuOpen.value = false; // 收起来源菜单。
+  moreButtonRef.value?.focus(); // 将原生弹窗的焦点返回位置固定到触发按钮。
+  batchVisible.value = true; // 仅在入口点击时挂载选择列表。
+}
 
 /** 无参加载标签窗口，返回异步组件模块，导入失败由 Vue 处理。 */
 const DocumentTags = defineAsyncComponent(() => {
@@ -156,11 +172,11 @@ function handleOpenTemplates(): void {
   templateLibraryVisible.value = true; // 当前文档内容已由入口按钮检查。
 }
 
-/** 按编号 id 返回完整的自定义模板，复用工作区缓存；加载失败时抛错，避免复制元数据占位。 */
-async function getTemplateSource(id: string): Promise<DocItem> {
-  const source = await ensureDocContentLoaded(id); // 仅在选中时加载正文。
+/** 按编号 id 返回用于模板或导出的完整文档，加载失败时抛错，避免复制元数据占位。 */
+async function getCompleteDocument(id: string): Promise<DocItem> {
+  const source = await ensureDocContentLoaded(id); // 仅在模板选中或提交导出时加载正文。
   if (!source || !loadedContentIds.has(id)) { // 现有加载方法失败时可能返回未加载的元数据。
-    throw new Error('未能加载模板正文，请重试'); // 由模板窗口保留用户选择并反馈。
+    throw new Error('未能加载文档正文，请重试'); // 由调用窗口保留用户选择并反馈。
   }
   return source; // 返回工作区里的完整内容，包含当前尚未同步的编辑。
 }
@@ -842,33 +858,89 @@ async function handleDeleteDoc(id: string): Promise<void> { // 定义删除函�
     showMessage('删除中...', 'loading'); // 用户确认后才显示删除进度。
     const deletedIds = await deleteDocumentApi(id); // 获取服务端实际删除的全部 ID
     deleted = true; // 服务端已完成删除，后续操作失败也不会撤销删除。
-    saveManager.markDeleted(deletedIds); // 二次确认清理服务端返回的全部被删节点状态
-    recentDocEntries.value = removeRecentDocVisits(deletedIds); // M08：已删除文档自动从最近访问中移除
-    const deletedSet = new Set(deletedIds); // 转为集合
-    openedDocIds.value = openedDocIds.value.filter((oid) => !deletedSet.has(oid)); // 同步从左侧历史栏移除已删除文档
-    saveOpenedDocIds(openedDocIds.value); // 持久化更新后的已打开列表
-    const remaining = documents.value.filter((item) => !deletedSet.has(item.id)); // 过滤剩余节点
-    const remainingDocs = remaining.filter((item) => !item.isFolder); // 筛选剩余文档
-
-    if (remainingDocs.length === 0) { // 文档删空时自动兜底新建一篇
-      const fresh = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId: null }); // 新建兜底
-      documents.value = [fresh, ...remaining]; // 更新列表
-      loadedContentIds.add(fresh.id); // 新建兜底记录已有正文。
-      syncServerVersions([fresh]);
-      activeDocId.value = fresh.id; // 激活新文档
-    } else { // 还有剩余文档
-      documents.value = remaining; // 更新列表
-      if (deletedSet.has(activeDocId.value)) handleSelectDoc(remainingDocs[0].id); // 自动切换
-    } // 判断结束
-    if (activeView.value === 'trash') { // 若当前正处于回收站页面，实时刷新列表展示新移入条目
-      trashItems.value = await fetchTrashApi(); // 拉取最新回收站数据
-    } // 实时刷新结束
+    await applyDeletedDocuments(deletedIds); // 与批量回收共用保存状态、访问记录及空库处理。
     showMessage('已删除', 'success'); // 文档或文件夹及其子项删除完成。
   } catch (err) { // 异常处理
     showMessage(deleted ? '已删除，但页面更新失败，请刷新' : '删除失败', 'error'); // 根据实际删除结果提示异常。
     console.error('删除失败:', err); // 打印日志
   } // 捕获结束
 } // 删除结束
+
+/** deletedIdList 为服务端已回收的实际编号，同步工作区并按需创建兜底文档；后续刷新异常向调用方传播。 */
+async function applyDeletedDocuments(deletedIdList: string[]): Promise<void> {
+  saveManager.markDeleted(deletedIdList); // 清理已完成删除的保存状态。
+  recentDocEntries.value = removeRecentDocVisits(deletedIdList); // 移除最近访问记录。
+  const deleted = new Set(deletedIdList); // 统一判断当前页面和目录是否受影响。
+  /** id 为历史栏文档编号，返回该条目是否应保留。 */
+  openedDocIds.value = openedDocIds.value.filter((id) => {
+    return !deleted.has(id); // 删除已回收条目。
+  });
+  saveOpenedDocIds(openedDocIds.value); // 持久化保留的访问记录。
+  if (selectedFolderId.value && deleted.has(selectedFolderId.value)) { // 被选作导入目标的文件夹也可能已删除。
+    selectedFolderId.value = null; // 避免下次导入使用无效目录。
+  }
+  /** item 为原目录节点，返回该节点是否仍有效。 */
+  const remainingList = documents.value.filter((item) => {
+    return !deleted.has(item.id); // 同步移除子树节点。
+  });
+  /** item 为保留的节点，返回是否可以作为下一篇打开的文档。 */
+  const nextDocument = remainingList.find((item) => {
+    return !item.isFolder; // 不将目录作为编辑目标。
+  });
+  if (!nextDocument) { // 没有可编辑文档时沿用原空库补建流程。
+    const fresh = await createDocumentApi({ title: '无标题文档', isFolder: false, parentId: null }); // 根目录新建普通文档。
+    documents.value = [fresh, ...remainingList]; // 保留剩余目录。
+    loadedContentIds.add(fresh.id); // 新建响应包含正文。
+    syncServerVersions([fresh]); // 注册版本基线。
+    activeDocId.value = fresh.id; // 激活兜底文档。
+  } else { // 仍有其他文档。
+    documents.value = remainingList; // 更新目录，保留其他文档中的本地修改。
+    if (deleted.has(activeDocId.value)) { // 只有当前文档被删除时才切换。
+      handleSelectDoc(nextDocument.id); // 复用正文按需加载。
+    }
+  }
+  if (activeView.value === 'trash') { // 侧栏单项删除时可能正处于回收站页面。
+    trashItems.value = await fetchTrashApi(); // 同步回收站最新目录。
+  }
+}
+
+/** 根据 params 提交已确认的移动或回收，成功后同步工作区，失败抛错供弹窗保留选择并提示。 */
+async function handleBatchSubmit(params: DocumentBatchReqParams): Promise<void> {
+  if (params.operation === 'trash') { // 回收前必须保存所有受影响节点。
+    /** id 是本次确认范围中的节点，返回对应保存队列完成的承诺。 */
+    await Promise.all(params.idList.map((id) => {
+      return saveManager.flush(id); // 让在途和防抖中的更改先落盘。
+    }));
+    for (const id of params.idList) { // id 为待检查的文档或目录。
+      if (saveManager.getSnapshot(id).hasPendingChanges || draftCandidates.value.some(
+        // candidate 为启动时检测到的草稿，判断其是否属于待删除文档。
+        (candidate) => {
+          return candidate.docId === id; // 不清除尚未处理的本地草稿。
+        },
+      )) { // 队列可能自行捕获失败，必须检查最终状态。
+        throw new Error('所选内容仍有未保存修改或草稿，请处理后再移入回收站'); // 保留选择，不发送回收请求。
+      }
+    }
+  }
+  const { changedIdList } = await submitDocumentBatch(params); // 使用服务端实际变更范围，不回写过期的文档内容。
+  if (params.operation === 'move') { // 移动不改变现有正文、保存版本和子树内部结构。
+    const moved = new Set(changedIdList); // 只有实际移动的最外层节点需要修改父编号。
+    /** item 为当前内存文档，返回同步了位置的文档或未修改的原对象。 */
+    documents.value = documents.value.map((item) => {
+      return moved.has(item.id) ? { ...item, parentId: params.parentId, sortOrder: null } : item; // 保留最新本地字段。
+    });
+  } else { // 数据库已完成回收，后续异常不能误导用户重复提交。
+    try { // 应用真实回收结果。
+      await applyDeletedDocuments(changedIdList); // 同步保存管理器和打开文档。
+    } catch { // 仅后续刷新或补建失败。
+      batchVisible.value = false; // 阻止再次提交已删除节点。
+      showMessage('已移入回收站，但页面更新失败，请刷新', 'error'); // 明确服务端已经提交。
+      return; // 不再显示正常完成消息。
+    }
+  }
+  batchVisible.value = false; // 完成后关闭选择窗口。
+  showMessage(params.operation === 'move' ? '已移动 ' + changedIdList.length + ' 项' : '已移入回收站', 'success'); // 反馈实际结果。
+}
 
 /**
  * 切换指定文档置顶收藏状态
@@ -1119,6 +1191,14 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 <template>
   <!-- 全局入口独立于加载态和当前页面，避免切换任务或回收站后监听失效。 -->
   <DocumentImport :state="documentImport" :document-list="documents" @open-document="handleSelectDoc" />
+  <!-- 仅在批量管理期间构建选择范围和目录索引。 -->
+  <DocumentBatch
+    v-if="batchVisible"
+    :document-list="documents"
+    :on-submit="handleBatchSubmit"
+    :on-load="getCompleteDocument"
+    @close="batchVisible = false"
+  />
   <!-- 仅在有当前文档时挂载，关闭即释放本轮标签索引。 -->
   <DocumentTags
     v-if="documentTagsVisible && activeDoc"
@@ -1132,7 +1212,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
     v-if="templateLibraryVisible && activeDoc"
     :source="activeDoc"
     :document-list="documents"
-    :on-load="getTemplateSource"
+    :on-load="getCompleteDocument"
     @created="handleTemplateCreated"
     @close="templateLibraryVisible = false"
   />
@@ -1416,6 +1496,17 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
               </button>
               <!-- 将阅读偏好与文档操作分组。 -->
               <div class="topbar-more-divider" />
+              <!-- 备份恢复和目录导入期间不允许批量写入。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                :disabled="backupBusy || documentImport.importLoading.value"
+                @click="handleOpenBatch"
+              >
+                <!-- 清单图标表示可以同时选择多项。 -->
+                <ListChecks :size="14" />
+                <span>批量管理</span>
+              </button>
               <!-- 备份和恢复期间避免同时修改标签。 -->
               <button
                 type="button"
