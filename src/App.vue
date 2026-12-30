@@ -145,6 +145,25 @@ function recordOpenedDoc(docId: string): void { // 定义记录并置顶已打�
 } // 记录函数结束
 const moreMenuOpen = ref(false); // 控制顶栏右侧“...”更多菜单开关（M03）
 
+/** 处理更多区域的 Escape 键，event 为键盘事件，无返回值，关闭菜单并恢复触发按钮焦点。 */
+function handleMoreEscape(event: KeyboardEvent): void {
+  if (!moreMenuOpen.value || isImeKey(event)) { // 未展开或输入法正在选词时保留原有按键行为。
+    return; // 不拦截其他区域的退出操作。
+  }
+  event.stopPropagation(); // 避免一次按键同时关闭外层界面。
+  moreMenuOpen.value = false; // 移除菜单及其可聚焦按钮。
+  moreButtonRef.value?.focus(); // 返回稳定的触发按钮，便于继续键盘导航。
+}
+
+/** 检查焦点离开事件 event，无返回值，只有焦点明确移至区域外时才收起菜单。 */
+function handleMoreFocusOut(event: FocusEvent): void {
+  const container = event.currentTarget as HTMLElement; // 绑定事件的容器包含触发按钮和全部菜单项。
+  const target = event.relatedTarget; // 即将获得焦点的对象，点击滚动条时可能为空。
+  if (target instanceof Node && !container.contains(target)) { // 内部 Tab 移动和滚动不应中断菜单操作。
+    moreMenuOpen.value = false; // 保留外部目标的焦点，不强行跳回触发按钮。
+  }
+}
+
 let activeContentLoadSeq = 0; // 快速切换文档时防止旧响应覆盖新文档的递增请求序号（M05）
 
 const editorRef = shallowRef<Editor | null>(null); // 编辑器实例浅引用（避免深度 Proxy 包装并保持类型一致）
@@ -1231,9 +1250,17 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             <ListTree :size="16" />
           </button>
 
-          <div class="topbar-more-wrap">
+          <!-- 只在更多区域内处理退出和焦点转移，避免新增全局监听。 -->
+          <div
+            class="topbar-more-wrap"
+            @keydown.esc="handleMoreEscape"
+            @focusout="handleMoreFocusOut"
+          >
+            <!-- 使用原生按钮的 Enter 和空格操作，向辅助技术同步展开状态。 -->
             <button
               ref="moreButtonRef"
+              :aria-expanded="moreMenuOpen"
+              aria-label="更多文档操作"
               type="button"
               :class="['topbar-icon-btn', { 'is-active': moreMenuOpen }]"
               title="更多文档操作（另存为版本、历史记录等）"

@@ -417,6 +417,11 @@
   transition: background-color 0.12s; /* 悬停过渡 */
 } /* 菜单项结束 */
 
+.topbar-more-wrap button:focus-visible { /* 为触发按钮和每个菜单项显示键盘焦点。 */
+  outline: 2px solid var(--brand-primary); /* 使用明暗主题中的品牌色标记当前操作位置。 */
+  outline-offset: -2px; /* 将焦点圈置于按钮内侧，避免被滚动容器裁切。 */
+}
+
 .topbar-more-item:hover { /* 悬停高亮 */
   background-color: var(--bg-hover); /* 悬停底色 */
 } /* 悬停结束 */
