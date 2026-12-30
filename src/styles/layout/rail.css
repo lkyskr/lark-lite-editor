@@ -156,6 +156,11 @@
   width: 100%; /* 占满宽度 */
   border-radius: 9px; /* 与按钮同圆角 */
 }
+.rail-history-btn .overflow-tooltip-trigger::after { /* 直接匹配提示组件内部的文字节点，避免多根组件丢失外传类名。 */
+  content: ''; /* 生成透明命中区域，沿用标题组件已有的移入和移出事件。 */
+  position: absolute; /* 以已定位的历史条目为参照，不占用标题排版空间。 */
+  inset: 0; /* 铺满条目，保持后绘制的关闭按钮可单独响应鼠标。 */
+}
 .rail-history-item:hover .rail-history-btn,
 .rail-history-item.is-current .rail-history-btn { /* 悬浮或当前正在编辑时呈现浅白高亮底 */
   background: rgba(255, 255, 255, 0.88); /* 浅白卡片底 */
