@@ -131,3 +131,14 @@ export interface ReminderInboxItem { // 导出提醒中心记录接口
   triggeredAt: number; // 实际触发时刻
   read: boolean; // 用户是否已读
 } // 提醒中心记录接口结束
+
+/**
+ * 派发到操作系统通知中心的统一通知载荷结构
+ */
+export interface SystemNotificationPayload { // 导出系统通知统一载荷接口
+  title: string; // 系统通知主标题
+  body: string; // 系统通知正文说明
+  tag: string; // 浏览器 Notification 去重标识
+  taskId?: string; // 可选关联任务 ID（点击通知后定位任务）
+  planVersion?: number; // 可选关联提醒计划版本号（点击通知后同步已读）
+} // 系统通知载荷接口结束

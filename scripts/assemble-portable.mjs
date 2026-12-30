@@ -1,6 +1,6 @@
 /** 便携版目录组装脚本（T02）：将程序放入 app/，创建同级 data/、backups/、userData/ 及根目录启动脚本。 */
 import { execFile } from 'node:child_process'; // 调用系统压缩工具生成便携 ZIP。
-import { access, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'; // 操作便携输出目录与说明文件。
+import { access, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'; // 操作便携输出目录并在清理前识别已使用的用户数据。
 import path from 'node:path'; // 构造跨平台文件路径。
 import { fileURLToPath } from 'node:url'; // 将当前脚本 URL 转换为文件系统路径。
 import { promisify } from 'node:util'; // 将 execFile 包装为异步 Promise 接口。
@@ -58,8 +58,9 @@ export function buildPortableReadme(version, exeName = DEFAULT_EXE_NAME) {
     '', // 空行分隔。
     '使用与迁移：', // 常用操作说明。
     `1. 双击根目录的 "${LAUNCHER_FILE_NAME}"，或进入 app\\ 目录双击 "${exeName}" 启动。`, // 启动方式。
-    '2. 迁移到另一台电脑：先完全退出程序，再将整个便携文件夹完整复制过去即可，文档、图片、备份、配置与草稿均会保留。', // 迁移方式。
-    '3. 升级程序：先完全退出程序，仅替换 app\\ 目录内容，不要删除同级的 data\\、backups\\ 与 userData\\。', // 升级方式。
+    '2. 点击窗口关闭按钮默认最小化到右下角系统托盘以持续接收任务到期提醒；如需完全退出，请右键托盘图标选择「彻底退出」。', // 托盘常驻与退出说明。
+    '3. 迁移到另一台电脑：先右键托盘图标彻底退出程序，再将整个便携文件夹完整复制过去即可，文档、图片、备份、配置与草稿均会保留。', // 迁移方式。
+    '4. 升级程序：先右键托盘图标彻底退出程序，仅替换 app\\ 目录内容，不要删除同级的 data\\、backups\\ 与 userData\\。', // 升级方式。
   ];
   return `${lines.join('\r\n')}\r\n`; // Windows 记事本友好换行格式。
 }
@@ -89,6 +90,19 @@ export async function assemblePortableBundle(options) {
   const exeName = options.exeName ?? DEFAULT_EXE_NAME; // 确定主程序文件名。
   const version = options.version; // 当前发布版本号。
 
+  const sourceRelativeToOutput = path.relative(outputDir, appSourceDir); // 判断程序源目录是否落在待清空目录中。
+  const outputRelativeToSource = path.relative(appSourceDir, outputDir); // 判断输出目录是否嵌入程序源目录。
+  if ( // 拒绝同一路径、相互嵌套目录及磁盘根目录，避免删除输入或递归复制。
+    path.dirname(outputDir) === outputDir // 磁盘根目录绝不能作为可清空的构建输出。
+    || !sourceRelativeToOutput // 源目录与输出目录相同。
+    || (!sourceRelativeToOutput.startsWith(`..${path.sep}`) && sourceRelativeToOutput !== '..'
+      && !path.isAbsolute(sourceRelativeToOutput)) // 程序源目录位于输出目录之内。
+    || (!outputRelativeToSource.startsWith(`..${path.sep}`) && outputRelativeToSource !== '..'
+      && !path.isAbsolute(outputRelativeToSource)) // 输出目录位于程序源目录之内。
+  ) {
+    throw new Error('程序源目录与便携输出目录必须独立，且输出目录不能是磁盘根目录'); // 在任何删除发生前停止。
+  }
+
   if (!(await pathExists(appSourceDir))) { // 确认程序源目录已生成。
     throw new Error(`未找到桌面程序源目录: ${appSourceDir}`); // 缺少构建输入时立即中止。
   }
@@ -97,6 +111,17 @@ export async function assemblePortableBundle(options) {
     const forbiddenPath = path.join(appSourceDir, forbiddenName); // 拼接待排查路径。
     if (await pathExists(forbiddenPath)) { // 严禁将真实资料带入分发包。
       throw new Error(`程序源目录包含禁止打包的用户目录: ${forbiddenName}`); // 发现违规目录立即报错。
+    }
+  }
+
+  for (const userDirectoryName of FORBIDDEN_APP_DATA_DIRS) { // 重复构建时检查旧便携输出是否已经被用户使用。
+    const userDirectoryPath = path.join(outputDir, userDirectoryName); // 本次可能被清空的用户目录绝对路径。
+    if (await pathExists(userDirectoryPath)) { // 首次组装时目录尚不存在，无需读取。
+      const entryList = await readdir(userDirectoryPath, { recursive: true, withFileTypes: true }); // 仅枚举目录项，不读取正文或图片。
+      /** entry 为现有目录项；返回是否为文件或链接，空目录可安全重新生成。 */
+      if (entryList.some((entry) => !entry.isDirectory())) { // 数据库、备份、配置或草稿任意一项存在即拒绝清空。
+        throw new Error(`便携输出目录已有用户数据，禁止覆盖: ${userDirectoryName}`); // 保留整个旧输出，请调用方使用新目录。
+      }
     }
   }
 

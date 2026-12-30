@@ -1,6 +1,8 @@
 # Windows 桌面端
 
-`main.cjs` 管理 Electron 窗口、单实例唤醒与内置 Express 服务，`portablePaths.cjs` 解析并初始化 T02 独立数据目录布局，`builder.cjs` 定义 Windows x64 纯程序目录白名单打包。
+`main.cjs` 管理 Electron 窗口、系统托盘常驻、Windows 原生任务通知（含托盘气泡兜底）、单实例唤醒与内置 Express 服务，`preload.cjs` 通过 `contextBridge` 仅向前端暴露受限的系统通知与点击定位任务接口，`icon.png` 作为窗口、托盘与通知复用图标，`portablePaths.cjs` 解析并初始化 T02 独立数据目录布局，`builder.cjs` 定义 Windows x64 纯程序目录白名单打包。
+
+点击窗口关闭按钮默认隐藏至右下角系统托盘以保持任务到期提醒持续运行（开启 `backgroundThrottling: false` 防止渲染进程轮询被挂起），无论前台还是后台到点均会弹出 Windows 系统通知，点击通知自动唤醒置顶主窗口并定位到对应任务；升级或迁移前请在托盘图标右键选择「彻底退出」。
 
 构建顺序为 `npm run check`、`node scripts/build-desktop.mjs`、`node scripts/verify-desktop.mjs`、`npx electron-builder --config desktop/builder.cjs --win`、`node scripts/assemble-portable.mjs`。开发依赖须先安装 `electron`、`electron-builder`、`esbuild`。分发机无需 Node.js 或网络。
 

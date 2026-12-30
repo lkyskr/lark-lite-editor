@@ -7,7 +7,11 @@ import type { WorkspaceView } from '@/types/document'; // 引入工作区主视�
 import type { ClaimedTaskReminderItem, ReminderInboxItem, TaskGroupMode, TaskItem, TaskListItem, TaskSavePayload, TaskScopeKey, TaskStatusFilter, TaskSubTab } from '@/types/task'; // 引入任务模块类型定义
 import { createTaskApi, createTaskListApi, deleteTaskApi, deleteTaskListApi, fetchTasksBundleApi, markTaskReminderReadApi, snoozeTaskApi, updateTaskApi, updateTaskListApi } from '@/api/taskApi'; // 引入任务 API 客户端
 import { TASK_LIST_COLOR_PALETTE, formatTaskScheduleCell, matchesTaskScope } from './taskHelpers'; // 引入任务辅助函数
-import { getDesktopNotificationPermission, requestDesktopNotificationPermission } from './taskReminder'; // 引入任务提醒调度工具
+import {
+  dispatchPreviewSystemNotification, // 预览时同步触发系统级通知
+  getDesktopNotificationPermission, // 查询系统通知权限
+  requestDesktopNotificationPermission, // 申请浏览器通知权限
+} from './taskReminder'; // 引入任务提醒调度工具
 
 /** 任务列表与提醒交互。参数 activeView、handleSwitchAppModule 由根组件注入，返回视图状态与操作。 */
 export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: (target: 'tasks') => Promise<void>) {
@@ -337,26 +341,43 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
   } // 开启桌面通知结束
 
   /**
-   * 在提醒中心点击预览右下角提醒弹窗
+   * 在提醒中心点击预览右下角提醒弹窗（同时派发一条系统级预览通知便于现场验证）
    */
   function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
     reminderCenterOpen.value = false; // 关闭提醒中心
     const candidate = tasks.value.find((t) => t.completedAt === null); // 优先取一条未完成任务演示
     if (candidate) { // 存在真实任务时绑定其操作
       const dueLabel = formatTaskScheduleCell({ isAllDay: candidate.isAllDay, ms: candidate.dueAt, dateStr: candidate.dueDate }, taskNowMs.value); // 格式化截止
+      const previewBody = `${candidate.title} · ${dueLabel === '—' ? '未设置截止时间' : `${dueLabel} 截止`}`; // 组装预览正文
       activeToast.value = { // 显示预览弹窗
         kind: 'single', // 单条模式
         title: '任务提醒（预览）', // 标明预览
-        body: `${candidate.title} · ${dueLabel === '—' ? '未设置截止时间' : `${dueLabel} 截止`}`, // 正文
+        body: previewBody, // 正文
         taskId: candidate.id, // 任务 ID
         planVersion: candidate.reminder?.planVersion, // 版本
       }; // 状态更新结束
+      void dispatchPreviewSystemNotification( // 同步发送系统级预览通知
+        {
+          title: '任务提醒（预览）', // 系统通知标题
+          body: previewBody, // 系统通知正文
+          taskId: candidate.id, // 关联任务 ID 供点击唤醒定位
+          planVersion: candidate.reminder?.planVersion, // 关联版本
+        },
+        (taskId, planVersion) => { // 浏览器端点击通知时的定位回调
+          void handleOpenReminderTask(taskId, planVersion); // 定位目标任务
+        },
+      );
     } else { // 无任务时展示纯示例文案
+      const fallbackBody = '暂无待办任务，创建任务并设置提醒后将在此处弹出通知'; // 示例正文
       activeToast.value = { // 显示示例弹窗
         kind: 'batch', // 纯提示
         title: '任务提醒（预览）', // 标题
-        body: '暂无待办任务，创建任务并设置提醒后将在此处弹出通知', // 正文
+        body: fallbackBody, // 正文
       }; // 状态更新结束
+      void dispatchPreviewSystemNotification({ // 同步发送系统级预览通知
+        title: '任务提醒（预览）', // 系统通知标题
+        body: fallbackBody, // 系统通知正文
+      });
     } // 分支结束
   } // 预览弹窗结束
   return {

@@ -23,6 +23,7 @@ import {
   updateTaskList, // 更新清单
 } from '../server/services/tasks/tasks'; // 引入任务数据访问层
 import {
+  buildSystemNotificationPayload, // 系统通知载荷构造函数
   computeTaskDashboardStats, // 仪表盘指标计算
   countTasksForScope, // 侧栏计数
   getLocalDayString, // 本地日历日工具
@@ -241,3 +242,90 @@ test('Tasks-04: 列表分组、全天逾期判定与仪表盘统计口径一致'
   assert.equal(stats.openNotOverdue, 2); // 待办未逾期 2（环图三段互斥 1 + 2 + 2 = 5）
   assert.equal(stats.completionRate, 20); // 完成率 20%
 }); // 用例 4 结束
+
+test('Tasks-05: 系统通知单条与多条聚合载荷构造正确', () => { // 用例 5
+  const nowMs = new Date(2026, 11, 30, 9, 0, 0, 0).getTime(); // 固定基准时刻 2026-12-30 09:00
+  assert.equal(buildSystemNotificationPayload([], nowMs), null); // 空提醒列表不构造通知
+
+  const singlePayload = buildSystemNotificationPayload( // 构造单条提醒载荷
+    [
+      {
+        taskId: 'task_sys_1', // 任务 ID
+        planVersion: 2, // 计划版本
+        taskTitle: '提交周报', // 任务标题
+        listId: 'tlist_daily', // 所属清单
+        isAllDay: true, // 全天任务
+        dueAt: null, // 无具体时刻
+        dueDate: '2026-12-30', // 截止日期
+        preset: 'same_day_0900', // 预设
+        nextTriggerAt: nowMs, // 触发时间
+        claimedBy: 'tab_test', // 领取者
+      },
+    ],
+    nowMs, // 基准时刻
+  );
+  assert.ok(singlePayload); // 单条载荷非空
+  assert.equal(singlePayload.title, '任务提醒'); // 单条标题准确
+  assert.equal(singlePayload.body, '提交周报 · 今天 全天 截止'); // 正文包含任务标题与格式化截止时间
+  assert.equal(singlePayload.taskId, 'task_sys_1'); // 携带任务 ID 供点击定位
+  assert.equal(singlePayload.planVersion, 2); // 携带计划版本供同步已读
+
+  const batchPayload = buildSystemNotificationPayload( // 构造多条提醒聚合载荷（超 3 条检验省略号）
+    [
+      {
+        taskId: 'task_b1', // 任务 1
+        planVersion: 1, // 版本 1
+        taskTitle: '任务甲', // 标题 1
+        listId: 'tlist_daily', // 清单
+        isAllDay: true, // 全天
+        dueAt: null, // 无时刻
+        dueDate: '2026-12-30', // 截止日
+        preset: 'same_day_0900', // 预设
+        nextTriggerAt: nowMs, // 触发时刻
+        claimedBy: 'tab_test', // 领取者
+      },
+      {
+        taskId: 'task_b2', // 任务 2
+        planVersion: 3, // 版本 3
+        taskTitle: '任务乙', // 标题 2
+        listId: 'tlist_daily', // 清单
+        isAllDay: true, // 全天
+        dueAt: null, // 无时刻
+        dueDate: '2026-12-30', // 截止日
+        preset: 'same_day_0900', // 预设
+        nextTriggerAt: nowMs, // 触发时刻
+        claimedBy: 'tab_test', // 领取者
+      },
+      {
+        taskId: 'task_b3', // 任务 3
+        planVersion: 1, // 版本 1
+        taskTitle: '任务丙', // 标题 3
+        listId: 'tlist_daily', // 清单
+        isAllDay: true, // 全天
+        dueAt: null, // 无时刻
+        dueDate: '2026-12-30', // 截止日
+        preset: 'same_day_0900', // 预设
+        nextTriggerAt: nowMs, // 触发时刻
+        claimedBy: 'tab_test', // 领取者
+      },
+      {
+        taskId: 'task_b4', // 任务 4
+        planVersion: 1, // 版本 4
+        taskTitle: '任务丁', // 标题 4
+        listId: 'tlist_daily', // 清单
+        isAllDay: true, // 全天
+        dueAt: null, // 无时刻
+        dueDate: '2026-12-30', // 截止日
+        preset: 'same_day_0900', // 预设
+        nextTriggerAt: nowMs, // 触发时刻
+        claimedBy: 'tab_test', // 领取者
+      },
+    ],
+    nowMs, // 基准时刻
+  );
+  assert.ok(batchPayload); // 批量载荷非空
+  assert.equal(batchPayload.title, '你有 4 条任务提醒'); // 聚合标题展示总数
+  assert.equal(batchPayload.body, '任务甲、任务乙、任务丙 等'); // 超过三条时展示前三条并附省略后缀
+  assert.equal(batchPayload.taskId, 'task_b1'); // 点击默认定位首条任务
+  assert.equal(batchPayload.planVersion, 1); // 附带首条任务版本
+}); // 用例 5 结束

@@ -3,6 +3,7 @@ import { computed } from 'vue'; // 引入计算属性
 import { Bell, BellRing, Check, Clock } from 'lucide-vue-next'; // 引入提醒相关图标
 import type { ReminderInboxItem, TaskItem } from '@/types/task'; // 引入提醒与任务类型
 import { formatTaskScheduleCell, formatTriggerPreview } from '@/features/tasks/taskHelpers'; // 引入时间格式化工具
+import { isDesktopHost } from '@/features/tasks/taskReminder'; // 引入桌面宿主环境判断工具
 
 const props = defineProps<{ // 声明提醒中心弹窗接收的属性
   isOpen: boolean; // 是否显示弹窗
@@ -27,11 +28,20 @@ const upcomingTasks = computed<TaskItem[]>(() => { // 筛选所有未完成且�
     .sort((a, b) => (a.reminder?.nextTriggerAt ?? 0) - (b.reminder?.nextTriggerAt ?? 0)); // 按最近触发时间升序
 }); // upcomingTasks 结束
 
-const desktopStatusLabel = computed<string>(() => { // 生成浏览器桌面通知状态说明
-  if (props.desktopPermission === 'unsupported') return '当前浏览器不支持桌面通知，将保留站内提醒'; // 不支持
-  if (props.desktopPermission === 'granted') return '桌面通知已开启（后台时自动推送）'; // 已授权
-  if (props.desktopPermission === 'denied') return '桌面通知已被浏览器禁用，已自动降级为站内提醒'; // 已拒绝
-  return '可开启浏览器桌面通知，切到后台也能收到提醒'; // 未申请
+const desktopStatusLabel = computed<string>(() => { // 生成系统通知状态说明
+  if (isDesktopHost()) { // 桌面端默认走 Windows 系统通知与托盘后台常驻
+    return '已开启 Windows 系统通知（前台、后台及最小化到托盘均会提醒，点击通知可唤醒窗口）'; // 桌面端说明
+  }
+  if (props.desktopPermission === 'unsupported') { // 浏览器不支持通知接口
+    return '当前浏览器不支持桌面通知，将保留站内提醒'; // 不支持提示
+  }
+  if (props.desktopPermission === 'granted') { // 浏览器已授权系统通知
+    return '桌面通知已开启（前台与后台到点均会自动推送）'; // 已授权提示
+  }
+  if (props.desktopPermission === 'denied') { // 浏览器已禁用通知权限
+    return '桌面通知已被浏览器禁用，已自动降级为站内提醒'; // 已拒绝提示
+  }
+  return '可开启浏览器桌面通知，到点即可收到系统级提醒'; // 未申请提示
 }); // desktopStatusLabel 结束
 </script>
 

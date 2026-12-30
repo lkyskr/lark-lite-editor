@@ -1,4 +1,6 @@
 import type {
+  ClaimedTaskReminderItem, // 已领取提醒载荷类型
+  SystemNotificationPayload, // 系统通知载荷类型
   TaskItem, // 任务项类型
   TaskListItem, // 清单项类型
   TaskReminderPreset, // 提醒预设类型
@@ -277,3 +279,49 @@ export function countTasksForScope(tasks: TaskItem[], scope: TaskScopeKey, nowMs
     return scope === 'completed' ? true : task.completedAt === null; // 除已完成外仅统计未完成数
   }).length; // 返回匹配数量
 } // 侧栏计数结束
+
+/**
+ * 将已领取的一条或多条到期提醒整理为统一的系统通知载荷（多条时聚合为一条防刷屏）
+ * @param items 本次原子领取的提醒列表
+ * @param nowMs 可选基准当前时刻（便于单元测试注入确定时间）
+ * @returns 标准化系统通知载荷，空列表返回 null
+ */
+export function buildSystemNotificationPayload(
+  items: ClaimedTaskReminderItem[], // 已领取的提醒列表
+  nowMs = Date.now(), // 基准当前时刻
+): SystemNotificationPayload | null { // 导出系统通知载荷构造函数
+  if (items.length === 0) { // 无提醒项不构造通知
+    return null; // 返回空
+  }
+  if (items.length === 1) { // 单条提醒展示具体任务标题与截止时间
+    const first = items[0]; // 取出单条提醒
+    const dueLabel = formatTaskScheduleCell( // 格式化截止时间文案
+      {
+        isAllDay: first.isAllDay, // 是否全天任务
+        ms: first.dueAt, // 具体截止时刻
+        dateStr: first.dueDate, // 全天截止日期
+      },
+      nowMs, // 传入基准时刻
+    );
+    const dueSuffix = dueLabel === '—' ? '已到提醒时间' : `${dueLabel} 截止`; // 拼接截止时间后缀
+    return { // 返回单条通知载荷
+      title: '任务提醒', // 通知标题
+      body: `${first.taskTitle} · ${dueSuffix}`, // 通知正文
+      tag: `lark-task-${first.taskId}-${first.planVersion}`, // 用任务 ID 与版本防重复堆叠
+      taskId: first.taskId, // 绑定任务 ID 供点击定位
+      planVersion: first.planVersion, // 绑定版本供同步已读
+    };
+  }
+  const previewNames = items // 提取前三条任务标题作为聚合预览
+    .slice(0, 3) // 最多展示三条
+    .map((item) => item.taskTitle) // 取标题文本
+    .join('、'); // 用顿号连接
+  const moreSuffix = items.length > 3 ? ' 等' : ''; // 超过三条时补省略后缀
+  return { // 返回批量聚合通知载荷
+    title: `你有 ${items.length} 条任务提醒`, // 聚合标题
+    body: `${previewNames}${moreSuffix}`, // 聚合正文
+    tag: `lark-task-batch-${nowMs}`, // 批次去重标签
+    taskId: items[0].taskId, // 点击时默认定位首条任务
+    planVersion: items[0].planVersion, // 附带首条任务版本
+  };
+} // 载荷构造结束

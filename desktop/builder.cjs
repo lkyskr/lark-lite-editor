@@ -8,6 +8,8 @@ module.exports = { // 导出供 electron-builder CLI 读取的构建配置。
   },
   files: [ // 白名单排除源代码、数据库及环境配置。
     'main.cjs', // Electron 主进程入口。
+    'preload.cjs', // Electron 受限预加载桥接脚本。
+    'icon.png', // 窗口、系统托盘与 Windows 通知复用的应用图标。
     'portablePaths.cjs', // 便携目录布局解析模块。
     'server.cjs', // 打包后的内置 Express 后端。
     'client/**/*', // 离线前端静态资源。

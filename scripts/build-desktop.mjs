@@ -18,6 +18,8 @@ await build({ // 打包后端运行时；Node 内置 SQLite 由 Electron 提供�
 });
 await cp(path.join(projectRoot, 'dist'), path.join(outputDirectory, 'client'), { recursive: true }); // 复制已通过检查的前端产物。
 await cp(path.join(projectRoot, 'desktop/main.cjs'), path.join(outputDirectory, 'main.cjs')); // 复制主进程启动入口。
+await cp(path.join(projectRoot, 'desktop/preload.cjs'), path.join(outputDirectory, 'preload.cjs')); // 复制受限预加载桥接脚本。
+await cp(path.join(projectRoot, 'desktop/icon.png'), path.join(outputDirectory, 'icon.png')); // 复制应用与系统托盘图标。
 await cp(path.join(projectRoot, 'desktop/portablePaths.cjs'), path.join(outputDirectory, 'portablePaths.cjs')); // 复制便携目录解析模块。
 await writeFile(path.join(outputDirectory, 'package.json'), JSON.stringify({ // 写入只含程序元数据的分发清单。
   name: 'lark-lite-desktop', // 稳定的内部应用名称。
