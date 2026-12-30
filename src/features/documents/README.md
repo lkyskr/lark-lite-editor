@@ -1,22 +1,22 @@
-# 文档管理
+# 文档业务逻辑
 
-useDocuments 管理文档状态，保存队列、本地草稿、旧数据迁移和引用各自独立。
+维护文档会话、保存队列、草稿存储、模板、导入、反向链接与目录工具，并按子功能组织编辑、历史和回收站逻辑。
 
-- [docRef.ts](docRef.ts)
-- [folderOptions.ts](folderOptions.ts) · 供导入和文档筛选按稳定编号选择目录，沿父链显示完整路径
-- [draftStorage.ts](draftStorage.ts)
-- [legacyMigration.ts](legacyMigration.ts)
-- [recentDocs.ts](recentDocs.ts)
-- [saveManager.ts](saveManager.ts)
-- [useDocuments.ts](useDocuments.ts)
-- [useDocumentImport.ts](useDocumentImport.ts) · 全局拖入监听、确认和逐项导入队列，工作区显式启动和释放
-- [importFiles.ts](importFiles.ts) · 文件类型、体积限制及 UTF-8 文本转换
-- [folderImport.ts](folderImport.ts) · 将所选文件夹的路径映射到导入目录，按引用上传并复用相对路径图片
-- [folderExport.ts](folderExport.ts) · 批量导出目录层级与本库图片为标准 ZIP，重写相对路径、处理同级重名并汇总失败清单
-- [zipBuilder.ts](zipBuilder.ts) · 零依赖标准无压缩 ZIP 打包器，支持 UTF-8 中文路径与二进制资源
-- [types.ts](types.ts) · 导入队列和工作区回调契约
-- [templates.ts](templates.ts) · 块插入和新建文档共用的预置模板，以及自定义模板的标题标记
-- [useBacklinks.ts](useBacklinks.ts) · 来源分页、修订刷新及旧请求隔离，弹窗显式启停资源
-- [api.ts](api.ts) · 批量目录操作、反向链接摘要和文档标签读写请求，复用统一客户端
+- [editor/](editor/README.md) · 编辑器转换、查找替换与图片上传
+- [history/](history/README.md) · 历史版本分页与内容对比
+- [trash/](trash/README.md) · 回收站列表与恢复逻辑
+- [api.ts](api.ts) · 文档领域 API 封装
+- [docRef.ts](docRef.ts) · 文档引用解析与构造
+- [draftStorage.ts](draftStorage.ts) · 本地未保存草稿持久化
+- [folderOptions.ts](folderOptions.ts) · 目录选择项构建工具
+- [importFiles.ts](importFiles.ts) · 本地导入文件读取与解析
+- [legacyMigration.ts](legacyMigration.ts) · 旧版浏览器存储迁移
+- [recentDocs.ts](recentDocs.ts) · 最近访问文档记录
+- [saveManager.ts](saveManager.ts) · 文档串行防抖保存队列
+- [templates.ts](templates.ts) · 模板前缀与模板目录辅助
+- [types.ts](types.ts) · 文档模块共享类型定义
+- [useBacklinks.ts](useBacklinks.ts) · 反向链接分页与轮询 Hook
+- [useDocumentImport.ts](useDocumentImport.ts) · 文档导入状态编排 Hook
+- [useDocuments.ts](useDocuments.ts) · 文档会话与目录状态管理 Hook
 
 [返回上级目录](../README.md)

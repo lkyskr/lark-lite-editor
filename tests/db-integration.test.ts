@@ -1,7 +1,7 @@
-import { scanUnusedImages, cleanupImages } from '../server/services/images/imageCleanup'; // 验证清理前二次核对。
+import { scanUnusedImages, cleanupImages } from '../server/services/storage/imageCleanup'; // 验证清理前二次核对。
 import { importFile, FileImportError } from '../server/services/documents/importFile'; // 验证导入重试与重名保护，不使用真实资料库。
-import { listBacklinks } from '../server/repositories/backlinks'; // 验证真实引用、纯文本摘要、来源变化及稳定分页。
-import { historyDetail, historyPage } from '../server/repositories/history'; // 校验分页面与按需正文。
+import { listBacklinks } from '../server/repositories/documents/backlinks'; // 验证真实引用、纯文本摘要、来源变化及稳定分页。
+import { historyDetail, historyPage } from '../server/repositories/documents/history'; // 校验分页面与按需正文。
 import assert from 'node:assert/strict'; // 引入严格断言模块
 import fs from 'node:fs'; // 引入文件系统模块
 import os from 'node:os'; // 引入系统临时目录模块
@@ -11,8 +11,8 @@ import test from 'node:test'; // 引入 Node.js 原生测试框架
 import express from 'express'; // 为新增导入路由创建独立临时 HTTP 服务。
 import { once } from 'node:events'; // 等待监听就绪后发送请求。
 import { documentsRouter } from '../server/routes/documents/documents'; // 复用实际路由检查状态码和契约。
-import { listDocumentTags, setDocumentTag } from '../server/repositories/documentTags'; // 核对标签与文档的独立生命周期。
-import { applyDocumentBatch, DocumentBatchError } from '../server/repositories/documentBatch'; // 检查批量操作的事务边界。
+import { listDocumentTags, setDocumentTag } from '../server/repositories/documents/documentTags'; // 核对标签与文档的独立生命周期。
+import { applyDocumentBatch, DocumentBatchError } from '../server/repositories/documents/documentBatch'; // 检查批量操作的事务边界。
 import {
   checkDatabaseIntegrity, // 数据库完整性检查
   closeDatabase, // 关闭连接
@@ -35,7 +35,7 @@ import {
   searchDocuments, // 全文搜索（M04）
   updateDocument, // 更新节点
 } from '../server/db'; // 导入待测数据访问层
-import { buildVersionDiff } from '../src/features/history/versionDiff'; // 导入版本差异对比工具（M03）
+import { buildVersionDiff } from '../src/features/documents/history/versionDiff'; // 导入版本差异对比工具（M03）
 import { buildDocRefHref, extractHeadingsFromHtml, parseDocRefHref, resolveDocRefTarget } from '../src/features/documents/docRef'; // 导入内部文档与标题引用工具（M09）
 import { recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs } from '../src/features/documents/recentDocs'; // 导入最近访问工具（M08）
 import {
@@ -43,7 +43,7 @@ import {
   createScheduledBackup, // 定时快照轮换与故障保护（B04）。
   inspectBackup, // 恢复前校验（B03）
   restoreFromBackup, // 安全恢复（B03）
-} from '../server/services/backup/backup'; // 导入备份与恢复模块
+} from '../server/services/storage/backup'; // 导入备份与恢复模块
 
 /** K01：引用使用稳定 ID，来源修改和删除后无索引残留；正文不通过列表传输。 */
 test('K01: 反向链接精确解析、上下文、来源增删、分页及 HTTP 错误边界', async () => {

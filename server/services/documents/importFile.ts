@@ -1,8 +1,8 @@
 /** 单文件导入：校验输入、复核目录、自动避开同名，并以客户端固定 ID 保证重试幂等。 */
 import { getDb } from '../../db/connection'; // 查询回收站中的占用 ID，不恢复或覆盖已有节点。
-import { getDocumentById, listDocumentMetas } from '../../repositories/queries'; // 只对目标 ID 读取正文，其余仅查询结构。
-import { createDocument } from '../../repositories/documents'; // 复用文档与初始历史快照的原子写入。
-import { assertParent } from '../../repositories/directory'; // 使用已有父目录规则，拒绝已删除节点及普通文档。
+import { getDocumentById, listDocumentMetas } from '../../repositories/documents/queries'; // 只对目标 ID 读取正文，其余仅查询结构。
+import { createDocument } from '../../repositories/documents/documents'; // 复用文档与初始历史快照的原子写入。
+import { assertParent } from '../../repositories/documents/directory'; // 使用已有父目录规则，拒绝已删除节点及普通文档。
 import type { DbDocument } from '../../db/documents'; // 返回与现有文档 API 一致的契约。
 
 /** 导入参数或目录错误，路由按 status 映射为可供用户修正的 HTTP 响应。 */

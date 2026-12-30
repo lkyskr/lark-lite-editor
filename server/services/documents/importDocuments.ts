@@ -1,9 +1,9 @@
-import { assertParent } from '../../repositories/directory'; // 按合并后的树执行共享规则。
+import { assertParent } from '../../repositories/documents/directory'; // 按合并后的树执行共享规则。
 /** 校验合并目录并执行旧文档迁移。 */
 import type { DbDocument } from '../../db/documents'; // 约束已通过字段校验的文档。
-import { listDocumentMetas, listDocuments } from '../../repositories/queries'; // 先检查目录，成功后刷新完整列表。
-import { listTrashDocuments } from '../../repositories/trash'; // 已删除节点仍占用主键。
-import { importDocumentsBatch } from '../../repositories/documents'; // 批量写入由仓库统一提交或回滚。
+import { listDocumentMetas, listDocuments } from '../../repositories/documents/queries'; // 先检查目录，成功后刷新完整列表。
+import { listTrashDocuments } from '../../repositories/documents/trash'; // 已删除节点仍占用主键。
+import { importDocumentsBatch } from '../../repositories/documents/documents'; // 批量写入由仓库统一提交或回滚。
 
 /** incoming 按文档 ID 索引，允许父目录在子项之后出现。返回关系错误或空串。 */
 function validateTree(incoming: Map<string, DbDocument>): string {

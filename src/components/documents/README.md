@@ -1,15 +1,11 @@
-# 文档界面
+# 文档模块界面
 
-包含文档引用、全局搜索、历史查看与回收站。
+按文档模块的页面与子功能组织目录侧栏、编辑区、历史版本、回收站及相关弹窗。
 
-- [DocRefModal.vue](DocRefModal.vue)
-- [TemplateLibrary.vue](TemplateLibrary.vue) · 从内置或自定义模板创建独立文档，支持另存当前正文为模板
-- [DocumentTags.vue](DocumentTags.vue) · 维护当前文档的标签并按标签交集、直属目录和更新起始日期查找文档
-- [DocumentBatch.vue](DocumentBatch.vue) · 目录多选、影响范围预览、合并导出及移动与回收确认
-- [GlobalSearchModal.vue](GlobalSearchModal.vue)
-- [HistoryViewer.vue](HistoryViewer.vue)
-- [TrashPage.vue](TrashPage.vue)
-- [DocumentImport.vue](DocumentImport.vue) · 全局文件提示、目录确认及导入结果，原生弹窗管理焦点
-- [BacklinksModal.vue](BacklinksModal.vue) · 反向链接来源及上下文，按需挂载，关闭释放后台刷新
+- [sidebar/](sidebar/README.md) · 文档目录树侧栏
+- [editor/](editor/README.md) · 文档编辑页与编辑器附属工具
+- [history/](history/README.md) · 历史版本查看与对比视图
+- [trash/](trash/README.md) · 回收站页面
+- [modals/](modals/README.md) · 文档搜索、模板、导入、引用、反向链接与批量操作弹窗
 
 [返回上级目录](../README.md)

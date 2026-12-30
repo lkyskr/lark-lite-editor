@@ -15,9 +15,9 @@ import {
 import { validateImport } from '../../validation/importDocuments'; // 检查请求字段与批次内重复 ID。
 import { migrateDocuments } from '../../services/documents/importDocuments'; // 校验目录关系并提交。
 import { importFile, FileImportError } from '../../services/documents/importFile'; // 独立导入入口提供重试幂等和同名保护。
-import { listBacklinks } from '../../repositories/backlinks'; // 按稳定 ID 查找来源摘要，不返回无关正文。
-import { listDocumentTags, setDocumentTag } from '../../repositories/documentTags'; // 标签独立于正文保存队列。
-import { applyDocumentBatch, DocumentBatchError } from '../../repositories/documentBatch'; // 在写锁内校验完整选择范围。
+import { listBacklinks } from '../../repositories/documents/backlinks'; // 按稳定 ID 查找来源摘要，不返回无关正文。
+import { listDocumentTags, setDocumentTag } from '../../repositories/documents/documentTags'; // 标签独立于正文保存队列。
+import { applyDocumentBatch, DocumentBatchError } from '../../repositories/documents/documentBatch'; // 在写锁内校验完整选择范围。
 export const documentsRouter = Router(); // 由服务入口统一挂载。
 
 /** req 提供操作、预览范围与目标，res 返回变更编号，无返回值，参数错误、范围冲突、存储错误分别返回 400、409、500。 */

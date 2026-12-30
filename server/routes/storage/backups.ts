@@ -9,8 +9,8 @@ import {
   inspectBackup, // 恢复前校验备份（B03）
   listBackups, // 查询本地备份列表
   restoreFromBackup, // 自动备份当前库并安全恢复（B03）
-} from '../../services/backup/backup'; // 备份与恢复所需的业务接口。
-import { scheduleStatus } from '../../services/backup/backupSchedule'; // 每次查询读取调度器最新状态。
+} from '../../services/storage/backup'; // 备份与恢复所需的业务接口。
+import { scheduleStatus } from '../../services/storage/backupSchedule'; // 每次查询读取调度器最新状态。
 export const backupsRouter = Router(); // 由服务入口统一挂载。
 
 /**

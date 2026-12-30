@@ -1,17 +1,17 @@
 /* 维持原有层叠顺序。动态编辑节点、跨组件弹窗和主题仍使用全局选择器。 */
 @import './common/dialogs.css';
 @import './common/theme.css';
-@import './workspace/sidebar.css';
-@import './workspace/toolbar.css';
+@import './documents/sidebar.css';
+@import './documents/toolbar.css';
 @import './documents/history.css';
 @import './documents/search.css';
-@import './editor/editor.css';
-@import './editor/code.css';
-@import './editor/blocks.css';
-@import './editor/outline.css';
+@import './documents/editor/editor.css';
+@import './documents/editor/code.css';
+@import './documents/editor/blocks.css';
+@import './documents/editor/outline.css';
 @import './documents/trash.css';
 @import './common/messages.css';
-@import './workspace/rail.css';
+@import './layout/rail.css';
 @import './tasks/tasks.css';
 @import './common/select.css';
 @import './tasks/dashboard.css';

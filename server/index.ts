@@ -2,7 +2,7 @@
 import express from 'express'; // 创建本地 HTTP 服务。
 import { initDatabase, closeDatabase, UPLOADS_DIR } from './db'; // 统一管理连接和静态图片目录。
 import { log } from './logger'; // 记录启动和退出事件。
-import { startBackupSchedule } from './services/backup/backupSchedule'; // 监听成功后启动备份调度。
+import { startBackupSchedule } from './services/storage/backupSchedule'; // 监听成功后启动备份调度。
 import { healthRouter } from './routes/health'; // 健康检查。
 import { documentsRouter } from './routes/documents/documents'; // 文档读写、排序与迁移。
 import { historyRouter } from './routes/documents/history'; // 历史版本。

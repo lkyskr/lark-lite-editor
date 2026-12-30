@@ -1,4 +1,4 @@
-import { historyPage, historyDetail } from '../../repositories/history'; // 摘要与正文分开读取。
+import { historyPage, historyDetail } from '../../repositories/documents/history'; // 摘要与正文分开读取。
 /** 历史版本的 HTTP 请求与响应映射。 */
 import { Router, type Request, type Response } from 'express'; // 使用独立路由，保留现有完整路径。
 import { log } from '../../logger'; // 统一记录脱敏异常。

@@ -1,10 +1,10 @@
-import { cleanupImages, scanUnusedImages } from '../../services/images/imageCleanup'; // 复核文件引用与备份。
+import { cleanupImages, scanUnusedImages } from '../../services/storage/imageCleanup'; // 复核文件引用与备份。
 /** 图片上传的 HTTP 请求与响应映射。 */
 import { Router, type Request, type Response } from 'express'; // 使用独立路由，保留现有完整路径。
 import { log } from '../../logger'; // 统一记录脱敏异常。
 
 import { parseImage } from '../../validation/upload'; // 验证请求中的图片。
-import { saveImage } from '../../services/images/upload'; // 持久化已通过校验的字节。
+import { saveImage } from '../../services/storage/upload'; // 持久化已通过校验的字节。
 export const uploadRouter = Router(); // 由服务入口统一挂载。
 
 /**

@@ -1,12 +1,9 @@
-# 任务界面
+# 任务模块界面
 
-TasksWorkspace 组织任务视图，侧栏、详情、日程与提醒各自维护。
+包含任务主工作区、任务侧栏及任务相关弹窗与浮层。
 
-- [ReminderCenterModal.vue](ReminderCenterModal.vue)
-- [TaskDetailModal.vue](TaskDetailModal.vue)
-- [TaskListPopover.vue](TaskListPopover.vue)
-- [TaskSchedulePopover.vue](TaskSchedulePopover.vue)
-- [TaskSidebar.vue](TaskSidebar.vue)
-- [TasksWorkspace.vue](TasksWorkspace.vue)
+- [TasksWorkspace.vue](TasksWorkspace.vue) · 任务主页面
+- [TaskSidebar.vue](TaskSidebar.vue) · 任务清单与筛选侧栏
+- [modals/](modals/README.md) · 任务详情、提醒中心与排期/清单浮层
 
 [返回上级目录](../README.md)

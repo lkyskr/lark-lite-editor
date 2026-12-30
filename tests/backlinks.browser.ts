@@ -1,6 +1,6 @@
 /** K01 浏览器夹具：真实控制器和模态组件，隔离模拟服务端分页，不访问真实资料库。 */
 import { createApp, h, nextTick, ref } from 'vue'; // 渲染实际弹窗并驱动修订变化。
-import BacklinksModal from '../src/components/documents/BacklinksModal.vue'; // 使用产品组件验证焦点及结果显示。
+import BacklinksModal from '../src/components/documents/modals/BacklinksModal.vue'; // 使用产品组件验证焦点及结果显示。
 import { useBacklinks } from '../src/features/documents/useBacklinks'; // 验证业务异步边界和分页。
 import type { BacklinkSourceResInfo } from '../src/features/documents/types'; // 用显式契约构造模拟响应。
 import '../src/styles/common/theme.css'; // 复用真实主题。

@@ -5,7 +5,7 @@ import path from 'node:path'; // 引入路径处理模块
 import { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 驱动构造旧库
 import test from 'node:test'; // 引入 Node.js 原生测试框架
 import { checkDatabaseIntegrity, closeDatabase, initDatabase } from '../server/db'; // 引入数据库生命周期函数
-import { createConsistentBackup, inspectBackup, restoreFromBackup } from '../server/services/backup/backup'; // 引入备份恢复函数
+import { createConsistentBackup, inspectBackup, restoreFromBackup } from '../server/services/storage/backup'; // 引入备份恢复函数
 import {
   ackTaskReminderSent, // 确认提醒已发送
   claimDueTaskReminders, // 原子领取到期提醒

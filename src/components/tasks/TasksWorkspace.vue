@@ -18,8 +18,8 @@ import {
   Layers, // 分组方式按钮图标
 } from 'lucide-vue-next'; // 引入 Lucide 图标库
 import LarkSelect from '../common/LarkSelect.vue'; // 引入全局统一下拉框组件
-import TaskSchedulePopover from './TaskSchedulePopover.vue'; // 引入单元格悬浮日历时间选择器
-import TaskListPopover from './TaskListPopover.vue'; // 引入单元格悬浮所属清单选择器
+import TaskSchedulePopover from './modals/TaskSchedulePopover.vue'; // 引入单元格悬浮日历时间选择器
+import TaskListPopover from './modals/TaskListPopover.vue'; // 引入单元格悬浮所属清单选择器
 import type {
   TaskGroupMode, // 分组模式类型
   TaskItem, // 任务类型

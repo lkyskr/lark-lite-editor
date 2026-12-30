@@ -6,24 +6,24 @@ import { showPrompt, showConfirm, showAlert } from './utils/ui/dialog'; // 引�
 import { defineAsyncComponent, computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import type { Editor } from '@tiptap/vue-3'; // 引入 TipTap 编辑器类型
 import { PanelLeft, ListTree, Download, Upload, Sun, Moon, CheckCircle2, Clock, Loader2, AlertTriangle, FileWarning, Database, HardDrive, Trash2, Search, History, BookmarkPlus, MoreHorizontal, ChevronRight, Link2 } from 'lucide-vue-next'; // Link2 用于反向链接入口，其余图标沿用既有工具栏。
-import Sidebar from './components/workspace/Sidebar.vue'; // 引入多层级目录树侧边栏
-import AppRail from './components/workspace/AppRail.vue'; // 引入最左侧一级应用导航栏
-import DocumentImport from './components/documents/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
+import Sidebar from './components/documents/sidebar/Sidebar.vue'; // 引入多层级目录树侧边栏
+import AppRail from './components/layout/AppRail.vue'; // 引入最左侧一级应用导航栏
+import DocumentImport from './components/documents/modals/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
 import { useDocumentImport } from './features/documents/useDocumentImport'; // 全局导入队列独立管理文件及写入状态。
 const TaskSidebar = defineAsyncComponent(() => import('./components/tasks/TaskSidebar.vue')); // 首次显示时再加载 TaskSidebar，后续复用模块。
 import TasksWorkspace from './components/tasks/TasksWorkspace.vue'; // 引入任务主工作区（列表与仪表盘）
-const ReminderCenterModal = defineAsyncComponent(() => import('./components/tasks/ReminderCenterModal.vue')); // 首次显示时再加载 ReminderCenterModal，后续复用模块。
-import OutlinePanel from './components/editor/OutlinePanel.vue'; // 引入右侧大纲面板
-import LarkEditor from './components/editor/LarkEditor.vue'; // 引入核心文档画布
-import FindReplaceBar from './components/editor/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
-const TrashPage = defineAsyncComponent(() => import('./components/documents/TrashPage.vue')); // 首次显示时再加载 TrashPage，后续复用模块。
-const HistoryViewer = defineAsyncComponent(() => import('./components/documents/HistoryViewer.vue')); // 首次显示时再加载 HistoryViewer，后续复用模块。
-const GlobalSearchModal = defineAsyncComponent(() => import('./components/documents/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
-const DocRefModal = defineAsyncComponent(() => import('./components/documents/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
-const BacklinksModal = defineAsyncComponent(() => import('./components/documents/BacklinksModal.vue')); // 反向链接界面按需加载，关闭后释放后台更新。
+const ReminderCenterModal = defineAsyncComponent(() => import('./components/tasks/modals/ReminderCenterModal.vue')); // 首次显示时再加载 ReminderCenterModal，后续复用模块。
+import OutlinePanel from './components/documents/editor/OutlinePanel.vue'; // 引入右侧大纲面板
+import LarkEditor from './components/documents/editor/LarkEditor.vue'; // 引入核心文档画布
+import FindReplaceBar from './components/documents/editor/FindReplaceBar.vue'; // 引入文档内查找替换条（E01）
+const TrashPage = defineAsyncComponent(() => import('./components/documents/trash/TrashPage.vue')); // 首次显示时再加载 TrashPage，后续复用模块。
+const HistoryViewer = defineAsyncComponent(() => import('./components/documents/history/HistoryViewer.vue')); // 首次显示时再加载 HistoryViewer，后续复用模块。
+const GlobalSearchModal = defineAsyncComponent(() => import('./components/documents/modals/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
+const DocRefModal = defineAsyncComponent(() => import('./components/documents/modals/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
+const BacklinksModal = defineAsyncComponent(() => import('./components/documents/modals/BacklinksModal.vue')); // 反向链接界面按需加载，关闭后释放后台更新。
 /** 无参异步加载模板窗口，返回组件模块，加载错误由 Vue 异步组件处理。 */
 const TemplateLibrary = defineAsyncComponent(() => {
-  return import('./components/documents/TemplateLibrary.vue'); // 首次进入模板库才加载选择与保存界面。
+  return import('./components/documents/modals/TemplateLibrary.vue'); // 首次进入模板库才加载选择与保存界面。
 });
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/docRef'; // 引入内部引用目标解析工具（M09）
@@ -36,16 +36,16 @@ import { ListChecks } from 'lucide-vue-next'; // 表示目录批量选择。
 import { submitDocumentBatch } from './features/documents/api'; // 一次提交确认过的完整目录范围。
 import type { DocumentBatchReqParams } from './features/documents/types'; // 约束批量写入的动作与参数。
 import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
-import { downloadMarkdownFile, htmlToMarkdown } from './features/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
+import { downloadMarkdownFile, htmlToMarkdown } from './features/documents/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
 import { type DocPatch, type DocSaveSnapshot } from './features/documents/saveManager'; // 引入按文档隔离的串行保存队列管理器
 import { detectDraftRecoveryCandidates, extractPlainTextPreview, loadAllDrafts, removeLocalDraft, type DraftRecoveryCandidate } from './features/documents/draftStorage'; // 引入异常退出草稿存储工具（S04）
 import { runLegacyMigration, type LegacyMigrationResult } from './features/documents/legacyMigration'; // 引入安全旧数据迁移工具（S05）
 import { loadRecentDocEntries, recordRecentDocVisit, removeRecentDocVisits, resolveRecentDocs, type RecentDocEntry } from './features/documents/recentDocs'; // 引入最近访问记录工具（M08）
 import { useTasks } from './features/tasks/useTasks'; // 引入独立业务模块。
-import { useHistory } from './features/history/useHistory'; // 引入独立业务模块。
-import { useTrash } from './features/trash/useTrash'; // 引入独立业务模块。
-import { useBackup } from './features/backup/useBackup'; // 引入独立业务模块。
+import { useHistory } from './features/documents/history/useHistory'; // 引入独立业务模块。
+import { useTrash } from './features/documents/trash/useTrash'; // 引入独立业务模块。
+import { useBackup } from './features/storage/useBackup'; // 引入独立业务模块。
 
 const workspace = useDocuments(); // 整个组件生命周期只创建一次文档状态。
 const { documents, activeDocId, saveSnapshots, draftCandidates, conflictModalDocId, serverUpdatedAtMap, loadedContentIds, syncServerVersions, saveManager } = workspace; // 每个工作区共享一个文档队列。
@@ -138,7 +138,7 @@ const batchDefaultSelectedId = ref<string | null>(null); // 记录打开批量�
 
 /** 无参按需加载批量管理窗口，返回组件模块，加载异常由 Vue 处理。 */
 const DocumentBatch = defineAsyncComponent(() => {
-  return import('./components/documents/DocumentBatch.vue'); // 只在使用多选时加载。
+  return import('./components/documents/modals/DocumentBatch.vue'); // 只在使用多选时加载。
 });
 
 /** 无参从更多菜单进入批量管理，保留关闭后返回的焦点，无返回值。 */
@@ -165,7 +165,7 @@ function handleCloseBatch(): void {
 
 /** 无参加载标签窗口，返回异步组件模块，导入失败由 Vue 处理。 */
 const DocumentTags = defineAsyncComponent(() => {
-  return import('./components/documents/DocumentTags.vue'); // 打开标签入口后再请求对应界面。
+  return import('./components/documents/editor/DocumentTags.vue'); // 打开标签入口后再请求对应界面。
 });
 
 /** 无参打开标签窗口，关闭菜单并记录原生焦点返回位置，无返回值。 */

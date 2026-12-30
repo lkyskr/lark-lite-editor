@@ -1,12 +1,9 @@
 # 业务逻辑
 
-按领域放置组合函数和专用工具，跨领域的基础能力放到 utils。
+一级业务目录与界面组件、样式及服务端保持对齐，按产品模块组织业务 Hook、领域 API 与专用工具；跨模块基础能力放到 `utils`。
 
-- [backup/](backup/README.md) · 备份操作
-- [documents/](documents/README.md) · 文档管理
-- [editor/](editor/README.md) · 编辑操作
-- [history/](history/README.md) · 版本历史
-- [tasks/](tasks/README.md) · 任务管理
-- [trash/](trash/README.md) · 回收站
+- [documents/](documents/README.md) · 文档模块逻辑（含编辑、历史、回收站子目录）
+- [tasks/](tasks/README.md) · 任务管理与提醒逻辑
+- [storage/](storage/README.md) · 备份与存储管理逻辑
 
 [返回上级目录](../README.md)
