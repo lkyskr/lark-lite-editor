@@ -9,7 +9,6 @@ const {
   applyPortableEnv, // 将独立目录路径注入内置服务端环境变量。
 } = require('./portablePaths.cjs'); // 引入便携路径解析模块。
 
-const APP_USER_MODEL_ID = 'local.lark-lite.editor'; // 与打包 appId 一致的 Windows 通知应用标识。
 const SERVICE_PORT = '43187'; // 固定本机端口保证 localStorage 草稿与偏好在重启及迁移后保持同一源。
 const CHANNEL_NOTIFY_TASK = 'desktop:notify-task'; // 渲染进程请求发送系统通知的 IPC 通道名。
 const CHANNEL_FOCUS_WINDOW = 'desktop:focus-window'; // 渲染进程请求唤醒窗口的 IPC 通道名。
@@ -22,9 +21,6 @@ try { // 提前确保 data/、data/uploads/、backups/、userData/ 目录已创�
   layoutInitError = error; // 留待 app.whenReady 后展示明确提示并退出。
 }
 
-if (process.platform === 'win32') { // Windows 平台显式绑定 AppUserModelId 以支持系统通知中心。
-  app.setAppUserModelId(APP_USER_MODEL_ID); // 设置应用通知标识。
-}
 app.setPath('userData', portableLayout.userDataDir); // 将 Chromium 配置、偏好及草稿保存在便携目录同级 userData/ 内。
 process.env.LARK_DESKTOP = '1'; // 禁止服务模块导入时自动启动。
 process.env.API_PORT = SERVICE_PORT; // 与窗口访问地址使用同一固定端口。
@@ -42,15 +38,20 @@ let lastBalloonTaskPayload = null; // 记录最近一次托盘气泡兜底通知
 const activeNotifications = new Set(); // 持有活跃的原生 Notification 实例，防止 V8 提前回收导致点击事件失效。
 
 /**
- * 加载桌面端应用图标（优先读取随包分发的 icon.png，缺失时回退空图像避免启动崩溃）。
+ * 加载桌面端应用图标（通过读入 Buffer 解码，规避 app.asar 虚拟路径在 Windows 原生 API 中加载失败的问题）。
  * @returns {import('electron').NativeImage} 可用于窗口、托盘与系统通知的图像对象。
  */
 function loadAppIcon() {
   const iconPath = path.join(__dirname, 'icon.png'); // 定位打包同目录下的应用图标。
-  if (fs.existsSync(iconPath)) { // 图标文件存在时读取为 NativeImage。
-    const loaded = nativeImage.createFromPath(iconPath); // 加载 PNG 图标。
-    if (!loaded.isEmpty()) { // 确认图像解码有效。
-      return loaded; // 返回有效图标。
+  if (fs.existsSync(iconPath)) { // 图标文件存在时读入原始字节流。
+    try { // 容错读取并解码 PNG 图像。
+      const iconBuffer = fs.readFileSync(iconPath); // 直接读取字节流避免 asar 路径兼容问题。
+      const loaded = nativeImage.createFromBuffer(iconBuffer); // 从内存缓冲区解码图像。
+      if (!loaded.isEmpty()) { // 确认图像解码有效。
+        return loaded; // 返回有效图标。
+      }
+    } catch { // 读取失败时回退空图像。
+      // 忽略图标读取异常并走兜底。
     }
   }
   return nativeImage.createEmpty(); // 兜底返回空图像，避免托盘初始化抛错。
@@ -95,37 +96,55 @@ function restoreAndFocusMainWindow(taskFocusPayload = null) {
   mainWindow.setAlwaysOnTop(true); // 短暂置顶突破 Windows 后台窗口抢焦点限制。
   mainWindow.focus(); // 将主窗口聚焦到最前。
   mainWindow.setAlwaysOnTop(false); // 立即取消置顶，恢复正常窗口层级。
+  mainWindow.flashFrame(false); // 唤醒后清除任务栏闪烁高亮。
   if (taskFocusPayload?.taskId && !mainWindow.webContents.isDestroyed()) { // 携带任务 ID 时通知前端定位。
     mainWindow.webContents.send(CHANNEL_FOCUS_TASK, taskFocusPayload); // 派发任务定位事件。
   }
 }
 
 /**
- * 使用 Windows 系统托盘气泡兜底发送系统级通知（无开始菜单快捷方式时依然稳定弹出）。
+ * 使用 Windows 系统托盘通知发送系统级弹窗（免安装便携版无需开始菜单快捷方式或注册表 AUMID 即可在通知中心稳定弹出）。
  * @param {{ title: string; body: string }} content 通知标题与正文。
  * @param {{ taskId: string; planVersion?: number } | null} taskFocusPayload 点击后需要定位的任务载荷。
- * @returns {boolean} 是否成功调用托盘气泡接口。
+ * @returns {boolean} 是否成功调用托盘系统通知接口。
  */
-function showTrayBalloonFallback(content, taskFocusPayload) {
-  if (process.platform !== 'win32' || !appTray || appTray.isDestroyed()) { // 非 Windows 或无可用托盘时无法兜底。
-    return false; // 返回未派发。
+function showWindowsTrayNotification(content, taskFocusPayload) {
+  if (process.platform !== 'win32' || !appTray || appTray.isDestroyed()) { // 非 Windows 或无可用托盘时返回 false。
+    return false; // 无法通过托盘发送。
   }
-  try { // 调用托盘气泡接口，在 Win10/11 上由系统通知中心原生渲染。
-    lastBalloonTaskPayload = taskFocusPayload; // 记录当前气泡关联的任务信息供点击回调使用。
-    appTray.displayBalloon({ // 发送托盘气泡通知。
-      icon: appIcon && !appIcon.isEmpty() ? appIcon : undefined, // 附带应用图标。
-      title: content.title, // 通知标题。
-      content: content.body || '你有一条到期的任务提醒', // 通知正文不能为空串。
-      respectQuietTime: false, // 到期任务提醒尽量即时触达。
+  const hasCustomIcon = Boolean(appIcon && !appIcon.isEmpty()); // 判断是否具备有效自定义图标。
+  const normalizedContent = content.body || '你有一条到期的任务提醒'; // Windows 气泡正文不能为空串。
+  try { // 调用 Win32 Shell 托盘通知，在 Win10/11 上由系统通知中心原生渲染为 Toast 卡片。
+    lastBalloonTaskPayload = taskFocusPayload; // 记录关联的任务载荷供点击通知时定位。
+    appTray.displayBalloon({ // 派发系统级托盘通知。
+      iconType: hasCustomIcon ? 'custom' : 'info', // 显式声明自定义图标类型，避免图标参数被忽略。
+      icon: hasCustomIcon ? appIcon : undefined, // 附带解码后的内存图标。
+      title: content.title, // 系统通知主标题。
+      content: normalizedContent, // 系统通知正文。
+      noSound: false, // 播放系统默认提醒音效。
+      respectQuietTime: false, // 到期提醒尽量即时触达。
     });
-    return true; // 兜底发送成功。
-  } catch { // 极端系统策略拒绝时静默返回失败。
-    return false; // 返回失败状态。
+    return true; // 派发成功。
+  } catch { // 自定义图标模式异常时降级为纯系统 info 图标重试一次。
+    try { // 二次兜底调用。
+      lastBalloonTaskPayload = taskFocusPayload; // 保留点击定位信息。
+      appTray.displayBalloon({ // 使用内置 info 图标保证弹出。
+        iconType: 'info', // 系统内置信息图标。
+        title: content.title, // 通知标题。
+        content: normalizedContent, // 通知正文。
+        noSound: false, // 播放系统提示音。
+        respectQuietTime: false, // 即时提醒。
+      });
+      return true; // 兜底派发成功。
+    } catch { // 极端系统策略拒绝时返回失败。
+      return false; // 返回失败状态。
+    }
   }
 }
 
 /**
- * 通过主进程发送 Windows 系统级任务通知（优先原生 Notification，不支持或派发失败时自动回退托盘气泡）。
+ * 通过主进程发送 Windows 系统级任务通知。
+ * Windows 免安装便携版无开始菜单 AUMID 快捷方式，WinRT Notification 易被系统静默丢弃，因此 Windows 优先走托盘系统通知通道。
  * @param {unknown} rawPayload 渲染进程传入的通知数据。
  * @returns {boolean} 是否已成功向操作系统提交系统通知。
  */
@@ -135,7 +154,18 @@ function dispatchSystemNotification(rawPayload) {
   const body = typeof source.body === 'string' ? source.body.trim().slice(0, 300) : ''; // 清洗正文。
   const taskFocusPayload = extractTaskFocusPayload(source); // 提取可选的任务定位信息。
 
-  if (Notification.isSupported()) { // 优先使用 Electron 原生系统通知卡片。
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !mainWindow.isFocused()) { // 窗口可见但被其他软件遮挡时闪烁任务栏图标。
+    mainWindow.flashFrame(true); // 提示用户有到期提醒。
+  }
+
+  if (process.platform === 'win32') { // Windows 便携版优先走不依赖 AUMID 快捷方式的托盘系统通知。
+    const sentByTray = showWindowsTrayNotification({ title, body }, taskFocusPayload); // 通过托盘向 Windows 通知中心派发。
+    if (sentByTray) { // 派发成功直接返回。
+      return true; // 已送达系统通知中心。
+    }
+  }
+
+  if (Notification.isSupported()) { // 非 Windows 平台或托盘不可用时使用 Electron 原生 Notification。
     try { // 容错创建并展示原生通知。
       const notification = new Notification({ // 构造原生系统通知实例。
         title, // 通知主标题。
@@ -154,20 +184,19 @@ function dispatchSystemNotification(rawPayload) {
       notification.on('close', () => {
         activeNotifications.delete(notification); // 释放引用避免集合累积。
       });
-      /** 无参数；原生 Toast 派发失败时自动降级到托盘气泡，无返回值。 */
+      /** 无参数；派发失败时清理引用，无返回值。 */
       notification.on('failed', () => {
         activeNotifications.delete(notification); // 释放失败通知引用。
-        showTrayBalloonFallback({ title, body }, taskFocusPayload); // 走托盘气泡兜底弹出。
       });
 
-      notification.show(); // 向 Windows 通知中心展示通知。
+      notification.show(); // 展示通知。
       return true; // 已成功派发。
-    } catch { // 创建原生通知异常时走托盘气泡兜底。
-      return showTrayBalloonFallback({ title, body }, taskFocusPayload); // 降级托盘气泡。
+    } catch { // 创建异常返回失败。
+      return false; // 交由前端兜底。
     }
   }
 
-  return showTrayBalloonFallback({ title, body }, taskFocusPayload); // 环境不支持原生 Notification 时走托盘兜底。
+  return false; // 环境不支持系统通知。
 }
 
 /**
@@ -278,13 +307,19 @@ async function startDesktop() {
       mainWindow.hide(); // 隐藏主窗口至右下角系统托盘。
       if (!hasShownTrayHint && process.platform === 'win32' && appTray && !appTray.isDestroyed()) { // 首次隐藏给出一次温和提示。
         hasShownTrayHint = true; // 后续关窗不再重复弹出气泡。
-        lastBalloonTaskPayload = null; // 此提示不关联具体任务。
-        appTray.displayBalloon({ // 提示用户程序仍在托盘运行。
-          icon: appIcon && !appIcon.isEmpty() ? appIcon : undefined, // 附带应用图标。
-          title: 'LarkLite 已最小化到托盘', // 提示标题。
-          content: '任务到期将继续通过 Windows 系统通知提醒，右键托盘图标可彻底退出。', // 提示正文。
-        });
+        showWindowsTrayNotification( // 复用统一的 Windows 托盘系统通知通道。
+          {
+            title: 'LarkLite 已最小化到托盘', // 提示标题。
+            body: '任务到期将继续通过 Windows 系统通知提醒，右键托盘图标可彻底退出。', // 提示正文。
+          },
+          null, // 此提示不关联具体任务。
+        );
       }
+    });
+
+    /** 无参数；窗口重新获得焦点时清除任务栏闪烁高亮，无返回值。 */
+    mainWindow.on('focus', () => {
+      mainWindow.flashFrame(false); // 停止任务栏闪烁。
     });
 
     /** 无参数；窗口真正销毁后清空主窗口引用，避免悬空句柄。 */
