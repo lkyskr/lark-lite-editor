@@ -123,7 +123,24 @@
   align-items: center; /* 垂直居中 */
 } /* 内容容器结束 */
 
+.sidebar-tree-row:focus-within .doc-item-actions { /* 键盘进入当前行时也显示快捷操作。 */
+  opacity: 1; /* 防止焦点落在透明的操作按钮上。 */
+}
+
+.sidebar-tree-row button:focus-visible { /* 覆盖目录标题及行内的各个操作按钮。 */
+  outline: 2px solid var(--brand-primary); /* 使用当前主题品牌色提示键盘焦点。 */
+  outline-offset: 1px; /* 让焦点圈与文字之间保持间隔。 */
+}
+
 .tree-row-title { /* 树节点标题文本 */
+  width: 100%; /* 充分利用行内标题区域，便于操作短标题。 */
+  min-width: 0; /* 允许深层节点在剩余空间内省略。 */
+  padding: 0; /* 清除原生按钮内边距，保持原标题对齐。 */
+  border: none; /* 由目录行统一呈现边界。 */
+  background: none; /* 保留目录行的悬停和选中背景。 */
+  font: inherit; /* 沿用侧栏字体和行高。 */
+  text-align: left; /* 短标题左对齐。 */
+  cursor: pointer; /* 保持行内可点击指针。 */
   font-size: 13px; /* 字号 */
   color: var(--text-primary); /* 主文字色 */
   white-space: nowrap; /* 单行不换行 */

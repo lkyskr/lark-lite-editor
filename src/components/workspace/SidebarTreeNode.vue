@@ -174,9 +174,17 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
           @keydown.enter="!isImeKey($event) && emit('commit-rename')"
           @keydown.esc="!isImeKey($event) && emit('cancel-rename')"
         />
-        <span v-else :class="['tree-row-title', { 'is-folder': node.isFolder }]">
+        <!-- 原生按钮支持 Tab、Enter 和空格，点击冒泡到行并复用原有打开或折叠逻辑。 -->
+        <button
+          v-else
+          type="button"
+          :class="['tree-row-title', { 'is-folder': node.isFolder }]"
+          :aria-expanded="node.isFolder ? isExpanded : undefined"
+          :aria-current="isActive ? 'page' : undefined"
+        >
+          <!-- 保留无标题节点的可访问名称。 -->
           {{ node.title || (node.isFolder ? '新建文件夹' : '无标题文档') }}
-        </span>
+        </button>
       </div>
 
       <div v-if="!isEditing" class="doc-item-actions" @click.stop>

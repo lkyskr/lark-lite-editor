@@ -124,6 +124,29 @@ function expandAncestors(nodeId: string): void { // 定义展开祖先链函数
 } // 展开祖先链结束
 
 const treeList = ref<HTMLElement | null>(null); // 保存当前侧栏的滚动容器，关闭侧栏后由 Vue 清空。
+
+/** 处理目录标题的上下键事件 event，无返回值，仅移动焦点，不打开文档或影响重命名输入。 */
+function handleTreeNavigation(event: KeyboardEvent): void {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') { // 其他按键沿用原生按钮和输入框行为。
+    return; // 避免普通按键触发目录查询。
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) { // 保留组合快捷键和输入法选词。
+    return; // 不干预系统操作。
+  }
+  const target = event.target; // 获取实际接收键盘事件的节点。
+  if (!(target instanceof HTMLButtonElement) || !target.classList.contains('tree-row-title')) { // 仅在目录标题间导航。
+    return; // 跳过重命名框和行内操作按钮。
+  }
+  const container = treeList.value; // 当前侧栏挂载的目录容器。
+  if (!container) { // 侧栏关闭后没有可导航节点。
+    return; // 避免访问已卸载的容器。
+  }
+  const titleList = Array.from(container.querySelectorAll<HTMLButtonElement>('.tree-row-title')); // 按渲染顺序收集已展开的标题。
+  const currentIndex = titleList.indexOf(target); // 当前标题在可见目录中的位置，从零开始。
+  const offset = event.key === 'ArrowDown' ? 1 : -1; // 下键前进一项，上键退回一项。
+  event.preventDefault(); // 避免页面滚动和焦点移动同时发生。
+  titleList[currentIndex + offset]?.focus(); // 由浏览器滚动至目标，首尾边界保持原焦点。
+}
 /** 无参定位当前文档，返回祖先展开和滚动完成的 Promise。侧栏不可见时跳过，不改变编辑器焦点。 */
 async function locateActiveDoc(): Promise<void> {
   const id = props.activeDocId; // 记住本次定位目标，渲染后检查是否已切换。
@@ -357,6 +380,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     <div
       ref="treeList"
       class="sidebar-doc-list"
+      @keydown="handleTreeNavigation"
       @contextmenu="handleBlankAreaContextMenu"
       @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"
       @drop.prevent="handleDropIntoTarget(null)"
