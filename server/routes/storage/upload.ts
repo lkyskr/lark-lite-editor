@@ -33,7 +33,7 @@ uploadRouter.post('/api/uploads/cleanup', (req, res) => {
     return;
   }
   try {
-    res.json(Array.isArray(names) ? cleanupImages(names) : { files: scanUnusedImages() }); // 服务端二次验证。
+    res.json(Array.isArray(names) ? cleanupImages(names) : scanUnusedImages()); // 预览返回总占用及候选列表，执行时仍由服务端复核名单。
   } catch (error) {
     log('error', '图片空间管理失败', error); // 仅记录安全分类。
     res.status(500).json({ error: '无法完成图片清理，请检查路径、备份与磁盘状态' });

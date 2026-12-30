@@ -4,8 +4,15 @@ import path from 'node:path'; // 仅拼接经过白名单检查的目录项。
 import { getActiveDbPaths, getDb } from '../../db/connection'; // 与活动资料库及隔离测试共用路径。
 import { createConsistentBackup } from '../backup/backup'; // 删除之前先创建可恢复副本。
 
-/** 返回候选文件信息。任何读取异常都终止扫描，避免把未知状态误认为无引用。 */
-export function scanUnusedImages() {
+/** 当前资料库中由应用管理的图片统计，预览与清理复核共用同一次扫描规则。 */
+interface ImageScan {
+  totalCount: number; // 符合上传命名规则的普通图片文件总数，包含保护期内的文件。
+  totalBytes: number; // 上述文件的逻辑大小之和，单位为字节。
+  files: Array<{ name: string; bytes: number }>; // 可清理文件列表，name 为目录内文件名，bytes 为文件字节数。
+}
+
+/** 无参扫描当前库并返回占用和候选文件，路径或引用无法确认时抛错，避免误删。 */
+export function scanUnusedImages(): ImageScan {
   const { uploadsDir } = getActiveDbPaths(); // 当前库图片目录。
   const referenced = new Set<string>(); // 文件名按小写比较，兼容 Windows 路径。
   const rows = getDb().prepare('SELECT content FROM documents UNION ALL SELECT content FROM document_versions'); // 包含回收站和全部历史。
@@ -18,21 +25,25 @@ export function scanUnusedImages() {
     }
   }
   const cutoff = Date.now() - 24 * 60 * 60 * 1000; // 最近 24 小时上传的图片可能仍在编辑或撤销栈中。
-  const files = []; // 候选列表仅返回名称和字节数。
-  for (const entry of fs.readdirSync(uploadsDir, { withFileTypes: true })) {
+  const scan: ImageScan = { totalCount: 0, totalBytes: 0, files: [] }; // 每次从零累计文件数、字节数和候选列表，避免复用上次预览。
+  for (const entry of fs.readdirSync(uploadsDir, { withFileTypes: true })) { // entry 为当前上传目录的直接子项，不递归扫描。
     if (!entry.isFile() || !/^[0-9]{13}_[a-f0-9]{12}[.](png|jpg|webp|gif|bmp)$/.test(entry.name)) continue; // 手工文件和链接一律跳过。
     const info = fs.lstatSync(path.join(uploadsDir, entry.name)); // 不跟随符号链接。
-    if (info.isFile() && info.mtimeMs < cutoff && !referenced.has(entry.name)) {
-      files.push({ name: entry.name, bytes: info.size }); // 供预览统计。
+    if (!info.isFile()) continue; // 排除读取目录后已替换为链接或目录的条目。
+    scan.totalCount += 1; // 统计所有受管图片，保留已引用及近期上传的文件。
+    scan.totalBytes += info.size; // 复用本次文件检查取得的字节数，无需再次读取磁盘。
+    if (info.mtimeMs < cutoff && !referenced.has(entry.name)) { // 只有超出保护期且无引用时才允许清理。
+      scan.files.push({ name: entry.name, bytes: info.size }); // 记录原文件名和可释放的字节数。
     }
   }
-  return files;
+  return scan; // 无候选时也返回总占用，区分空图库与全部受保护的图库。
 }
 
 /** names 为用户预览确认的文件名。重新扫描取交集，返回清理数量和备份 ID。 */
 export function cleanupImages(names: string[]) {
   const selected = new Set(names); // 请求只作为筛选条件，永不直接用于路径。
-  const candidates = scanUnusedImages().filter((file) => selected.has(file.name)); // 新增引用优先保护。
+  // 过滤回调接收复核后的单个候选 file，返回用户是否选中过该文件，无副作用。
+  const candidates = scanUnusedImages().files.filter((file) => selected.has(file.name)); // 仅保留确认名单与最新候选的交集。
   if (!candidates.length) return { count: 0 }; // 无可操作文件时不创建副本。
   const backup = createConsistentBackup({ prefix: 'pre-image-cleanup' }); // 同步校验失败则不删除。
   const { uploadsDir } = getActiveDbPaths();

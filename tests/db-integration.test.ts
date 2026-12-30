@@ -760,10 +760,17 @@ test('F03: 清理前复核图片引用并保存原图备份', async () => {
     const doc = createDocument({ content: '/uploads/' + names[0] }); // 创建快照引用第一张。
     updateDocument(doc.id, { content: '/uploads/' + names[1] }); // 当前正文引用第二张。
     deleteDocument(doc.id); // 回收站与历史都必须保护。
-    const preview = scanUnusedImages(); // 只应看到后两张图片。
-    assert.equal(preview.length, 2);
+    const recent = '1700000000000_555555555555.png'; // 第五张图片保留当前修改时间，模拟刚上传的未引用文件。
+    fs.writeFileSync(path.join(directory, recent), 'new'); // 增加三字节受保护图片，验证统计与清理范围不同。
+    fs.writeFileSync(path.join(directory, 'manual.png'), 'manual'); // 非应用命名的文件不计入受管图库。
+    const preview = scanUnusedImages(); // 获取本次扫描的总占用及可清理文件。
+    assert.equal(preview.totalCount, 5); // 已引用和保护期内的图片都计入总数。
+    assert.equal(preview.totalBytes, 23); // 四份五字节旧图加一份三字节新图。
+    assert.equal(preview.files.length, 2); // 仅第三、第四张旧图片可以进入候选名单。
     createDocument({ content: '/uploads/' + names[2] }); // 确认前新增引用。
-    const result = cleanupImages(preview.map((file) => file.name)); // 重新核对并备份。
+    // 映射回调接收候选图片 file，返回其原文件名，不修改预览数据。
+    const result = cleanupImages(preview.files.map((file) => file.name)); // 提交用户确认的文件名，复核后备份并删除。
+    assert.deepEqual(scanUnusedImages(), { totalCount: 4, totalBytes: 18, files: [] }); // 清理后重新统计，剩余四张均受保护。
     assert.equal(result.count, 1);
     assert.equal(fs.existsSync(path.join(directory, names[3])), false); // 仅移除最后一张。
     assert.ok(fs.existsSync(path.join(temporary.dir, 'copies', result.backupId!, 'uploads', names[3]))); // 可恢复原件。
