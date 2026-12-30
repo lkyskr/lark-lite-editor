@@ -11,6 +11,7 @@ import test from 'node:test'; // 引入 Node.js 原生测试框架
 import express from 'express'; // 为新增导入路由创建独立临时 HTTP 服务。
 import { once } from 'node:events'; // 等待监听就绪后发送请求。
 import { documentsRouter } from '../server/routes/documents/documents'; // 复用实际路由检查状态码和契约。
+import { listDocumentTags, setDocumentTag } from '../server/repositories/documentTags'; // 核对标签与文档的独立生命周期。
 import {
   checkDatabaseIntegrity, // 数据库完整性检查
   closeDatabase, // 关闭连接
@@ -740,6 +741,39 @@ test('F02: 摘要翻页无正文，跨页对比且只裁剪自动版本', async 
     if (previous === undefined) delete process.env.LARK_AUTO_VERSION_KEEP; // 恢复测试环境。
     else process.env.LARK_AUTO_VERSION_KEEP = previous;
     temporary.cleanup(); // 释放临时库。
+  }
+});
+
+/** 无参异步用例验证标签重试、重启、回收站与级联清理，失败抛出断言，结束释放隔离库。 */
+test('K03: 增删标签不改正文，回收站保留关联，彻底删除清除关联', async () => {
+  const temporary = createTempDbPath('lark-tags-'); // 每次测试使用独立数据库。
+  try { // 任一步失败仍关闭数据库。
+    await initDatabase(temporary.dbPath); // 在临时路径运行正式迁移。
+    const folder = createDocument({ isFolder: true }); // 目录不允许直接添加文档标签。
+    const first = createDocument({ content: '<p>原文</p>', parentId: folder.id }); // 第一个文档用于验证多标签。
+    const second = createDocument({ title: '第二篇' }); // 用另一个同标签文档验证隔离。
+    assert.equal(setDocumentTag(folder.id, '共享', true), false); // 目录写入被拒绝。
+    assert.ok(setDocumentTag(first.id, '共享', true)); // 添加第一条关联。
+    assert.ok(setDocumentTag(first.id, '共享', true)); // 重试不重复创建。
+    assert.ok(setDocumentTag(first.id, '待办', true)); // 同篇允许添加不同标签。
+    assert.ok(setDocumentTag(second.id, '共享', true)); // 多篇可共用名称。
+    closeDatabase(); // 释放连接，验证持久化与再次迁移。
+    await initDatabase(temporary.dbPath); // 重开同一临时库。
+    assert.equal(listDocumentTags().length, 3); // 无重复和丢失。
+    assert.ok(setDocumentTag(first.id, '共享', false)); // 只解除第一篇的共享关联。
+    assert.deepEqual(getDocumentById(first.id), first); // 正文、版本时间戳和其他属性均保持不变。
+    deleteDocument(folder.id); // 将目录及第一篇文档移入回收站。
+    assert.equal(setDocumentTag(first.id, '归档', true), false); // 已删除文档禁止修改。
+    assert.equal(listDocumentTags()[0]?.documentId, second.id); // 列表只保留正常文档。
+    restoreFromTrash(folder.id); // 恢复目录及其子文档。
+    assert.equal(listDocumentTags().length, 2); // 第一篇的待办关联重新可见。
+    deleteDocument(folder.id); // 再次软删除目录。
+    purgeFromTrash(folder.id); // 彻底删除子树，触发外键清理。
+    const row = getDb().prepare('SELECT COUNT(*) AS count FROM document_tags').get(); // 直接检查表，避免查询过滤掩盖孤儿关联。
+    assert.equal(row?.count, 1); // 仅剩第二篇文档上的共享标签。
+  } finally { // 清理测试资源。
+    closeDatabase(); // 先释放 SQLite 文件锁。
+    temporary.cleanup(); // 只清理本次隔离目录。
   }
 });
 

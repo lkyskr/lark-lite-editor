@@ -4,6 +4,7 @@
 
 - [directory.ts](directory.ts)
 - [documents.ts](documents.ts)
+- [documentTags.ts](documentTags.ts) · 查询有效文档的标签，按文档和标签名称增删关联
 - [history.ts](history.ts)
 - [queries.ts](queries.ts)
 - [search.ts](search.ts)

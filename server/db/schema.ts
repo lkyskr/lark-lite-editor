@@ -23,6 +23,13 @@ function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函
       );
       CREATE INDEX IF NOT EXISTS idx_documents_sort ON documents (pinned DESC, updated_at DESC);
     `); // 初始化主表与排序索引
+    db.exec(` -- 与文档表在同一迁移事务内建立标签关联，旧文档默认无标签。
+      CREATE TABLE IF NOT EXISTS document_tags ( -- 每个标签在同一文档上只保存一次。
+        document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE, -- 彻底删除时清理关联，软删除保留。
+        name TEXT NOT NULL, -- 保存去掉首尾空白后的标签原文。
+        PRIMARY KEY (document_id, name) -- 重复添加同名标签时保持幂等。
+      ); -- 不改动文档正文、历史或保存版本号。
+    `); // 重复启动时保留已有标签。
     const cols = db.prepare('PRAGMA table_info(documents)').all() as Array<Record<string, unknown>>; // 查询现有表字段信息
     const existingCols = new Set<string>(cols.map((c) => String(c.name ?? ''))); // 收集已有列名集合
 
