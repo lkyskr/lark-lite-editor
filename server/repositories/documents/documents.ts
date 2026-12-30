@@ -1,7 +1,7 @@
 /** 负责创建、乐观锁更新和批量迁移，普通文档写入与历史保持原子性。 */
 import { runInTransaction } from '../../db/connection'; // 统一管理文档写事务。
 import { DocumentConflictError, generateId, mapRowObject, type DbDocument } from '../../db/documents'; // 复用节点模型和冲突类型。
-import { assertParent } from './directory'; // 移动时复用目录防环检查。
+import { assertParent, assertValidFolderName } from './directory'; // 移动时复用目录防环与文件夹名称校验。
 import { insertVersionRecord, recordAutoVersionOnUpdate } from './history'; // 用当前事务写入快照。
 
 /**
@@ -21,9 +21,13 @@ export function createDocument(
       : (db.prepare('SELECT MIN(sort_order) AS min_order FROM documents WHERE deleted_at IS NULL AND parent_id = ?').get(targetParentId) as Record<string, unknown> | undefined);
     const initialSortOrder = minOrderRow?.min_order !== null && minOrderRow?.min_order !== undefined ? Number(minOrderRow.min_order) - 1 : null; // 自动计算初始排序权重
     const icons = ['📝', '📄', '📑', '🗒️', '📌', '💡', '🚀', '📚']; // 随机默认文档图标池
+    const rawTitle = input?.title ?? (isFolder ? '新建文件夹' : '无标题文档'); // 读取原始标题或默认名称。
+    const finalTitle = isFolder // 文件夹节点强制校验空名、斜杠与同级重名（DOC-03）。
+      ? assertValidFolderName(db, rawTitle, targetParentId, nodeId) // 校验并规整目录名。
+      : rawTitle; // 普通文档保留原有默认标题逻辑。
     const doc: DbDocument = { // 构造新节点对象
       id: nodeId, // 节点 ID
-      title: input?.title ?? (isFolder ? '新建文件夹' : '无标题文档'), // 默认名称
+      title: finalTitle, // 最终名称
       icon: input?.icon ?? (isFolder ? '📁' : icons[Math.floor(Math.random() * icons.length)]), // 默认图标
       content: isFolder ? '' : (input?.content ?? '<p></p>'), // 文件夹无正文，文档默认空段落
       pinned: Boolean(input?.pinned), // 置顶状态
@@ -94,9 +98,14 @@ export function updateDocument(
       nextParentId = patch.parentId; // 应用新父目录
     } // 父目录更新判断结束
 
+    let nextTitle = patch.title !== undefined ? patch.title : existing.title; // 默认沿用或替换标题。
+    if (existing.isFolder && (patch.title !== undefined || patch.parentId !== undefined)) { // 文件夹重命名或跨目录移动时校验空名、斜杠与同级重名（DOC-03）。
+      nextTitle = assertValidFolderName(db, nextTitle, nextParentId, existing.id); // 校验并规整目录名。
+    }
+
     const nextDoc: DbDocument = { // 合并更新字段
       id: existing.id, // 保留 ID
-      title: patch.title !== undefined ? patch.title : existing.title, // 更新或保留标题
+      title: nextTitle, // 更新或保留标题
       icon: patch.icon !== undefined ? patch.icon : existing.icon, // 更新或保留图标
       content: patch.content !== undefined ? patch.content : existing.content, // 更新或保留正文
       pinned: patch.pinned !== undefined ? patch.pinned : existing.pinned, // 更新或保留置顶状态

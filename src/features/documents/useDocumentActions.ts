@@ -565,6 +565,30 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
   }
 
   /**
+   * 校验文件夹名称是否合法且在同级目录下不重名（DOC-03）。
+   * @param rawName 用户输入的原始名称。
+   * @param parentId 目标父目录编号，null 表示根目录。
+   * @param excludeId 可选排除的自身节点编号（重命名场景）。
+   * @returns 校验失败时返回中文提示，合法时返回 null。
+   */
+  function validateFolderName(rawName: string, parentId: string | null, excludeId?: string): string | null {
+    const trimmed = rawName.trim(); // 去除首尾空白。
+    if (trimmed.length === 0) { // 拦截空白名称。
+      return '文件夹名称不能为空'; // 返回空名提示。
+    }
+    if (/[\\/]/.test(trimmed)) { // 拦截正斜杠与反斜杠。
+      return '文件夹名称不能包含斜杠（/ 或 \\）'; // 返回非法字符提示。
+    }
+    const duplicated = documents.value.some((item) => { // 检查同级是否已有同名文件夹。
+      return item.isFolder && item.parentId === parentId && item.id !== excludeId && item.title.trim() === trimmed; // 仅比对同级目录节点。
+    });
+    if (duplicated) { // 命中同级重名。
+      return `同级目录下已存在名为「${trimmed}」的文件夹`; // 返回重名提示。
+    }
+    return null; // 全部校验通过。
+  }
+
+  /**
    * 在指定父目录或根目录下新建文件夹。
    * @param parentId 目标父目录编号，空值表示根目录。
    */
@@ -573,14 +597,19 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
     if (folderName === null) { // 用户取消时直接退出。
       return; // 不执行创建。
     }
-    const trimmed = folderName.trim() || '新建文件夹'; // 兜底默认文件夹名称。
+    const validationError = validateFolderName(folderName, parentId); // 拦截空名、含斜杠或同级重名（DOC-03）。
+    if (validationError) { // 名称不合法时拦截并提示。
+      showMessage(validationError, 'error'); // 展示具体校验原因。
+      return; // 终止创建。
+    }
+    const trimmed = folderName.trim(); // 使用规整后的合法目录名。
     try { // 持久化新文件夹到 SQLite。
       showMessage('创建中...', 'loading'); // 展示创建进度。
       const created = await createDocumentApi({ title: trimmed, isFolder: true, parentId }); // 创建文件夹节点。
       documents.value = [created, ...documents.value]; // 更新目录树列表。
       showMessage('新建文件夹成功', 'success'); // 反馈创建成功。
     } catch (err) { // 创建失败时提示并记录日志。
-      showMessage('新建文件夹失败', 'error'); // 展示失败提示。
+      showMessage(err instanceof Error ? err.message : '新建文件夹失败', 'error'); // 展示服务端返回或默认失败提示。
       console.error('新建文件夹失败:', err); // 打印错误日志。
     }
   }
@@ -592,13 +621,24 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
   async function handleRenameNode(payload: { id: string; title: string }): Promise<void> {
     const { id, title } = payload; // 解构目标编号与新标题。
     const target = documents.value.find((item) => item.id === id); // 查找目标节点。
-    if (target && !target.isFolder) { // 重命名普通文档时置顶左侧历史栏。
+    if (!target) { // 节点不存在时直接退出。
+      return; // 防御性返回。
+    }
+    let nextTitle = title; // 默认使用传入标题。
+    if (target.isFolder) { // 文件夹重命名执行空名、斜杠与同级重名校验（DOC-03）。
+      const validationError = validateFolderName(title, target.parentId, target.id); // 执行目录名校验。
+      if (validationError) { // 校验不通过时拦截并提示。
+        showMessage(validationError, 'error'); // 展示失败原因。
+        return; // 不执行乐观更新与保存。
+      }
+      nextTitle = title.trim(); // 使用规整后的名称。
+    } else { // 重命名普通文档时置顶左侧历史栏。
       openedDocs.recordOpenedDoc(id); // 更新操作顺序。
     }
     documents.value = documents.value.map((item) => { // 乐观更新标题。
-      return item.id === id ? { ...item, title, updatedAt: Date.now() } : item; // 仅修改目标节点。
+      return item.id === id ? { ...item, title: nextTitle, updatedAt: Date.now() } : item; // 仅修改目标节点。
     });
-    saveManager.enqueue(id, { title }); // 纳入按文档隔离的保存队列防止与正文冲突。
+    saveManager.enqueue(id, { title: nextTitle }); // 纳入按文档隔离的保存队列防止与正文冲突。
     await saveManager.flush(id); // 立即冲刷落盘。
   }
 

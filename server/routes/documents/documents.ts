@@ -16,6 +16,7 @@ import { validateImport } from '../../validation/importDocuments'; // 检查请�
 import { migrateDocuments } from '../../services/documents/importDocuments'; // 校验目录关系并提交。
 import { importFile, FileImportError } from '../../services/documents/importFile'; // 独立导入入口提供重试幂等和同名保护。
 import { listBacklinks } from '../../repositories/documents/backlinks'; // 按稳定 ID 查找来源摘要，不返回无关正文。
+import { FolderNameValidationError } from '../../repositories/documents/directory'; // 识别文件夹命名校验失败异常。
 export const documentsRouter = Router(); // 由服务入口统一挂载。
 
 /** GET /api/docs/:id/backlinks：只为有效普通文档提供反向链接摘要分页。 */
@@ -94,6 +95,10 @@ documentsRouter.post('/api/docs', (req: Request, res: Response) => { // 注册�
     const doc = createDocument(body); // 写入 SQLite 并获得新文档
     res.status(201).json({ doc }); // 返回 201 状态与新文档
   } catch (err) { // 异常处理
+    if (err instanceof FolderNameValidationError) { // 目录空名、含斜杠或同级重名返回 400（DOC-03）。
+      res.status(400).json({ error: err.message }); // 返回明确的可操作原因。
+      return; // 终止处理。
+    }
     log('error', '新建文档失败', err); // 仅记录操作与安全错误分类。
     res.status(500).json({ error: '新建文档失败' }); // 返回 500 错误
   } // 异常捕获结束

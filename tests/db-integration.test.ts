@@ -789,3 +789,49 @@ test('F03: 清理前复核图片引用并保存原图备份', async () => {
     temporary.cleanup(); // 清除隔离库和测试副本。
   }
 });
+
+test('DOC-03: 文件夹创建与重命名拦截空名、含斜杠与同级重名，允许跨目录同名并保持子文档归属', async () => {
+  const ctx = createTempDbPath('lark-doc03-'); // 创建本用例独占的隔离数据库目录。
+  try { // 执行目录命名校验回归测试。
+    await initDatabase(ctx.dbPath); // 初始化隔离库。
+    const rootFolder = createDocument({ title: '研发资料', isFolder: true, parentId: null }); // 创建根目录文件夹。
+    const subFolder = createDocument({ title: '接口规范', isFolder: true, parentId: rootFolder.id }); // 创建子目录。
+    const childDoc = createDocument({ title: '鉴权设计', isFolder: false, parentId: subFolder.id }); // 在子目录下建文档。
+
+    assert.throws( // 拦截空白文件夹名。
+      () => createDocument({ title: '   ', isFolder: true, parentId: null }),
+      /文件夹名称不能为空/,
+    );
+    assert.throws( // 拦截正斜杠。
+      () => createDocument({ title: '研发/后端', isFolder: true, parentId: null }),
+      /不能包含斜杠/,
+    );
+    assert.throws( // 拦截反斜杠。
+      () => createDocument({ title: '研发\\前端', isFolder: true, parentId: null }),
+      /不能包含斜杠/,
+    );
+    assert.throws( // 拦截同级重名文件夹。
+      () => createDocument({ title: ' 研发资料 ', isFolder: true, parentId: null }),
+      /已存在/,
+    );
+
+    const sameNameInChild = createDocument({ title: '研发资料', isFolder: true, parentId: rootFolder.id }); // 跨目录允许同名。
+    assert.equal(sameNameInChild.title, '研发资料'); // 校验跨目录同名创建成功。
+
+    assert.throws( // 重命名同样拦截同级重名。
+      () => updateDocument(sameNameInChild.id, { title: '接口规范' }),
+      /已存在/,
+    );
+    assert.throws( // 重命名同样拦截含斜杠。
+      () => updateDocument(rootFolder.id, { title: '新/目录' }),
+      /不能包含斜杠/,
+    );
+
+    const renamedRoot = updateDocument(rootFolder.id, { title: '研发知识库' }); // 合法重命名父目录。
+    assert.equal(renamedRoot?.title, '研发知识库'); // 校验父目录重命名成功。
+    const reloadedDoc = getDocumentById(childDoc.id); // 读取子目录内文档。
+    assert.equal(reloadedDoc?.parentId, subFolder.id, '重命名父目录后子文档归属保持不变'); // 校验归属同步保留。
+  } finally { // 释放数据库与临时目录。
+    ctx.cleanup(); // 清理隔离目录。
+  }
+});
