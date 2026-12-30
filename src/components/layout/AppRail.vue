@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'; // 管理仅属于导航栏的入口显示状态，并跟随统计访问恢复历史项。
 import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
+import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键上下文菜单组件。
 import {
   FileText, // 云文档与已打开文档图标
   CheckSquare, // 任务模块图标
@@ -37,6 +38,7 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
 
 const TASK_STATS_HISTORY_KEY = 'lark_lite_task_stats_history_v1'; // 统计历史入口的本地显示偏好键，不涉及任务数据。
 const taskStatsHistoryVisible = ref(loadTaskStatsHistoryVisible()); // 默认显示以兼容旧版，关闭后刷新仍保持隐藏。
+const historyContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 一级栏历史项右键菜单状态。
 
 /** 读取统计历史入口偏好；浏览器存储不可用时沿用默认显示行为。 */
 function loadTaskStatsHistoryVisible(): boolean {
@@ -69,6 +71,42 @@ function handleCloseTaskStats(): void {
 function handleCloseAllHistory(): void {
   handleCloseTaskStats(); // 先关闭本组件拥有的统计入口。
   emit('close-all-docs'); // 通知工作区清理文档记录，不删除文档。
+}
+
+/**
+ * 在一级栏最近打开文档项上右键时弹出上下文菜单，支持关闭当前记录或关闭全部记录（NAV-04）。
+ * @param doc 当前右键的已打开文档摘要。
+ * @param event 原生右键鼠标事件。
+ */
+function handleOpenDocContextMenu(doc: RailOpenedDoc, event: MouseEvent): void {
+  event.preventDefault(); // 阻止浏览器默认右键菜单。
+  historyContextMenu.value = { // 设置浮层坐标与菜单项。
+    x: event.clientX, // 水平对齐鼠标位置。
+    y: event.clientY, // 垂直对齐鼠标位置。
+    items: [ // 构造关闭单项与批量关闭操作。
+      { // 单项关闭记录。
+        id: 'close-single', // 菜单项标识。
+        label: '关闭此记录', // 菜单文案。
+        icon: X, // 关闭图标。
+        onClick: () => { // 触发单项关闭。
+          emit('close-doc', doc.id); // 通知工作区移除该快捷记录。
+        },
+      },
+      { // 批量清空全部历史记录。
+        id: 'close-all', // 菜单项标识。
+        label: '关闭全部记录', // 菜单文案。
+        icon: ArrowDown, // 清空图标。
+        onClick: () => { // 触发批量关闭。
+          handleCloseAllHistory(); // 清空全部快捷记录而不删除原文档。
+        },
+      },
+    ],
+  };
+}
+
+/** 关闭一级栏历史项右键菜单。 */
+function handleCloseContextMenu(): void {
+  historyContextMenu.value = null; // 清空菜单状态以卸载浮层。
 }
 
 // 重新进入个人仪表盘时恢复历史项；关闭入口不改变激活状态，因此不会立即重新显示。
@@ -126,6 +164,7 @@ watch(() => props.isTaskStatsActive, (active) => {
           v-for="doc in openedDocs"
           :key="doc.id"
           :class="['rail-history-item', { 'is-current': activeModule === 'docs' && activeDocId === doc.id }]"
+          @contextmenu="handleOpenDocContextMenu(doc, $event)"
         >
           <button
             type="button"
@@ -201,5 +240,13 @@ watch(() => props.isTaskStatsActive, (active) => {
         <span v-if="!compact" class="rail-wide-text">收起应用栏</span>
       </button>
     </div>
+
+    <ContextMenu
+      v-if="historyContextMenu"
+      :x="historyContextMenu.x"
+      :y="historyContextMenu.y"
+      :items="historyContextMenu.items"
+      @close="handleCloseContextMenu"
+    />
   </nav>
 </template>

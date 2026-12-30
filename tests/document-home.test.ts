@@ -1,8 +1,10 @@
 /** 云文档主页逻辑单元测试：验证飞书风格相对时间格式化、位置路径计算、页签筛选与多字段排序。 */
 import assert from 'node:assert/strict'; // 使用严格断言。
 import { test } from 'node:test'; // 使用 Node.js 原生测试运行器。
-import { buildHomeDocumentList, formatLarkHomeTime } from '../src/features/documents/homeHelpers'; // 被测模块。
-import type { DocItem } from '../src/types/document'; // 文档节点模型。
+import { ref } from 'vue'; // 引入响应式引用供组合式函数测试。
+import { buildHomeDocumentList, formatLarkHomeTime } from '../src/features/documents/homeHelpers'; // 被测主页工具模块。
+import { MAX_OPENED_DOCS, useOpenedDocs } from '../src/features/documents/useOpenedDocs'; // 被测最近打开文档 Hook。
+import type { DocItem, WorkspaceView } from '../src/types/document'; // 文档节点与视图模型。
 
 /** 构造测试用文档或目录节点。 */
 function createDoc(partial: Partial<DocItem> & Pick<DocItem, 'id' | 'title'>): DocItem {
@@ -74,4 +76,70 @@ test('云文档主页: 页签过滤、位置路径、模板识别与排序正确
     sortDirection: 'asc',
   });
   assert.deepEqual(filteredByFolder.map((row) => row.doc.id), ['d2']); // 精准命中子目录模板文档。
+});
+
+test('NAV-04: 最近打开文档去重置顶、最多保留 6 项且关闭单项和全部不影响原文档', () => {
+  const storageMap = new Map<string, string>(); // 隔离模拟 localStorage 内存存储。
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage; // 备份原有全局存储对象。
+  (globalThis as { localStorage: Storage }).localStorage = { // 注入轻量内存版 localStorage。
+    get length() { // 返回键数量。
+      return storageMap.size; // 读取映射大小。
+    },
+    clear() { // 清空存储。
+      storageMap.clear(); // 清除所有键值。
+    },
+    getItem(key: string) { // 读取单项。
+      return storageMap.has(key) ? (storageMap.get(key) ?? null) : null; // 不存在返回 null。
+    },
+    key(index: number) { // 按下标读取键名。
+      return Array.from(storageMap.keys())[index] ?? null; // 返回对应键或 null。
+    },
+    removeItem(key: string) { // 移除单项。
+      storageMap.delete(key); // 删除键。
+    },
+    setItem(key: string, value: string) { // 写入单项。
+      storageMap.set(key, String(value)); // 保存字符串值。
+    },
+  };
+
+  try { // 执行断言并确保结束后恢复全局存储。
+    const docList = Array.from({ length: 8 }, (_, idx) => { // 构造 8 篇测试文档以验证 6 项上限。
+      return createDoc({ id: `doc-${idx + 1}`, title: `文档 ${idx + 1}` }); // 生成独立编号文档。
+    });
+    const docsRef = ref<DocItem[]>(docList); // 全量目录响应式引用。
+    const activeDocIdRef = ref('doc-1'); // 当前激活文档引用。
+    const activeViewRef = ref<WorkspaceView>('editor'); // 当前处于编辑器视图。
+    const opened = useOpenedDocs(docsRef, activeDocIdRef, activeViewRef); // 创建最近打开 Hook 实例。
+
+    for (const doc of docList) { // 依次打开 8 篇文档。
+      opened.recordOpenedDoc(doc.id); // 记录已打开文档。
+    }
+    assert.equal(opened.railOpenedDocList.value.length, MAX_OPENED_DOCS, '最多保留 6 条最近打开记录'); // 校验上限为 6。
+    assert.deepEqual( // 校验保留的是最近打开的 6 篇且按倒序排列。
+      opened.railOpenedDocList.value.map((item) => item.id),
+      ['doc-8', 'doc-7', 'doc-6', 'doc-5', 'doc-4', 'doc-3'],
+    );
+
+    opened.recordOpenedDoc('doc-5'); // 重新打开列表中已有的 doc-5。
+    assert.equal(opened.railOpenedDocList.value[0].id, 'doc-5', '重新打开后应置顶'); // 校验置顶。
+    assert.equal(opened.railOpenedDocList.value.filter((item) => item.id === 'doc-5').length, 1, '不应重复出现'); // 校验去重。
+
+    let switchedId = ''; // 记录自动切换到的目标文档编号。
+    activeDocIdRef.value = 'doc-5'; // 模拟当前正在编辑 doc-5。
+    opened.handleCloseOpenedDoc('doc-5', (nextId) => { // 关闭当前文档记录。
+      switchedId = nextId; // 记录回调目标。
+    });
+    assert.equal(switchedId, 'doc-8', '关闭当前文档记录后应切换到下一篇'); // 校验自动切换。
+    assert.equal(docsRef.value.some((item) => item.id === 'doc-5'), true, '关闭记录不应删除原文档'); // 校验原文档完好。
+
+    opened.handleCloseAllOpenedDocs(); // 清空全部快捷记录。
+    assert.equal(opened.railOpenedDocList.value.length, 0, '批量关闭后快捷列表应为空'); // 校验清空结果。
+    assert.equal(docsRef.value.length, 8, '批量关闭快捷记录不影响目录中的原文档'); // 校验目录不变。
+  } finally { // 恢复全局 localStorage 引用。
+    if (prevStorage === undefined) { // 原先不存在则删除。
+      delete (globalThis as { localStorage?: Storage }).localStorage; // 清理测试注入。
+    } else { // 原先存在则还原。
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage; // 还原引用。
+    }
+  }
 });

@@ -11,6 +11,9 @@ import {
 /** 左侧历史操作栏已打开文档列表的本地存储键名。 */
 const OPENED_DOCS_STORAGE_KEY = 'lark_lite_opened_docs_v1'; // 与既有版本保持兼容的存储键。
 
+/** 左侧应用栏最近打开文档快捷记录的最大保留条数（NAV-04）。 */
+export const MAX_OPENED_DOCS = 6; // 最多展示并保留最近打开的 6 篇文档。
+
 /**
  * 从 localStorage 读取左侧历史栏记忆的已打开文档编号列表。
  * @returns 有效的文档编号字符串数组。
@@ -27,7 +30,7 @@ function loadOpenedDocIds(): string[] {
     }
     return parsed.filter((id): id is string => { // 仅保留非空字符串编号。
       return typeof id === 'string' && id.length > 0; // 收窄元素类型为有效字符串。
-    });
+    }).slice(0, MAX_OPENED_DOCS); // 启动读取时同步裁剪至最大展示上限。
   } catch { // 解析异常时降级为空列表。
     return []; // 防止异常阻塞工作区启动。
   }
@@ -81,6 +84,9 @@ export function useOpenedDocs(
       const doc = docMap.get(id); // 查找内存中的最新标题。
       if (doc) { // 仅保留仍存在的文档。
         resultList.push({ id: doc.id, title: doc.title }); // 推入结果列表。
+        if (resultList.length >= MAX_OPENED_DOCS) { // 达到最大展示条数时停止收集。
+          break; // 保持左侧快捷区最多 6 项。
+        }
       }
     }
     return resultList; // 返回左侧栏展示列表。
@@ -97,7 +103,7 @@ export function useOpenedDocs(
     if (openedDocIdList.value[0] === docId) { // 已在列表最上方时无需重复写入。
       return; // 避免冗余持久化。
     }
-    const nextList = [docId, ...openedDocIdList.value.filter((id) => id !== docId)]; // 去重并置顶当前文档。
+    const nextList = [docId, ...openedDocIdList.value.filter((id) => id !== docId)].slice(0, MAX_OPENED_DOCS); // 去重置顶并限制最多保留 6 项。
     openedDocIdList.value = nextList; // 更新响应式列表。
     saveOpenedDocIds(nextList); // 同步持久化。
   }
