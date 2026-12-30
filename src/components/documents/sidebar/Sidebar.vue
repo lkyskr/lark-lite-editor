@@ -67,10 +67,10 @@ function saveCollapsedFolderIds(ids: Set<string>): void { // 定义保存折叠�
 } // 保存函数结束
 
 /**
- * 对同级节点排序：置顶优先 -> 手动顺序优先（M06）-> 文件夹优先 -> 最近更新优先
+ * 对同级节点排序（原地排序新建的分组数组，避免二次拷贝）：置顶优先 -> 手动顺序优先（M06）-> 文件夹优先 -> 最近更新优先
  */
 function sortSiblingNodes(nodes: DocItem[]): DocItem[] { // 定义同级排序函数
-  return [...nodes].sort((a, b) => { // 拷贝后排序
+  return nodes.sort((a, b) => { // 原地排序当前分组数组，减少大目录内存分配。
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1; // 置顶优先
     const aHasOrder = typeof a.sortOrder === 'number'; // 节点 A 是否有手动排序权重
     const bHasOrder = typeof b.sortOrder === 'number'; // 节点 B 是否有手动排序权重
@@ -119,16 +119,28 @@ const rootNodes = computed(() => childrenMap.value.get('__ROOT__') ?? []); // �
 const docCount = computed(() => props.documents.filter((d) => !d.isFolder).length); // 普通文档总数
 
 /**
- * 展开指定节点的全部祖先文件夹（从全局搜索跳转文档时自动展开所在目录）
+ * 展开指定节点的全部祖先文件夹（单次合并修改集合与持久化，避免深层目录逐层重复写 localStorage）
  */
 function expandAncestors(nodeId: string): void { // 定义展开祖先链函数
   const target = nodeMap.value.get(nodeId); // 查找节点
   if (!target) return; // 不存在退出
   let cursor = target.parentId; // 从父目录开始上行
-  while (cursor) { // 沿祖先链展开
-    ensureFolderExpanded(cursor); // 展开祖先目录
+  let changed = false; // 标记是否存在实际处于折叠态的祖先目录。
+  let nextSet: Set<string> | null = null; // 仅在确需修改时才惰性拷贝集合。
+  while (cursor) { // 沿祖先链批量收集待展开目录。
+    if (collapsedIds.value.has(cursor)) { // 仅处理当前已折叠的祖先。
+      if (!nextSet) { // 首次发现需展开项时拷贝一次集合。
+        nextSet = new Set(collapsedIds.value); // 创建新集合供单次响应式赋值。
+      }
+      nextSet.delete(cursor); // 标记该祖先展开。
+      changed = true; // 记录存在状态变化。
+    }
     cursor = nodeMap.value.get(cursor)?.parentId ?? null; // 上移一层
   } // 循环结束
+  if (changed && nextSet) { // 仅在确实展开了目录时执行一次状态更新与持久化。
+    collapsedIds.value = nextSet; // 单次触发 Vue 更新。
+    saveCollapsedFolderIds(nextSet); // 单次持久化折叠状态。
+  }
 } // 展开祖先链结束
 
 const treeList = ref<HTMLElement | null>(null); // 保存当前侧栏的滚动容器，关闭侧栏后由 Vue 清空。

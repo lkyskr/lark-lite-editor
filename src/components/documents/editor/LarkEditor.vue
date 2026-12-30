@@ -53,6 +53,7 @@ import {
 import { useImageUploads } from '@/features/documents/editor/useImageUploads'; // 两个图片入口共享当前文档的上传队列。
 import { parseDocRefHref, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部文档引用解析工具（M09）
 import type { DocItem, OutlineHeading } from '@/types/document'; // 引入文档与大纲类型
+import { countNonWhitespaceChars, extractHeadingsFast, isSameOutline } from '@/features/documents/editor/outlineMetrics'; // 引入 Q09 长文档大纲剪枝与零分配字数统计工具。
 
 const props = defineProps<{ // 定义核心编辑器画布 Props
   doc: DocItem; // 当前激活文档
@@ -75,31 +76,63 @@ const emojiPickerOpen = ref(false); // 控制顶部文档图标选择浮层开�
 const editorContainerRef = ref<HTMLDivElement | null>(null); // 持有编辑正文容器 DOM 引用
 const editorContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 正文右键菜单状态
 const isSyncingDoc = ref(false); // 切换文档灌入内容期间的静默锁
+const METRICS_REFRESH_DEBOUNCE_MS = 160; // 长文档高频输入时合并大纲与字数刷新的防抖间隔（毫秒）。
+let metricsRefreshTimer: number | null = null; // 延迟刷新大纲与字数的定时器句柄。
+let lastEmittedOutline: OutlineHeading[] = []; // 缓存上次派发的大纲快照，内容未变时跳过重绘。
+let lastEmittedWordCount = -1; // 缓存上次派发的字数，未变化时不重复触发更新。
 
 /**
- * 从 ProseMirror 文档树提取全部 H1~H3 标题生成大纲
+ * 取消尚未触发的大纲与字数防抖定时器，无返回值。
+ */
+function clearMetricsRefreshTimer(): void {
+  if (metricsRefreshTimer !== null) { // 存在待执行定时器时清理。
+    window.clearTimeout(metricsRefreshTimer); // 清除定时器避免卸载或切换后回写旧文档。
+    metricsRefreshTimer = null; // 重置句柄。
+  }
+}
+
+/**
+ * 从 ProseMirror 文档树提取全部 H1~H3 标题生成大纲（启用子树剪枝跳过段落、表格与代码块内部）。
  */
 function extractHeadings(instance: CoreEditor): OutlineHeading[] { // 定义标题提取函数
-  const list: OutlineHeading[] = []; // 结果数组
-  instance.state.doc.descendants((node, pos) => { // 遍历文档节点树
-    if (node.type.name === 'heading' && node.attrs.level <= 3) { // 仅收集一至三级标题
-      list.push({ // 推入大纲项
-        id: `heading_${pos}_${node.attrs.level}`, // 唯一 Key
-        level: Number(node.attrs.level), // 标题级别
-        text: node.textContent.trim(), // 标题纯文本
-        pos, // 文档位置
-      }); // 推入结束
-    } // 标题判断结束
-  }); // 遍历结束
-  return list; // 返回大纲数组
+  return extractHeadingsFast(instance.state.doc); // 使用剪枝版大纲提取器降低长文档遍历开销。
 } // 提取函数结束
 
 /**
- * 统计文档正文非空白字符数
+ * 统计文档正文非空白字符数（零额外字符串分配）。
  */
 function countCharacters(instance: CoreEditor): number { // 定义字数统计函数
-  return instance.state.doc.textContent.replace(/\s+/g, '').length; // 过滤空白符计数
+  return countNonWhitespaceChars(instance.state.doc.textContent); // 线性扫描非空白字符。
 } // 统计函数结束
+
+/**
+ * 立即同步大纲与字数统计到父组件，force 为真时跳过快照去重（用于切换文档）。
+ */
+function emitMetricsNow(instance: CoreEditor, force = false): void {
+  const nextHeadings = extractHeadings(instance); // 提取最新大纲。
+  if (force || !isSameOutline(lastEmittedOutline, nextHeadings)) { // 仅在大纲实际变更或强制刷新时派发。
+    lastEmittedOutline = nextHeadings; // 更新缓存快照。
+    emit('outline-change', nextHeadings); // 通知更新右侧大纲面板。
+  }
+  const nextWordCount = countCharacters(instance); // 计算最新字数。
+  if (force || nextWordCount !== lastEmittedWordCount) { // 仅在字数变化或强制刷新时派发。
+    lastEmittedWordCount = nextWordCount; // 更新缓存字数。
+    emit('word-count-change', nextWordCount); // 通知更新字数显示。
+  }
+}
+
+/**
+ * 高频输入期间防抖合并大纲与字数刷新，降低长文档主线程阻塞。
+ */
+function scheduleMetricsRefresh(instance: CoreEditor): void {
+  clearMetricsRefreshTimer(); // 重置上一次未执行的定时器。
+  metricsRefreshTimer = window.setTimeout(() => { // 160ms 后批量刷新一次。
+    metricsRefreshTimer = null; // 清理已触发句柄。
+    if (!instance.isDestroyed) { // 确保编辑器尚未卸载。
+      emitMetricsNow(instance); // 同步最新大纲与字数。
+    }
+  }, METRICS_REFRESH_DEBOUNCE_MS);
+}
 
 // 无参读取当前文档 ID，返回字符串供队列监听，切换文档时取消旧任务。
 const { uploads, start, run, cancel } = useImageUploads(() => props.doc.id); // uploads 展示任务，start 新建，run 重试，cancel 取消。
@@ -185,8 +218,7 @@ const editor = useEditor({ // 初始化 TipTap Vue 3 编辑器实例
   onUpdate: ({ editor: current }) => { // 正文变更同步上层防抖保存与大纲/字数
     if (isSyncingDoc.value) return; // 切换文档期间静默
     emit('change-content', current.getHTML()); // 同步 HTML
-    emit('outline-change', extractHeadings(current)); // 更新大纲
-    emit('word-count-change', countCharacters(current)); // 更新字数
+    scheduleMetricsRefresh(current); // 防抖合并大纲与字数刷新，避免长文档逐字全树扫描。
   }, // onUpdate 结束
 }); // useEditor 初始化结束
 
@@ -195,8 +227,7 @@ watch( // 编辑器实例就绪时通知父组件并初始化大纲与字数
   (instance) => { // 实例变化回调
     emit('editor-ready', instance ?? null); // 回传实例
     if (instance) { // 存在实例时同步大纲与字数
-      emit('outline-change', extractHeadings(instance)); // 初始大纲
-      emit('word-count-change', countCharacters(instance)); // 初始字数
+      emitMetricsNow(instance, true); // 首次就绪立即刷新大纲与字数。
     } // 判空结束
   }, // 回调结束
   { immediate: true }, // 立即触发一次
@@ -209,15 +240,16 @@ watch( // 切换左侧文档或外部同步（草稿恢复/冲突重载）时静
     if (!instance) return; // 未就绪退出
     const targetHtml = nextContent || '<p></p>'; // 兜底空段落
     if (nextId === prevId && instance.getHTML() === targetHtml) return; // 同文档打字回流内容一致时跳过避免光标跳动
+    clearMetricsRefreshTimer(); // 切换文档前清理旧文档待触发的大纲刷新。
     isSyncingDoc.value = true; // 开启静默同步锁
     instance.chain().setMeta('addToHistory', false).setContent(targetHtml, false).run(); // 异步加载与外部同步不属于用户输入，禁止撤销到加载前的占位正文。
-    emit('outline-change', extractHeadings(instance)); // 刷新大纲
-    emit('word-count-change', countCharacters(instance)); // 刷新字数
+    emitMetricsNow(instance, true); // 切换后立即刷新目标文档大纲与字数。
     isSyncingDoc.value = false; // 释放锁
   }, // 回调结束
 ); // watch 结束
 
 onBeforeUnmount(() => { // 卸载时销毁 TipTap 实例释放内存
+  clearMetricsRefreshTimer(); // 释放未执行的大纲刷新定时器。
   editor.value?.destroy(); // 销毁编辑器
 }); // 生命周期结束
 
