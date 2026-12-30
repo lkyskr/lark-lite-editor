@@ -2,10 +2,15 @@
 import { readJson, request } from './client'; // 引入公共请求与响应解析工具。
 import type {
   AddManualDeviceReqParams,
+  LanConversation,
   LanDevice,
   LanDiagnosticsResInfo,
+  LanMessage,
+  LanMessageKind,
+  LanMessageSearchHit,
   LanNetworkInterface,
   LanSettings,
+  SendLanMessageReqParams,
   UpdateLanDeviceMetaReqParams,
   UpdateLanSettingsReqParams,
 } from '@/types/lan'; // 引入共享局域网类型契约。
@@ -106,4 +111,156 @@ export async function updateLanDeviceMetaApi(
   });
   const data = await readJson<{ device: LanDevice }>(res, '更新联系人资料失败'); // 解析响应。
   return data.device; // 返回最新设备。
+}
+
+/**
+ * 拉取全部未隐藏的局域网会话列表（MSG-01 / MSG-03）。
+ * @returns 会话数组。
+ */
+export async function fetchLanConversationsApi(): Promise<LanConversation[]> {
+  const res = await request('/api/lan/conversations'); // 发起 GET 请求。
+  const data = await readJson<{ conversations: LanConversation[] }>(res, '拉取会话列表失败'); // 解析响应。
+  return data.conversations; // 返回会话数组。
+}
+
+/**
+ * 打开或恢复与指定联系人的私聊会话（保留原历史 MSG-04）。
+ * @param peerDeviceId 目标联系人设备编号。
+ * @returns 会话对象。
+ */
+export async function openDmConversationApi(peerDeviceId: string): Promise<LanConversation> {
+  const res = await request('/api/lan/conversations/dm', { // 发起 POST 请求。
+    method: 'POST', // 创建或恢复。
+    body: JSON.stringify({ peerDeviceId }), // 传入对端 ID。
+  });
+  const data = await readJson<{ conversation: LanConversation }>(res, '打开私聊失败'); // 解析响应。
+  return data.conversation; // 返回会话。
+}
+
+/**
+ * 更新会话的置顶、免打扰、隐藏、未读数或独立草稿（MSG-02 / MSG-03 / MSG-04 / IN-04）。
+ * @param conversationId 会话编号。
+ * @param patch 更新补丁。
+ * @returns 更新后的会话对象。
+ */
+export async function updateLanConversationApi(
+  conversationId: string, // 会话 ID。
+  patch: Partial<Pick<LanConversation, 'pinned' | 'muted' | 'hidden' | 'unreadCount' | 'draft' | 'title' | 'announcement'>>, // 更新字段。
+): Promise<LanConversation> {
+  const res = await request(`/api/lan/conversations/${encodeURIComponent(conversationId)}`, { // 发起 PUT 请求。
+    method: 'PUT', // 更新方法。
+    body: JSON.stringify(patch), // 序列化补丁。
+  });
+  const data = await readJson<{ conversation: LanConversation }>(res, '更新会话状态失败'); // 解析响应。
+  return data.conversation; // 返回最新会话。
+}
+
+/**
+ * 拉取指定会话的本地未删除消息列表。
+ * @param conversationId 会话编号。
+ * @returns 有序消息列表。
+ */
+export async function fetchConversationMessagesApi(conversationId: string): Promise<LanMessage[]> {
+  const res = await request(`/api/lan/conversations/${encodeURIComponent(conversationId)}/messages`); // 发起 GET 请求。
+  const data = await readJson<{ messages: LanMessage[] }>(res, '拉取聊天记录失败'); // 解析响应。
+  return data.messages; // 返回消息列表。
+}
+
+/**
+ * 在指定会话中发送一条消息（IN-02）。
+ * @param conversationId 目标会话编号。
+ * @param params 发送内容与元数据。
+ * @returns 新建消息与更新后的会话。
+ */
+export async function sendConversationMessageApi(
+  conversationId: string, // 目标会话 ID。
+  params: SendLanMessageReqParams, // 消息体。
+): Promise<{ message: LanMessage; conversation: LanConversation }> {
+  const res = await request(`/api/lan/conversations/${encodeURIComponent(conversationId)}/messages`, { // 发起 POST 请求。
+    method: 'POST', // 发送方法。
+    body: JSON.stringify(params), // 序列化消息。
+  });
+  return readJson(res, '发送消息失败'); // 解析响应。
+}
+
+/**
+ * 清空指定会话的本地聊天记录（保留文件传输队列 MSG-04）。
+ * @param conversationId 目标会话编号。
+ */
+export async function clearConversationMessagesApi(conversationId: string): Promise<void> {
+  const res = await request(`/api/lan/conversations/${encodeURIComponent(conversationId)}/messages`, { // 发起 DELETE 请求。
+    method: 'DELETE', // 清空方法。
+  });
+  await readJson(res, '清空聊天记录失败'); // 校验响应。
+}
+
+/**
+ * 切换单条消息的点赞状态（MSG-07）。
+ * @param messageId 目标消息编号。
+ * @returns 更新后的消息对象。
+ */
+export async function toggleMessageLikeApi(messageId: string): Promise<LanMessage> {
+  const res = await request(`/api/lan/messages/${encodeURIComponent(messageId)}/like`, { method: 'POST' }); // 发起 POST 请求。
+  const data = await readJson<{ message: LanMessage }>(res, '点赞操作失败'); // 解析响应。
+  return data.message; // 返回最新消息。
+}
+
+/**
+ * 切换单条消息的收藏状态（MSG-07）。
+ * @param messageId 目标消息编号。
+ * @returns 更新后的消息对象。
+ */
+export async function toggleMessageFavoriteApi(messageId: string): Promise<LanMessage> {
+  const res = await request(`/api/lan/messages/${encodeURIComponent(messageId)}/favorite`, { method: 'POST' }); // 发起 POST 请求。
+  const data = await readJson<{ message: LanMessage }>(res, '收藏操作失败'); // 解析响应。
+  return data.message; // 返回最新消息。
+}
+
+/**
+ * 撤回本人发送的非文件消息（MSG-10）。
+ * @param messageId 目标消息编号。
+ * @returns 撤回后的消息对象。
+ */
+export async function recallLanMessageApi(messageId: string): Promise<LanMessage> {
+  const res = await request(`/api/lan/messages/${encodeURIComponent(messageId)}/recall`, { method: 'POST' }); // 发起 POST 请求。
+  const data = await readJson<{ message: LanMessage }>(res, '撤回消息失败'); // 解析响应。
+  return data.message; // 返回撤回后消息。
+}
+
+/**
+ * 本地删除单条消息记录（MSG-10）。
+ * @param messageId 目标消息编号。
+ */
+export async function deleteLocalLanMessageApi(messageId: string): Promise<void> {
+  const res = await request(`/api/lan/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' }); // 发起 DELETE 请求。
+  await readJson(res, '删除消息失败'); // 校验响应。
+}
+
+/**
+ * 检索跨会话或会话内聊天记录（MSG-05 / MSG-06）。
+ * @param params 检索过滤参数。
+ * @returns 命中结果数组。
+ */
+export async function searchLanMessagesApi(params: {
+  query?: string; // 搜索词。
+  conversationId?: string; // 可选限定会话。
+  kind?: LanMessageKind; // 可选消息类型。
+  favorited?: boolean; // 可选仅收藏。
+}): Promise<LanMessageSearchHit[]> {
+  const searchParams = new URLSearchParams(); // 构造查询串。
+  if (params.query) { // 附加关键词。
+    searchParams.set('q', params.query);
+  }
+  if (params.conversationId) { // 附加会话编号。
+    searchParams.set('conversationId', params.conversationId);
+  }
+  if (params.kind) { // 附加类型。
+    searchParams.set('kind', params.kind);
+  }
+  if (params.favorited) { // 附加收藏过滤。
+    searchParams.set('favorited', '1');
+  }
+  const res = await request(`/api/lan/messages/search?${searchParams.toString()}`); // 发起 GET 请求。
+  const data = await readJson<{ hits: LanMessageSearchHit[] }>(res, '搜索聊天记录失败'); // 解析响应。
+  return data.hits; // 返回命中列表。
 }

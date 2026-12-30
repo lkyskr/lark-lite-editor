@@ -4,6 +4,7 @@ import os from 'node:os'; // 引入系统网卡与主机信息读取工具。
 import type { LanDiagnosticsResInfo, LanNetworkInterface, LanOnlineStatus } from '../../../src/types/lan'; // 引入共享局域网类型。
 import { log } from '../../logger'; // 引入脱敏日志记录器。
 import { getLanSettings, listLanDevices, markStaleDevicesOffline, upsertDiscoveredDevice } from './lanStore'; // 引入设置与设备存储。
+import { flushWaitingMessagesForDevice } from './lanMessages'; // 对端重新上线时解除离线等待消息标记（LAN-05）。
 
 /** 局域网发现协议版本号。 */
 const DISCOVERY_PROTOCOL_VERSION = 1; // 协议版本，用于兼容升级。
@@ -202,6 +203,7 @@ export function startLanDiscovery(): void {
         port: packet.port, // 端口。
         status: packet.status === 'busy' ? 'busy' : 'online', // 状态归一化。
       });
+      flushWaitingMessagesForDevice(packet.deviceId); // 设备上线后解除其私聊中等待上线消息标记（LAN-05）。
       if (packet.type === 'discover' && self.status !== 'invisible') { // 收到探测请求且本机未隐身时单播回复。
         const reply = buildDiscoveryPacket('announce'); // 构造单播响应报文。
         socket.send(reply, rinfo.port, rinfo.address); // 单播返回给请求方。

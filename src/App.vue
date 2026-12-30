@@ -10,7 +10,7 @@ import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; /
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区组件。
 import ReminderToast from '@/components/tasks/modals/ReminderToast.vue'; // 引入右下角站内任务提醒浮窗。
 import type { AppModuleKey, WorkspaceView } from '@/types/document'; // 引入一级应用模块与主工作区视图联合类型。
-import type { LanDevice } from '@/types/lan'; // 引入局域网设备类型。
+import type { LanDevice, LanMessageSearchHit } from '@/types/lan'; // 引入局域网设备与历史检索命中类型。
 import { createDocumentApi, fetchTrashApi } from '@/api/documentApi'; // 引入新建文档与回收站查询接口。
 import { resolveDocRefTarget, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析工具。
 import { useDocuments } from '@/features/documents/useDocuments'; // 引入文档会话与保存队列 Hook。
@@ -25,6 +25,7 @@ import { useTrash } from '@/features/documents/trash/useTrash'; // 引入回收�
 import { useBackup } from '@/features/storage/useBackup'; // 引入本地备份与图库清理 Hook。
 import { useTasks } from '@/features/tasks/useTasks'; // 引入任务与提醒状态 Hook。
 import { useLanWorkbench } from '@/features/lan/useLanWorkbench'; // 引入局域网身份、设置与设备通讯录 Hook。
+import { useLanMessages } from '@/features/lan/useLanMessages'; // 引入局域网私聊会话与消息管理 Hook。
 import { TaskReminderScheduler } from '@/features/tasks/taskReminder'; // 引入工作区级任务提醒调度器。
 import { loadReadingPreference, loadTheme, saveActiveDocId, saveReadingPreference, saveTheme } from '@/utils/preferences/storage'; // 引入界面偏好持久化工具。
 import { isImeKey } from '@/utils/ui/keyboard'; // 引入输入法按键识别工具。
@@ -65,6 +66,7 @@ const DraftRecoveryModal = defineAsyncComponent(() => import('@/components/docum
 const PdfPreviewModal = defineAsyncComponent(() => import('@/components/documents/PdfPreviewModal.vue')); // K07 PDF 分页预览按需加载。
 const SettingsWorkspace = defineAsyncComponent(() => import('@/components/settings/SettingsWorkspace.vue')); // 首次进入设置模块时按需加载。
 const ContactsWorkspace = defineAsyncComponent(() => import('@/components/contacts/ContactsWorkspace.vue')); // 首次进入通讯录模块时按需加载。
+const MessagesWorkspace = defineAsyncComponent(() => import('@/components/messages/MessagesWorkspace.vue')); // 首次进入消息模块时按需加载。
 
 // -------------------- 跨模块工作区基础状态 --------------------
 
@@ -99,6 +101,27 @@ async function handleAddManualLanDevice(
   if (created) { // 成功创建后通知打开名片。
     onCreated(created); // 派发给通讯录组件选中。
   }
+}
+
+// 局域网消息与会话状态管理器（阶段 C）。
+const lanMessages = useLanMessages(); // 初始化会话与消息管理 Hook。
+
+/** 从通讯录名片点击「发消息」跳转到与该同事的私聊会话（LAN-02 / MSG-04）。 */
+async function handleStartChatWithDevice(device: LanDevice): Promise<void> {
+  await handleSwitchAppModule('messages'); // 切入消息模块。
+  if (activeView.value !== 'messages') { // 切页被文档保存失败拦截时中止。
+    return; // 留在原页。
+  }
+  await lanMessages.openDmWithDevice(device.deviceId); // 打开或恢复私聊会话。
+}
+
+/** 供消息工作区调用的历史消息防抖检索回调（MSG-05）。 */
+async function handleSearchLanHistory(
+  query: string, // 搜索关键词。
+  cb: (hits: LanMessageSearchHit[]) => void, // 命中结果回调。
+): Promise<void> {
+  const hits = await lanMessages.searchMessages({ query }); // 调用后端检索。
+  cb(hits); // 返回给消息侧栏渲染。
 }
 
 // 首屏连接本地 SQLite 服务的加载态。
@@ -892,6 +915,7 @@ onMounted(async () => {
     loadError.value = null; // 清除连接异常提示。
     await refreshTasksData(); // 拉取任务与清单数据。
     void initLanWorkbench(); // 异步初始化局域网身份、网卡与设备通讯录，不阻塞首屏文档展示。
+    void lanMessages.refreshConversations(); // 异步拉取会话列表与未读角标。
     taskClockTimer = window.setInterval(() => { // 定时刷新任务时间基准。
       taskNowMs.value = Date.now(); // 跨截止时刻自动刷新列表与仪表盘。
     }, TASK_CLOCK_INTERVAL_MS);
@@ -923,6 +947,7 @@ onBeforeUnmount(() => {
     window.clearInterval(taskClockTimer); // 清除定时器防止泄漏。
   }
   taskReminderScheduler?.dispose(); // 停止工作区级提醒调度器。
+  lanMessages.dispose(); // 清理消息草稿防抖定时器。
   saveManager.dispose(); // 清理防抖保存队列定时器。
 });
 </script>
@@ -985,6 +1010,7 @@ onBeforeUnmount(() => {
       :is-task-stats-active="activeView === 'tasks' && taskSubTab === 'dashboard' && taskScope === 'mine'"
       :compact="narrowEditor || railCompact"
       :opened-docs="openedDocs.railOpenedDocList.value"
+      :unread-message-count="lanMessages.totalUnreadCount.value"
       :profile-name="lanSettings?.displayName"
       :profile-status="lanSettings?.status"
       @select-module="handleSwitchAppModule"
@@ -1079,19 +1105,42 @@ onBeforeUnmount(() => {
         @scan="scanLanDevices"
         @add-manual="handleAddManualLanDevice"
         @update-meta="updateLanDeviceMeta"
-        @start-chat="handleSwitchAppModule('messages')"
+        @start-chat="handleStartChatWithDevice"
         @send-file="handleSwitchAppModule('files')"
         @view-shares="handleSwitchAppModule('files')"
       />
 
+      <MessagesWorkspace
+        v-else-if="activeView === 'messages'"
+        :conversation-list="lanMessages.conversationList.value"
+        :active-conversation="lanMessages.activeConversation.value"
+        :message-list="lanMessages.currentMessageList.value"
+        :messages-loading="lanMessages.messagesLoading.value"
+        :draft-map="lanMessages.draftMap.value"
+        :scroll-top-map="lanMessages.scrollTopMap.value"
+        :highlight-message-id="lanMessages.highlightMessageId.value"
+        :device-list="lanDeviceList"
+        :local-ip="lanActiveLocalIp"
+        :sidebar-open="messagesSidebarOpen"
+        @select-conversation="lanMessages.selectConversation"
+        @update-draft="lanMessages.setConversationDraft"
+        @update-scroll="lanMessages.setConversationScrollTop"
+        @send-message="lanMessages.sendMessage"
+        @patch-conversation="lanMessages.patchConversation"
+        @clear-history="lanMessages.clearConversationHistory"
+        @toggle-like="lanMessages.toggleLike"
+        @toggle-favorite="lanMessages.toggleFavorite"
+        @recall-message="lanMessages.recallMessage"
+        @delete-message="lanMessages.deleteMessage"
+        @search-history="handleSearchLanHistory"
+      />
+
       <section
-        v-else-if="activeView === 'messages' || activeView === 'files'"
+        v-else-if="activeView === 'files'"
         class="lark-status-screen"
         :aria-label="activeModule"
       >
-        <span>
-          {{ activeView === 'messages' ? '局域网消息模块就绪中…' : '局域网文件直传与共享模块就绪中…' }}
-        </span>
+        <span>局域网文件直传与共享模块就绪中…</span>
       </section>
 
       <TasksWorkspace

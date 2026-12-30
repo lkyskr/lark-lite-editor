@@ -1,0 +1,1272 @@
+<script setup lang="ts">
+/** 局域网消息主工作区：覆盖私聊会话管理、分类过滤、独立草稿、输入法保护、快捷键切换、消息操作、历史检索定位与阅读位置记忆（阶段 C）。 */
+import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API。
+import {
+  ArrowDown, // 回到最新消息按钮图标。
+  BellOff, // 免打扰图标。
+  Bookmark, // 收藏消息图标。
+  Copy, // 复制消息图标。
+  Maximize2, // 展开长文输入框图标。
+  Minimize2, // 收起长文输入框图标。
+  Pin, // 置顶图标。
+  Reply, // 引用回复图标。
+  RotateCcw, // 撤回消息图标。
+  Search, // 搜索图标。
+  Send, // 发送图标。
+  ThumbsUp, // 点赞图标。
+  Trash2, // 删除/清空图标。
+  X, // 取消引用图标。
+} from 'lucide-vue-next'; // 引入 Lucide 图标库。
+import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
+import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
+import type {
+  LanConversation,
+  LanDevice,
+  LanMessage,
+  LanMessageReplyMeta,
+  LanMessageSearchHit,
+  SendLanMessageReqParams,
+} from '@/types/lan'; // 引入共享消息与设备类型。
+import { isImeKey } from '@/utils/ui/keyboard'; // 输入法选词保护工具（IN-02）。
+import { showMessage } from '@/utils/ui/message'; // 轻量消息提示。
+
+/** 会话列表一级分类（MSG-01）。 */
+type ConversationFilterKey = 'all' | 'unread' | 'group' | 'file'; // 全部 / 未读 / 群聊 / 文件。
+
+/** 发送快捷键模式（IN-03）。 */
+type SendHotkeyMode = 'enter' | 'ctrl_enter'; // Enter 发送 或 Ctrl+Enter 发送。
+
+/** 消息工作区接收的只读状态。 */
+const props = defineProps<{
+  conversationList: LanConversation[]; // 全量未隐藏会话列表。
+  activeConversation: LanConversation | null; // 当前激活会话。
+  messageList: LanMessage[]; // 当前会话消息列表。
+  messagesLoading: boolean; // 消息加载态。
+  draftMap: Record<string, string>; // 按会话隔离的草稿字典。
+  scrollTopMap: Record<string, number>; // 按会话隔离的阅读滚动位置。
+  highlightMessageId: string; // 搜索定位需要高亮的消息编号。
+  deviceList: LanDevice[]; // 通讯录设备列表（用于展示对端 IP 检索与状态）。
+  localIp: string; // 本机当前生效 IPv4（SET-02 联动）。
+  sidebarOpen: boolean; // 独立会话侧栏展开态（NAV-02）。
+}>();
+
+/** 消息工作区向上派发的业务事件。 */
+const emit = defineEmits<{
+  (event: 'select-conversation', id: string, highlightMsgId?: string): void; // 选中会话并可选定位消息。
+  (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
+  (event: 'update-scroll', conversationId: string, top: number): void; // 记忆滚动位置。
+  (event: 'send-message', params: SendLanMessageReqParams): void; // 发送消息。
+  (event: 'patch-conversation', id: string, patch: Partial<Pick<LanConversation, 'pinned' | 'muted' | 'hidden' | 'unreadCount'>>): void; // 更新会话状态。
+  (event: 'clear-history', id: string): void; // 清空会话聊天记录。
+  (event: 'toggle-like', messageId: string): void; // 切换点赞。
+  (event: 'toggle-favorite', messageId: string): void; // 切换收藏。
+  (event: 'recall-message', messageId: string): void; // 撤回本人消息。
+  (event: 'delete-message', messageId: string): void; // 本地删除消息。
+  (event: 'search-history', query: string, cb: (hits: LanMessageSearchHit[]) => void): void; // 检索历史消息。
+}>();
+
+// 左侧会话分类页签（MSG-01）。
+const activeFilter = ref<ConversationFilterKey>('all'); // 默认全部。
+
+// 左侧搜索关键词（按联系人、IP 或历史消息正文检索 MSG-05）。
+const sidebarSearch = ref(''); // 默认为空。
+
+// 历史正文搜索命中结果（MSG-05）。
+const historySearchHits = ref<LanMessageSearchHit[]>([]); // 输入关键词时防抖拉取。
+
+// 输入框是否处于展开长文模式（IN-01）。
+const composerExpanded = ref(false); // 默认单行自适应。
+
+// 当前发送快捷键模式（IN-03）。
+const sendHotkeyMode = ref<SendHotkeyMode>('enter'); // 默认 Enter 发送，Shift+Enter 换行。
+
+// 当前引用回复的目标消息摘要（MSG-07）。
+const replyingTo = ref<LanMessageReplyMeta | null>(null); // 发送后清空，引用时保留草稿。
+
+// 右键上下文菜单状态（会话行与消息气泡共用）。
+const contextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 浮层状态。
+
+// 消息滚动容器引用（MSG-11）。
+const messageListRef = ref<HTMLElement | null>(null); // 用于读取与恢复 scrollTop。
+
+// 输入框 DOM 引用（用于自适应增高与聚焦）。
+const composerTextareaRef = ref<HTMLTextAreaElement | null>(null); // 绑定 textarea。
+
+// 是否离底部较远以展示「回到最新消息」浮标（MSG-11）。
+const showScrollToBottom = ref(false); // 距离底部超过 160px 显示。
+
+// 防抖检索定时器。
+let searchDebounceTimer: ReturnType<typeof setTimeout> | null = null; // 侧栏历史搜索防抖。
+
+// 设备编号到设备对象的快速查找表。
+const deviceMap = computed<Map<string, LanDevice>>(() => {
+  return new Map(props.deviceList.map((item) => [item.deviceId, item])); // 构建映射表。
+});
+
+// 当前会话输入框绑定的独立草稿文本（IN-04）。
+const currentDraft = computed<string>({
+  get() { // 读取当前激活会话的草稿。
+    const id = props.activeConversation?.id; // 当前会话 ID。
+    return id ? (props.draftMap[id] ?? '') : ''; // 严格按会话隔离。
+  },
+  set(nextText: string) { // 写入当前激活会话草稿。
+    const id = props.activeConversation?.id; // 当前会话 ID。
+    if (id) { // 仅更新当前会话草稿。
+      emit('update-draft', id, nextText); // 派发给 Hook 缓存并防抖落库。
+    }
+  },
+});
+
+// 过滤后的左侧会话列表（MSG-01 / MSG-05）。
+const visibleConversations = computed<LanConversation[]>(() => {
+  const q = sidebarSearch.value.trim().toLowerCase(); // 规范化关键词。
+  return props.conversationList.filter((conv) => { // 逐条过滤分类与搜索词。
+    if (activeFilter.value === 'unread' && conv.unreadCount <= 0) { // 未读分类。
+      return false; // 过滤已读。
+    }
+    if (activeFilter.value === 'group' && conv.kind !== 'group') { // 群聊分类。
+      return false; // 过滤非群聊。
+    }
+    if (activeFilter.value === 'file' && !conv.hasFiles) { // 文件分类（按历史是否含文件，不受最后一条消息限制 MSG-01）。
+      return false; // 过滤无文件会话。
+    }
+    if (!q) { // 无搜索词直接通过。
+      return true; // 显示。
+    }
+    const peer = conv.peerDeviceId ? deviceMap.value.get(conv.peerDeviceId) : undefined; // 读取对端设备以匹配 IP 与原名。
+    return (
+      conv.title.toLowerCase().includes(q) // 匹配会话标题。
+      || conv.lastMessagePreview.toLowerCase().includes(q) // 匹配最近摘要。
+      || (peer?.ip.toLowerCase().includes(q) ?? false) // 匹配对端 IP（MSG-05）。
+      || (peer?.displayName.toLowerCase().includes(q) ?? false) // 匹配对端原名。
+    );
+  });
+});
+
+// 当前快捷键模式的提示文案（IN-03）。
+const hotkeyHintText = computed<string>(() => {
+  return sendHotkeyMode.value === 'enter'
+    ? 'Enter 发送 · Shift+Enter 换行' // 默认模式提示。
+    : 'Ctrl+Enter 发送 · Enter 换行'; // 切换模式提示。
+});
+
+// 监听侧栏搜索词，防抖触发历史正文检索（MSG-05）。
+watch(sidebarSearch, (val) => {
+  if (searchDebounceTimer) { // 清除旧防抖。
+    clearTimeout(searchDebounceTimer); // 清理。
+    searchDebounceTimer = null; // 置空。
+  }
+  const trimmed = val.trim(); // 去除首尾空白。
+  if (!trimmed) { // 空词立即清空历史命中。
+    historySearchHits.value = []; // 清空。
+    return; // 结束。
+  }
+  searchDebounceTimer = setTimeout(() => { // 200ms 防抖查询历史正文。
+    emit('search-history', trimmed, (hits) => { // 请求后端检索。
+      historySearchHits.value = hits; // 展示历史命中摘要。
+    });
+  }, 200);
+});
+
+// 切换会话或消息列表更新后，恢复阅读位置或定位搜索高亮消息（MSG-05 / MSG-11）。
+watch(
+  [() => props.activeConversation?.id ?? '', () => props.messageList.length, () => props.highlightMessageId],
+  async ([convId, _len, targetMsgId], [prevConvId]) => {
+    await nextTick(); // 等待消息 DOM 渲染完成。
+    const container = messageListRef.value; // 获取滚动容器。
+    if (!container || !convId) { // 未挂载时忽略。
+      return; // 结束。
+    }
+    if (targetMsgId) { // 存在检索定位目标时滚动到该消息并高亮（MSG-05）。
+      const targetEl = container.querySelector(`[data-message-id="${targetMsgId}"]`) as HTMLElement | null; // 查找目标气泡。
+      if (targetEl) { // 定位到视口中央。
+        targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' }); // 平滑滚动定位。
+        return; // 结束。
+      }
+    }
+    if (convId !== prevConvId) { // 切换会话时恢复原阅读位置，首次进入滚至底部（MSG-11）。
+      const savedTop = props.scrollTopMap[convId]; // 读取记忆位置。
+      if (savedTop !== undefined) { // 恢复上次阅读高度。
+        container.scrollTop = savedTop; // 精准恢复。
+      } else { // 首次进入滚至底部。
+        container.scrollTop = container.scrollHeight; // 定位最新消息。
+      }
+      updateScrollBottomIndicator(); // 刷新回到最新按钮状态。
+    }
+  },
+);
+
+/**
+ * 格式化消息时间为简短本地时分或月日。
+ * @param timestamp 毫秒级时间戳。
+ * @returns 可读时间文本。
+ */
+function formatMsgTime(timestamp: number): string {
+  if (!timestamp) { // 无效时间返回空。
+    return ''; // 空串。
+  }
+  const d = new Date(timestamp); // 构造日期对象。
+  const now = new Date(); // 当前时间。
+  const hh = String(d.getHours()).padStart(2, '0'); // 两位小时。
+  const mm = String(d.getMinutes()).padStart(2, '0'); // 两位分钟。
+  if (d.toDateString() === now.toDateString()) { // 当天仅显示时分。
+    return `${hh}:${mm}`; // 时分。
+  }
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`; // 跨天显示月/日 时:分。
+}
+
+/**
+ * 刷新“回到最新消息”浮标可见状态并记忆滚动位置（MSG-11）。
+ */
+function updateScrollBottomIndicator(): void {
+  const container = messageListRef.value; // 获取滚动容器。
+  if (!container || !props.activeConversation) { // 无容器忽略。
+    return; // 结束。
+  }
+  const distanceToBottom = container.scrollHeight - container.scrollTop - container.clientHeight; // 计算距底部像素。
+  showScrollToBottom.value = distanceToBottom > 160; // 距底部超 160px 显示快捷入口。
+  emit('update-scroll', props.activeConversation.id, container.scrollTop); // 持久化当前会话阅读位置。
+}
+
+/**
+ * 点击“最新消息”按钮平滑滚动至底部（MSG-11）。
+ */
+function handleScrollToBottom(): void {
+  const container = messageListRef.value; // 获取容器。
+  if (!container) { // 防御空值。
+    return; // 结束。
+  }
+  container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' }); // 滚至底部。
+  showScrollToBottom.value = false; // 收起浮标。
+}
+
+/**
+ * 执行发送文本消息校验并派发（IN-02）。
+ */
+function handleSubmitMessage(): void {
+  const raw = currentDraft.value; // 读取当前会话草稿。
+  if (!raw.trim()) { // 纯空白不可发送（IN-02）。
+    showMessage('不能发送空白消息', 'info'); // 温和提示。
+    return; // 拦截空白。
+  }
+  const meta = replyingTo.value ? { replyTo: replyingTo.value } : undefined; // 附带引用上下文。
+  emit('send-message', { kind: 'text', content: raw, meta }); // 提交发送。
+  replyingTo.value = null; // 发送后清空引用条。
+  void nextTick(() => { // 发送后滚至最新消息。
+    handleScrollToBottom(); // 定位新发出消息。
+  });
+}
+
+/**
+ * 处理输入框键盘事件：严格保护中文输入法选词，按当前快捷键模式决定换行或发送（IN-02 / IN-03）。
+ * @param event 原生键盘事件。
+ */
+function handleComposerKeydown(event: KeyboardEvent): void {
+  if (isImeKey(event)) { // 中文输入法选词期间绝不误发（IN-02）。
+    return; // 交还输入法。
+  }
+  if (event.key !== 'Enter') { // 非回车键交由原生输入。
+    return; // 放行。
+  }
+  if (sendHotkeyMode.value === 'enter') { // 模式一：Enter 发送，Shift+Enter 换行。
+    if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { // 纯 Enter 触发发送。
+      event.preventDefault(); // 阻止换行。
+      handleSubmitMessage(); // 执行发送。
+    }
+    return; // Shift+Enter 保留原生换行。
+  }
+  if (event.ctrlKey || event.metaKey) { // 模式二：Ctrl/Cmd+Enter 发送，Enter 换行。
+    event.preventDefault(); // 阻止默认行为。
+    handleSubmitMessage(); // 执行发送。
+  }
+}
+
+/**
+ * 复制消息纯文本，剪贴板受限时给出可选中文本兜底提示（MSG-07）。
+ * @param text 待复制正文。
+ */
+async function handleCopyMessageText(text: string): Promise<void> {
+  try { // 调用剪贴板接口。
+    await navigator.clipboard.writeText(text); // 写入剪贴板。
+    showMessage('已复制消息文本', 'success'); // 成功提示。
+  } catch { // 受限环境降级提示。
+    showMessage(`复制受限，请手动复制：${text.slice(0, 40)}`, 'info'); // 降级说明。
+  }
+}
+
+/**
+ * 打开左侧会话行的右键管理菜单（置顶、免打扰、标为未读/已读、移除会话、清空记录 MSG-02/03/04）。
+ * @param conv 目标会话对象。
+ * @param event 原生鼠标右键事件。
+ */
+function handleOpenConversationMenu(conv: LanConversation, event: MouseEvent): void {
+  event.preventDefault(); // 阻止默认菜单。
+  contextMenu.value = { // 组装会话右键菜单。
+    x: event.clientX, // 水平坐标。
+    y: event.clientY, // 垂直坐标。
+    items: [
+      {
+        id: 'pin',
+        label: conv.pinned ? '取消置顶' : '置顶会话',
+        icon: Pin,
+        onClick: () => emit('patch-conversation', conv.id, { pinned: !conv.pinned }),
+      },
+      {
+        id: 'mute',
+        label: conv.muted ? '关闭免打扰' : '设为免打扰',
+        icon: BellOff,
+        onClick: () => emit('patch-conversation', conv.id, { muted: !conv.muted }),
+      },
+      {
+        id: 'unread',
+        label: conv.unreadCount > 0 ? '标为已读' : '标为未读',
+        onClick: () => emit('patch-conversation', conv.id, { unreadCount: conv.unreadCount > 0 ? 0 : 1 }),
+      },
+      { type: 'divider', id: 'div-conv' },
+      {
+        id: 'clear',
+        label: '清空聊天记录',
+        icon: Trash2,
+        danger: true,
+        onClick: () => emit('clear-history', conv.id),
+      },
+      {
+        id: 'hide',
+        label: '从列表移除会话',
+        onClick: () => emit('patch-conversation', conv.id, { hidden: true }),
+      },
+    ],
+  };
+}
+
+/**
+ * 打开单条消息气泡的右键快捷操作菜单（点赞、引用、复制、收藏、撤回、本地删除 MSG-07 / MSG-10）。
+ * @param msg 目标消息对象。
+ * @param event 原生鼠标右键事件。
+ */
+function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
+  if (msg.status === 'recalled') { // 已撤回消息仅支持本地删除。
+    event.preventDefault(); // 阻止默认菜单。
+    contextMenu.value = {
+      x: event.clientX,
+      y: event.clientY,
+      items: [
+        { id: 'del', label: '删除本地记录', icon: Trash2, danger: true, onClick: () => emit('delete-message', msg.id) },
+      ],
+    };
+    return; // 结束。
+  }
+  event.preventDefault(); // 阻止默认菜单。
+  const items: ContextMenuEntry[] = [
+    { id: 'like', label: msg.liked ? '取消点赞' : '点赞', icon: ThumbsUp, onClick: () => emit('toggle-like', msg.id) },
+    {
+      id: 'reply',
+      label: '引用回复',
+      icon: Reply,
+      onClick: () => { // 引用时保留已有草稿内容（MSG-07）。
+        replyingTo.value = {
+          messageId: msg.id,
+          senderName: msg.senderName,
+          preview: msg.content.slice(0, 80) || '[非文本消息]',
+        };
+        composerTextareaRef.value?.focus(); // 聚焦输入框。
+      },
+    },
+    { id: 'copy', label: '复制文本', icon: Copy, onClick: () => void handleCopyMessageText(msg.content) },
+    { id: 'fav', label: msg.favorited ? '取消收藏' : '收藏消息', icon: Bookmark, onClick: () => emit('toggle-favorite', msg.id) },
+  ];
+  if (msg.isSelf && msg.kind !== 'file') { // 仅本人非文件消息提供撤回（MSG-10）。
+    items.push({ id: 'recall', label: '撤回消息', icon: RotateCcw, onClick: () => emit('recall-message', msg.id) });
+  }
+  items.push({ type: 'divider', id: 'div-msg' });
+  items.push({ id: 'del', label: '删除本地记录', icon: Trash2, danger: true, onClick: () => emit('delete-message', msg.id) });
+  contextMenu.value = { x: event.clientX, y: event.clientY, items };
+}
+</script>
+
+<template>
+  <section class="lan-messages-page" aria-label="局域网消息工作区">
+    <!-- 左侧会话列表栏（不随文档/任务目录隐藏 NAV-02） -->
+    <aside v-if="sidebarOpen" class="lan-conv-sidebar" aria-label="会话列表">
+      <div class="lan-conv-top">
+        <div class="lan-conv-title-row">
+          <h2 class="lan-conv-title">消息</h2>
+          <span class="lan-local-ip-tag" :title="`当前绑定网卡 IP：${localIp}`">{{ localIp }}</span>
+        </div>
+        <div class="lan-search-box">
+          <Search :size="14" class="lan-search-icon" />
+          <input
+            v-model="sidebarSearch"
+            type="search"
+            class="lan-search-input"
+            placeholder="搜联系人、IP 或聊天记录…"
+            aria-label="搜索会话或历史消息"
+          />
+        </div>
+        <div class="lan-filter-tabs" role="tablist" aria-label="会话分类">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeFilter === 'all'"
+            :class="['lan-filter-btn', { 'is-active': activeFilter === 'all' }]"
+            @click="activeFilter = 'all'"
+          >
+            全部
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeFilter === 'unread'"
+            :class="['lan-filter-btn', { 'is-active': activeFilter === 'unread' }]"
+            @click="activeFilter = 'unread'"
+          >
+            未读
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeFilter === 'group'"
+            :class="['lan-filter-btn', { 'is-active': activeFilter === 'group' }]"
+            @click="activeFilter = 'group'"
+          >
+            群聊
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeFilter === 'file'"
+            :class="['lan-filter-btn', { 'is-active': activeFilter === 'file' }]"
+            @click="activeFilter = 'file'"
+          >
+            文件
+          </button>
+        </div>
+      </div>
+
+      <div class="lan-conv-scroll">
+        <!-- 历史正文搜索命中区块（MSG-05） -->
+        <div v-if="sidebarSearch.trim() && historySearchHits.length > 0" class="lan-history-hits">
+          <div class="lan-hits-label">聊天记录命中（{{ historySearchHits.length }}）</div>
+          <button
+            v-for="hit in historySearchHits"
+            :key="hit.message.id"
+            type="button"
+            class="lan-hit-row"
+            @click="emit('select-conversation', hit.message.conversationId, hit.message.id)"
+          >
+            <div class="lan-hit-title">
+              <span>{{ hit.conversationTitle }}</span>
+              <small>{{ formatMsgTime(hit.message.createdAt) }}</small>
+            </div>
+            <div class="lan-hit-preview">{{ hit.message.senderName }}：{{ hit.message.content }}</div>
+          </button>
+        </div>
+
+        <!-- 常规会话行列表 -->
+        <div v-if="visibleConversations.length === 0" class="lan-conv-empty">
+          {{ sidebarSearch.trim() ? '没有匹配的会话' : '暂无会话，可从通讯录发起私聊' }}
+        </div>
+        <button
+          v-for="conv in visibleConversations"
+          :key="conv.id"
+          type="button"
+          :class="['lan-conv-row', { 'is-active': activeConversation?.id === conv.id, 'is-pinned': conv.pinned }]"
+          @click="emit('select-conversation', conv.id)"
+          @contextmenu="handleOpenConversationMenu(conv, $event)"
+        >
+          <span class="lan-conv-avatar">
+            {{ conv.title.slice(0, 1) }}
+            <span
+              v-if="conv.unreadCount > 0"
+              :class="['lan-conv-unread', { 'is-muted': conv.muted }]"
+            >
+              {{ conv.muted ? '' : conv.unreadCount > 99 ? '99+' : conv.unreadCount }}
+            </span>
+          </span>
+          <span class="lan-conv-body">
+            <span class="lan-conv-head">
+              <span class="lan-conv-name">
+                <Pin v-if="conv.pinned" :size="11" class="lan-conv-pin-icon" />
+                {{ conv.title }}
+              </span>
+              <span class="lan-conv-time">{{ formatMsgTime(conv.lastMessageAt) }}</span>
+            </span>
+            <span class="lan-conv-sub">
+              <span v-if="draftMap[conv.id]?.trim()" class="lan-draft-tag">[草稿]</span>
+              <span class="lan-conv-preview">{{ draftMap[conv.id]?.trim() || conv.lastMessagePreview || '暂无消息' }}</span>
+              <BellOff v-if="conv.muted" :size="12" class="lan-conv-mute-icon" />
+            </span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 右侧聊天消息流与输入区 -->
+    <div class="lan-chat-main">
+      <div v-if="!activeConversation" class="lan-chat-empty">
+        选择一个会话开始局域网私聊，或使用「文件传输助手」记录备忘
+      </div>
+      <template v-else>
+        <header class="lan-chat-header">
+          <div class="lan-chat-title-group">
+            <h3 class="lan-chat-title">{{ activeConversation.title }}</h3>
+            <span v-if="activeConversation.kind === 'assistant'" class="lan-chat-sub">本机专属备忘与文件传输助手</span>
+            <span v-else-if="activeConversation.peerDeviceId && deviceMap.get(activeConversation.peerDeviceId)" class="lan-chat-sub">
+              {{ deviceMap.get(activeConversation.peerDeviceId)?.ip }} ·
+              {{ deviceMap.get(activeConversation.peerDeviceId)?.status === 'offline' ? '离线（发送后等待上线）' : '在线直连' }}
+            </span>
+          </div>
+          <div class="lan-chat-header-actions">
+            <ActionButton
+              type="button"
+              @click="emit('patch-conversation', activeConversation.id, { pinned: !activeConversation.pinned })"
+            >
+              <Pin :size="13" />
+              <span>{{ activeConversation.pinned ? '取消置顶' : '置顶' }}</span>
+            </ActionButton>
+            <ActionButton
+              type="button"
+              @click="emit('patch-conversation', activeConversation.id, { muted: !activeConversation.muted })"
+            >
+              <BellOff :size="13" />
+              <span>{{ activeConversation.muted ? '取消免打扰' : '免打扰' }}</span>
+            </ActionButton>
+          </div>
+        </header>
+
+        <!-- 消息滚动区 -->
+        <div
+          ref="messageListRef"
+          class="lan-message-scroll"
+          @scroll="updateScrollBottomIndicator"
+        >
+          <div v-if="messagesLoading" class="lan-msg-status-tip">正在加载聊天记录…</div>
+          <div v-else-if="messageList.length === 0" class="lan-msg-status-tip">暂无聊天记录，在下方输入消息开始对话</div>
+          <div
+            v-for="msg in messageList"
+            :key="msg.id"
+            :data-message-id="msg.id"
+            :class="[
+              'lan-msg-item',
+              {
+                'is-self': msg.isSelf,
+                'is-recalled': msg.status === 'recalled',
+                'is-highlighted': highlightMessageId === msg.id,
+              },
+            ]"
+            @contextmenu="handleOpenMessageMenu(msg, $event)"
+          >
+            <div v-if="msg.status === 'recalled'" class="lan-recalled-tip">
+              {{ msg.isSelf ? '你撤回了一条消息' : `${msg.senderName} 撤回了一条消息` }}
+            </div>
+            <div v-else class="lan-bubble-wrap">
+              <div class="lan-msg-meta">
+                <span>{{ msg.senderName }}</span>
+                <span>{{ formatMsgTime(msg.createdAt) }}</span>
+                <span v-if="msg.status === 'waiting_online'" class="lan-waiting-tag">等待上线</span>
+              </div>
+              <div class="lan-bubble">
+                <div v-if="msg.meta.replyTo" class="lan-reply-quote">
+                  <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ msg.meta.replyTo.preview }}
+                </div>
+                <div class="lan-bubble-text">{{ msg.content }}</div>
+                <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
+                  <span v-if="msg.liked" class="lan-mini-badge">👍 已赞</span>
+                  <span v-if="msg.favorited" class="lan-mini-badge">★ 已收藏</span>
+                </div>
+              </div>
+              <div class="lan-bubble-hover-tools">
+                <button type="button" class="lan-hover-btn" title="点赞" @click="emit('toggle-like', msg.id)">
+                  <ThumbsUp :size="12" />
+                </button>
+                <button
+                  type="button"
+                  class="lan-hover-btn"
+                  title="引用回复"
+                  @click="replyingTo = { messageId: msg.id, senderName: msg.senderName, preview: msg.content.slice(0, 80) }"
+                >
+                  <Reply :size="12" />
+                </button>
+                <button type="button" class="lan-hover-btn" title="复制" @click="handleCopyMessageText(msg.content)">
+                  <Copy :size="12" />
+                </button>
+                <button type="button" class="lan-hover-btn" title="收藏" @click="emit('toggle-favorite', msg.id)">
+                  <Bookmark :size="12" />
+                </button>
+                <button
+                  v-if="msg.isSelf && msg.kind !== 'file'"
+                  type="button"
+                  class="lan-hover-btn"
+                  title="撤回"
+                  @click="emit('recall-message', msg.id)"
+                >
+                  <RotateCcw :size="12" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <button
+            v-if="showScrollToBottom"
+            type="button"
+            class="lan-scroll-bottom-btn"
+            @click="handleScrollToBottom"
+          >
+            <ArrowDown :size="13" />
+            <span>最新消息</span>
+          </button>
+        </div>
+
+        <!-- 底部输入栏（IN-01 ~ IN-04） -->
+        <footer :class="['lan-composer', { 'is-expanded': composerExpanded }]">
+          <div v-if="replyingTo" class="lan-reply-bar">
+            <span class="lan-reply-bar-text">回复 {{ replyingTo.senderName }}：{{ replyingTo.preview }}</span>
+            <button type="button" class="lan-reply-close" aria-label="取消引用" @click="replyingTo = null">
+              <X :size="13" />
+            </button>
+          </div>
+          <div class="lan-composer-toolbar">
+            <span class="lan-hotkey-hint">{{ hotkeyHintText }}</span>
+            <div class="lan-composer-right-tools">
+              <button
+                type="button"
+                class="lan-tool-chip"
+                title="切换发送快捷键"
+                @click="sendHotkeyMode = sendHotkeyMode === 'enter' ? 'ctrl_enter' : 'enter'"
+              >
+                {{ sendHotkeyMode === 'enter' ? '切换 Ctrl+Enter 发送' : '切换 Enter 发送' }}
+              </button>
+              <button
+                type="button"
+                class="lan-tool-chip"
+                :title="composerExpanded ? '收起输入框' : '展开长文输入'"
+                @click="composerExpanded = !composerExpanded"
+              >
+                <Minimize2 v-if="composerExpanded" :size="13" />
+                <Maximize2 v-else :size="13" />
+                <span>{{ composerExpanded ? '收起' : '展开' }}</span>
+              </button>
+            </div>
+          </div>
+          <div class="lan-composer-input-row">
+            <textarea
+              ref="composerTextareaRef"
+              v-model="currentDraft"
+              class="lan-composer-textarea"
+              :rows="composerExpanded ? 7 : 2"
+              :placeholder="`发送给 ${activeConversation.title}…`"
+              @keydown="handleComposerKeydown"
+            />
+            <ActionButton
+              type="button"
+              class="is-primary lan-send-btn"
+              :disabled="!currentDraft.trim()"
+              @click="handleSubmitMessage"
+            >
+              <Send :size="14" />
+              <span>发送</span>
+            </ActionButton>
+          </div>
+        </footer>
+      </template>
+    </div>
+
+    <ContextMenu
+      v-if="contextMenu"
+      :x="contextMenu.x"
+      :y="contextMenu.y"
+      :items="contextMenu.items"
+      @close="contextMenu = null"
+    />
+  </section>
+</template>
+
+<style scoped>
+.lan-messages-page {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.lan-conv-sidebar {
+  width: 290px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--border-color);
+  background-color: var(--bg-sidebar);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.lan-conv-top {
+  padding: 14px 12px 10px;
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lan-conv-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lan-conv-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.lan-local-ip-tag {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+}
+
+.lan-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.lan-search-icon {
+  position: absolute;
+  left: 9px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.lan-search-input {
+  width: 100%;
+  padding: 7px 10px 7px 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.lan-search-input:focus {
+  border-color: var(--brand-primary);
+}
+
+.lan-filter-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.lan-filter-btn {
+  padding: 4px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.lan-filter-btn:hover {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.lan-filter-btn.is-active {
+  background-color: var(--bg-active);
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+
+.lan-conv-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.lan-history-hits {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.lan-hits-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+
+.lan-hit-row {
+  width: 100%;
+  border: none;
+  border-radius: 6px;
+  padding: 6px 8px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lan-hit-row:hover {
+  background-color: var(--bg-hover);
+}
+
+.lan-hit-title {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.lan-hit-title small {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.lan-hit-preview {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-conv-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.lan-conv-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.lan-conv-row:hover {
+  background-color: var(--bg-hover);
+}
+
+.lan-conv-row.is-active {
+  background-color: var(--bg-active);
+}
+
+.lan-conv-avatar {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background-color: var(--brand-primary);
+  color: var(--text-on-brand);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lan-conv-unread {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background-color: var(--danger-color);
+  color: var(--text-on-brand);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.lan-conv-unread.is-muted {
+  min-width: 9px;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  top: -2px;
+  right: -2px;
+}
+
+.lan-conv-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lan-conv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lan-conv-name {
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-conv-pin-icon {
+  color: var(--brand-primary);
+  flex-shrink: 0;
+}
+
+.lan-conv-time {
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.lan-conv-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lan-draft-tag {
+  color: var(--danger-color);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.lan-conv-preview {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-conv-mute-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.lan-chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  position: relative;
+}
+
+.lan-chat-empty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.lan-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.lan-chat-title-group {
+  min-width: 0;
+}
+
+.lan-chat-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.lan-chat-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.lan-chat-header-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.lan-message-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  position: relative;
+}
+
+.lan-msg-status-tip {
+  text-align: center;
+  padding: 28px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.lan-msg-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.lan-msg-item.is-self {
+  align-items: flex-end;
+}
+
+.lan-msg-item.is-recalled {
+  align-items: center;
+}
+
+.lan-msg-item.is-highlighted .lan-bubble {
+  outline: 2px solid var(--brand-primary);
+}
+
+.lan-recalled-tip {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: 999px;
+  background-color: var(--bg-sidebar);
+}
+
+.lan-bubble-wrap {
+  max-width: 72%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lan-msg-item.is-self .lan-bubble-wrap {
+  align-items: flex-end;
+}
+
+.lan-msg-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.lan-waiting-tag {
+  color: var(--warning-color);
+  font-weight: 500;
+}
+
+.lan-bubble {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.lan-msg-item.is-self .lan-bubble {
+  background-color: var(--bg-active);
+  border-color: var(--border-color);
+}
+
+.lan-reply-quote {
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--brand-primary);
+  background-color: var(--bg-sidebar);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lan-bubble-badges {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.lan-mini-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background-color: var(--bg-sidebar);
+  color: var(--text-secondary);
+}
+
+.lan-bubble-hover-tools {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.lan-msg-item:hover .lan-bubble-hover-tools {
+  opacity: 1;
+}
+
+.lan-hover-btn {
+  padding: 3px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lan-hover-btn:hover {
+  color: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.lan-scroll-bottom-btn {
+  position: sticky;
+  bottom: 8px;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--brand-primary);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: var(--shadow-popup);
+}
+
+.lan-composer {
+  border-top: 1px solid var(--border-color);
+  padding: 8px 16px 12px;
+  background-color: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lan-reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background-color: var(--bg-sidebar);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.lan-reply-bar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-reply-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+}
+
+.lan-composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lan-hotkey-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.lan-composer-right-tools {
+  display: flex;
+  gap: 6px;
+}
+
+.lan-tool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.lan-tool-chip:hover {
+  color: var(--brand-primary);
+  border-color: var(--brand-primary);
+}
+
+.lan-composer-input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.lan-composer-textarea {
+  flex: 1;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: none;
+  max-height: 220px;
+  overflow-y: auto;
+  outline: none;
+}
+
+.lan-composer-textarea:focus {
+  border-color: var(--brand-primary);
+}
+
+.lan-send-btn {
+  flex-shrink: 0;
+}
+</style>

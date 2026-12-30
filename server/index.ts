@@ -16,6 +16,7 @@ import { backupsRouter } from './routes/storage/backups'; // 备份与恢复。
 import { tasksRouter } from './routes/tasks/tasks'; // 任务与清单。
 import { remindersRouter } from './routes/tasks/reminders'; // 任务提醒。
 import { lanRouter } from './routes/lan/lan'; // 局域网设置、网卡诊断与设备通讯录。
+import { lanMessagesRouter } from './routes/lan/messages'; // 局域网会话、私聊消息与检索。
 import { startLanDiscovery, stopLanDiscovery } from './services/lan/lanNetwork'; // 局域网 UDP 设备发现生命周期。
 
 const app = express(); // 创建 Express 应用实例
@@ -32,6 +33,7 @@ app.use(backupsRouter); // 挂载备份与恢复接口。
 app.use(tasksRouter); // 挂载任务与清单接口。
 app.use(remindersRouter); // 挂载任务提醒接口。
 app.use(lanRouter); // 挂载局域网设置、网卡诊断与设备通讯录接口。
+app.use(lanMessagesRouter); // 挂载局域网会话、消息与历史检索接口。
 
 if (process.env.LARK_CLIENT_DIR) { // 仅桌面宿主显式指定时提供同源前端，保持开发代理行为。
   app.use(express.static(path.resolve(process.env.LARK_CLIENT_DIR))); // 从构建目录提供离线界面，不读取工作目录资源。

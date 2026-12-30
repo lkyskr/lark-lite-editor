@@ -159,3 +159,138 @@ export interface UpdateLanDeviceMetaReqParams {
   /** 屏蔽开关。 */
   blocked?: boolean; // 屏蔽状态。
 }
+
+/** 会话类型枚举（私聊 / 群聊 / 文件传输助手）。 */
+export type LanConversationKind = 'dm' | 'group' | 'assistant'; // 会话分类。
+
+/** 消息内容类型枚举。 */
+export type LanMessageKind = 'text' | 'file' | 'image' | 'task_card' | 'doc_card' | 'merged' | 'broadcast' | 'nudge'; // 支持的全部消息类型。
+
+/** 消息投递状态枚举。 */
+export type LanMessageStatus = 'pending' | 'sending' | 'delivered' | 'waiting_online' | 'failed' | 'recalled'; // 投递状态机。
+
+/** 消息引用上下文摘要（MSG-07）。 */
+export interface LanMessageReplyMeta {
+  /** 被引用消息编号。 */
+  messageId: string; // 原消息 ID。
+  /** 原发送人显示名。 */
+  senderName: string; // 原发送人。
+  /** 原消息文本摘要。 */
+  preview: string; // 截取摘要。
+}
+
+/** 消息扩展元数据（引用、转发、文件任务、图片标注、任务卡、文档卡等）。 */
+export interface LanMessageMeta {
+  /** 可选引用回复的原消息摘要。 */
+  replyTo?: LanMessageReplyMeta; // 引用上下文。
+  /** 是否为转发消息。 */
+  forwarded?: boolean; // 转发标记。
+  /** 关联的文件传输任务编号（阶段 D）。 */
+  transferId?: string; // 传输任务 ID。
+  /** 图片数据地址与可选标注文本（阶段 F）。 */
+  imageUrl?: string; // 图片访问路径或 DataURL。
+  imageCaption?: string; // 图片标注。
+  /** 关联的任务编号与标题/完成态（阶段 F）。 */
+  taskId?: string; // 任务 ID。
+  taskTitle?: string; // 任务标题。
+  taskCompleted?: boolean; // 任务完成状态。
+  /** 关联的云文档编号、标题与分享模式（阶段 F）。 */
+  docId?: string; // 文档 ID。
+  docTitle?: string; // 文档标题。
+  docShareMode?: 'copy' | 'readonly'; // 副本或只读分享。
+  docContentSnapshot?: string; // 副本正文快照。
+  /** 合并转发的多条原始记录摘要（阶段 F）。 */
+  mergedItems?: Array<{ senderName: string; createdAt: number; preview: string }>; // 保序合并明细。
+  /** 提及的成员名称列表（阶段 E）。 */
+  mentions?: string[]; // @ 提及列表。
+}
+
+/** 局域网会话实体模型（MSG-01 ~ MSG-04）。 */
+export interface LanConversation {
+  /** 会话唯一编号（dm:<deviceId> / group:<id> / assistant:self）。 */
+  id: string; // 会话 ID。
+  /** 会话类型。 */
+  kind: LanConversationKind; // 私聊 / 群聊 / 助手。
+  /** 会话展示标题。 */
+  title: string; // 名称。
+  /** 私聊对端设备编号（群聊与助手为空）。 */
+  peerDeviceId: string | null; // 对端设备 ID。
+  /** 群公告文案（群聊专用）。 */
+  announcement: string; // 公告。
+  /** 群成员设备编号列表（群聊专用）。 */
+  memberIds: string[]; // 成员集合。
+  /** 群成员版本号（用于阶段 E 变更同步）。 */
+  memberVersion: number; // 成员版本。
+  /** 是否置顶。 */
+  pinned: boolean; // 置顶标记。
+  /** 是否免打扰（开启后不计入全局未读角标）。 */
+  muted: boolean; // 免打扰标记。
+  /** 是否已从会话列表移除（隐藏不删历史）。 */
+  hidden: boolean; // 隐藏标记。
+  /** 未读消息数。 */
+  unreadCount: number; // 未读计数。
+  /** 会话独立草稿文本（IN-04）。 */
+  draft: string; // 草稿正文。
+  /** 历史消息中是否包含文件类消息（用于 MSG-01「文件」分类筛选）。 */
+  hasFiles: boolean; // 含文件标记。
+  /** 最新一条有效消息预览摘要。 */
+  lastMessagePreview: string; // 摘要文本。
+  /** 最近活动时间戳（毫秒）。 */
+  lastMessageAt: number; // 排序时间。
+  /** 创建时间戳（毫秒）。 */
+  createdAt: number; // 创建时间。
+  /** 更新时间戳（毫秒）。 */
+  updatedAt: number; // 更新时间。
+}
+
+/** 局域网单条消息实体模型（MSG-05 ~ MSG-11）。 */
+export interface LanMessage {
+  /** 全局唯一消息编号（接收端按 senderDeviceId + id 去重）。 */
+  id: string; // 消息 ID。
+  /** 所属会话编号。 */
+  conversationId: string; // 会话 ID。
+  /** 会话内本地单调递增序号（避免时钟偏差影响排序）。 */
+  seq: number; // 本地序号。
+  /** 发送方设备编号。 */
+  senderDeviceId: string; // 发送者 ID。
+  /** 发送方展示名称。 */
+  senderName: string; // 发送者姓名。
+  /** 是否为本机发送。 */
+  isSelf: boolean; // 本人标记。
+  /** 消息类型。 */
+  kind: LanMessageKind; // 类型。
+  /** 消息正文纯文本（已撤回时为空）。 */
+  content: string; // 正文文本。
+  /** 扩展结构化元数据。 */
+  meta: LanMessageMeta; // 扩展字段。
+  /** 投递状态。 */
+  status: LanMessageStatus; // 状态。
+  /** 是否点赞。 */
+  liked: boolean; // 点赞态。
+  /** 是否收藏。 */
+  favorited: boolean; // 收藏态。
+  /** 撤回时间戳（毫秒，未撤回为 null）。 */
+  recalledAt: number | null; // 撤回时间。
+  /** 创建时间戳（毫秒）。 */
+  createdAt: number; // 发送时间。
+}
+
+/** 发送消息请求参数。 */
+export interface SendLanMessageReqParams {
+  /** 消息类型，默认 text。 */
+  kind?: LanMessageKind; // 消息类型。
+  /** 正文内容。 */
+  content: string; // 正文。
+  /** 可选扩展元数据（引用、图片、卡片等）。 */
+  meta?: LanMessageMeta; // 扩展元数据。
+}
+
+/** 聊天记录搜索命中结果（MSG-05 / MSG-06）。 */
+export interface LanMessageSearchHit {
+  /** 命中的消息对象。 */
+  message: LanMessage; // 消息实体。
+  /** 所属会话标题。 */
+  conversationTitle: string; // 会话名称。
+  /** 所属会话类型。 */
+  conversationKind: LanConversationKind; // 会话类型。
+}
