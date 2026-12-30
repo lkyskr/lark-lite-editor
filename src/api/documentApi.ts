@@ -319,11 +319,36 @@ export async function restoreDocVersionApi(
   return (await readJson(res, '还原历史记录失败')) as { doc: DocItem; preRestoreVersion: DocVersionItem; versions: VersionSummary[]; hasMore: boolean }; // 返回最新数据
 } // 版本还原接口结束
 
-/** names 缺省时返回候选文件与字节数，确认后返回移除数量和安全备份标识。 */
-export async function manageImagesApi(names?: string[]): Promise<{ files?: { name: string; bytes: number }[]; count?: number; backupId?: string }> {
-  const response = await request('/api/uploads/cleanup', {
+/** 图片空间预览响应，字段与服务端扫描结果一致。 */
+interface ImagePreviewResInfo {
+  totalCount: number; // 受管图片总数，包含受保护图片。
+  totalBytes: number; // 全部受管图片的逻辑大小，单位为字节。
+  files: Array<{ // 已排除引用及近期上传文件的候选列表。
+    name: string; // 上传目录内的文件名，用于确认清理范围。
+    bytes: number; // 当前候选文件大小，单位为字节。
+  }>;
+}
+
+/** 图片清理执行响应，以服务端再次核对后的结果为准。 */
+interface ImageCleanupResInfo {
+  count: number; // 本次实际移除的文件数。
+  backupId?: string; // 执行删除前生成的备份编号，无需删除时省略。
+}
+
+/** 无参只读预览，返回图片总占用和候选列表，请求失败时拒绝。 */
+export function manageImagesApi(): Promise<ImagePreviewResInfo>;
+/** 提交已确认的文件名列表 selectedNameList，返回备份与删除结果，失败时拒绝。 */
+export function manageImagesApi(selectedNameList: string[]): Promise<ImageCleanupResInfo>;
+/** 省略 selectedNameList 时只预览，传入名单时复核后删除，返回对应结果并向调用方传播请求异常。 */
+export async function manageImagesApi(
+  selectedNameList?: string[], // 用户已确认的候选文件名，预览时不发送该字段。
+): Promise<ImagePreviewResInfo | ImageCleanupResInfo> {
+  const response = await request('/api/uploads/cleanup', { // 使用统一请求入口获取预览或执行响应。
     method: 'POST', // 使用 JSON 提交预览名单和草稿检查结果。
-    body: JSON.stringify({ names, draftsClear: true }),
+    body: JSON.stringify({ // 序列化草稿检查结果和可选的确认名单。
+      names: selectedNameList, // 保持服务端既有字段名，预览时自动省略。
+      draftsClear: true, // 调用前由备份模块核对当前浏览器草稿与保存队列。
+    }),
   });
   return readJson(response, '图片空间管理失败'); // 统一处理 HTTP 错误。
 }

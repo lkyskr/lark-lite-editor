@@ -113,22 +113,41 @@ export function useBackup(workspace: ReturnType<typeof useDocuments>, isLoading:
     }
   }
 
-  /** 预览可释放的字节和文件名，用户确认后再复核并清理，返回操作完成的 Promise。 */
+  /** 无参预览图库占用，确认后复核草稿并清理，返回完成承诺，失败时在当前界面提示。 */
   async function handleImageCleanup(): Promise<void> {
-    if (backupBusy.value) return; // 禁止与恢复并行。
-    backupBusy.value = true;
-    try {
-      checkDrafts();
-      const { files } = await manageImagesApi(); // 首次只读扫描。
-      if (!files?.length) {
-        showMessage('没有可清理的图片', 'success');
-        return;
+    if (backupBusy.value) { // 避免与恢复、备份或另一轮清理同时执行。
+      return; // 由当前任务负责释放操作锁。
+    }
+    backupBusy.value = true; // 预览至执行结束期间禁止重复提交。
+    try { // 将草稿检查、扫描和清理异常交给同一提示入口。
+      checkDrafts(); // 未保存内容可能引用图片，扫描前先核对。
+      const { // 只读扫描一次，确保总量和候选列表取自同一时刻。
+        files: candidateList, // 可清理图片及各自字节数。
+        totalCount, // 当前资料库全部受管图片数量。
+        totalBytes, // 当前资料库受管图片总字节数。
+      } = await manageImagesApi(); // 不提交文件名，保持预览只读。
+      const summary = `图库共 ${totalCount} 张图片，占用 ${totalBytes.toLocaleString()} 字节。`; // 总量含保护期内图片。
+      if (candidateList.length === 0) { // 空图库和全部受保护时均无需确认。
+        showMessage(summary + '暂无可清理的图片。', 'success'); // 没有候选时也展示总占用。
+        return; // 避免无效提交。
       }
-      const bytes = files.reduce((total, file) => total + file.bytes, 0); // 按磁盘字节数统计。
-      const preview = files.map((file) => file.name).join('\n'); // 完整列出候选文件。
-      if (!await showConfirm('当前库可清理 ' + files.length + ' 张图片，共 ' + bytes + ' 字节。清理前会创建完整备份。无法检查其他浏览器的草稿，请确认已保存其他窗口和浏览器中的全部编辑。\n' + preview)) return;
+
+      let candidateBytes = 0; // 本次预览最多可释放的字节数。
+      const selectedNameList: string[] = []; // 展示和提交共用同一份文件名列表。
+      for (const file of candidateList) { // file 为本次扫描返回的单个候选文件。
+        candidateBytes += file.bytes; // 累加候选大小，排除所有受保护图片。
+        selectedNameList.push(file.name); // 保留服务器返回的原文件名。
+      }
+      const confirmed = await showConfirm( // 等待用户核对候选名单与备份说明。
+        summary + `\n可清理 ${candidateList.length} 张，最多释放 ${candidateBytes.toLocaleString()} 字节。\n` + // 分开列示总量和候选。
+        '清理前会创建完整备份。无法检查其他浏览器的草稿，请先保存所有窗口和浏览器中的编辑。\n' + // 提醒跨浏览器限制。
+        selectedNameList.join('\n'), // 每行展示一个文件名。
+      );
+      if (!confirmed) { // 关闭弹窗与取消均不执行删除。
+        return; // 通过 finally 释放操作锁。
+      }
       checkDrafts(); // 用户确认期间可能新增草稿。
-      const result = await manageImagesApi(files.map((file) => file.name)); // 只允许删除确认过的文件。
+      const result = await manageImagesApi(selectedNameList); // 只提交已展示并确认的文件名。
       showMessage('已移除 ' + result.count + ' 张图片，安全备份 ' + (result.backupId ?? '无需创建'), 'success');
       await refreshBackups(); // 更新可恢复副本列表。
     } catch (error) {
