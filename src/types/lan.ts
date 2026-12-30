@@ -372,3 +372,76 @@ export interface CreateLanTransferReqParams {
   /** 可选文件夹子文件相对路径明细。 */
   manifest?: LanTransferManifestEntry[]; // 目录清单。
 }
+
+/** 建群请求参数（LAN-07）。 */
+export interface CreateLanGroupReqParams {
+  /** 群名称（必填）。 */
+  title: string; // 群聊名称。
+  /** 选中的同事设备编号列表（不含本人，至少 2 位，含本人共 >= 3 人）。 */
+  memberIds: string[]; // 同事设备 ID 列表。
+  /** 可选初始群公告。 */
+  announcement?: string; // 群公告。
+}
+
+/** 群管理更新参数（LAN-08）。 */
+export interface UpdateLanGroupReqParams {
+  /** 新群名。 */
+  title?: string; // 群名。
+  /** 新群公告。 */
+  announcement?: string; // 公告。
+  /** 新成员设备编号列表（不含本人，至少保留 1 位同事）。 */
+  memberIds?: string[]; // 成员列表。
+}
+
+/** 独立群发请求参数（LAN-09）。 */
+export interface MassSendReqParams {
+  /** 选中的目标同事设备编号列表（至少 1 人）。 */
+  recipientDeviceIds: string[]; // 收件人集合。
+  /** 通知文本内容（与附件至少提供一项）。 */
+  content?: string; // 文本内容。
+  /** 可选随附文件元数据（每人生成独立文件传输任务）。 */
+  attachment?: { name: string; totalBytes: number }; // 附件信息。
+}
+
+/** 局域网广播请求参数（LAN-10）。 */
+export interface BroadcastReqParams {
+  /** 广播通知正文（必填）。 */
+  content: string; // 广播正文。
+}
+
+/** 共享可见范围枚举（FILE-09）。 */
+export type LanShareScope = 'all' | 'starred' | 'selected'; // 全部同事 / 仅星标 / 指定设备。
+
+/** 局域网共享文件/目录实体（FILE-09 / FILE-10）。 */
+export interface LanFileShare {
+  /** 共享唯一编号。 */
+  id: string; // 共享 ID。
+  /** 发布方设备编号。 */
+  ownerDeviceId: string; // 所有者设备 ID。
+  /** 发布方展示名称。 */
+  ownerName: string; // 所有者姓名。
+  /** 共享文件或目录名称。 */
+  name: string; // 名称。
+  /** 总大小（字节）。 */
+  totalBytes: number; // 大小。
+  /** 可见范围。 */
+  scope: LanShareScope; // 可见范围。
+  /** 到期时间戳（毫秒，null 表示长期有效）。 */
+  expiresAt: number | null; // 过期时刻。
+  /** 是否已撤销。 */
+  revoked: boolean; // 撤销状态。
+  /** 创建时间（毫秒）。 */
+  createdAt: number; // 发布时间。
+}
+
+/** 发布共享请求参数（FILE-09）。 */
+export interface CreateLanShareReqParams {
+  /** 共享名称（必填）。 */
+  name: string; // 文件或目录名。
+  /** 总大小（字节）。 */
+  totalBytes?: number; // 大小。
+  /** 可见范围，默认 all。 */
+  scope?: LanShareScope; // 可见范围。
+  /** 有效期（小时），0 或不传表示长期有效。 */
+  expireHours?: number; // 有效期小时数。
+}

@@ -3,10 +3,12 @@
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API。
 import {
   ArrowDown, // 回到最新消息按钮图标。
+  AtSign, // @ 提及成员图标（IN-07）。
   BellOff, // 免打扰图标。
   Bookmark, // 收藏消息图标。
   Copy, // 复制消息图标。
   Maximize2, // 展开长文输入框图标。
+  Megaphone, // 局域网广播图标（LAN-10）。
   Minimize2, // 收起长文输入框图标。
   Pin, // 置顶图标。
   Plus, // 附件菜单加号图标（IN-08）。
@@ -16,11 +18,14 @@ import {
   Send, // 发送图标。
   ThumbsUp, // 点赞图标。
   Trash2, // 删除/清空图标。
+  Users, // 建群与群管理图标（LAN-07/08）。
   X, // 取消引用图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
 import type {
+  BroadcastReqParams,
+  CreateLanGroupReqParams,
   CreateLanTransferReqParams,
   LanConversation,
   LanDevice,
@@ -28,8 +33,12 @@ import type {
   LanMessage,
   LanMessageReplyMeta,
   LanMessageSearchHit,
+  MassSendReqParams,
   SendLanMessageReqParams,
+  UpdateLanGroupReqParams,
 } from '@/types/lan'; // 引入共享消息与设备类型。
+import { extractPinyinInitials } from '@/features/lan/contactHelpers'; // 复用拼音首字母过滤（IN-07）。
+import { showConfirm } from '@/utils/ui/dialog'; // 退群确认弹窗（LAN-08）。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
 import { isImeKey } from '@/utils/ui/keyboard'; // 输入法选词保护工具（IN-02）。
 import { showMessage } from '@/utils/ui/message'; // 轻量消息提示。
@@ -72,6 +81,11 @@ const emit = defineEmits<{
   (event: 'recall-message', messageId: string): void; // 撤回本人消息。
   (event: 'delete-message', messageId: string): void; // 本地删除消息。
   (event: 'search-history', query: string, cb: (hits: LanMessageSearchHit[]) => void): void; // 检索历史消息。
+  (event: 'create-group', params: CreateLanGroupReqParams): void; // 创建群聊（LAN-07）。
+  (event: 'update-group', groupId: string, patch: UpdateLanGroupReqParams): void; // 群管理（LAN-08）。
+  (event: 'leave-group', groupId: string): void; // 退出群聊（LAN-08）。
+  (event: 'mass-send', params: MassSendReqParams): void; // 独立群发（LAN-09）。
+  (event: 'broadcast', params: BroadcastReqParams): void; // 局域网广播（LAN-10）。
 }>();
 
 // 左侧会话分类页签（MSG-01）。
@@ -107,6 +121,137 @@ const attachFolderInputRef = ref<HTMLInputElement | null>(null); // 文件夹选
 
 // 是否展开输入栏左侧「＋」附件菜单（IN-08，关闭不丢失草稿）。
 const attachMenuVisible = ref(false); // 附件菜单开关。
+
+// 多人协作弹窗模式：建群 / 独立群发 / 局域网广播 / 群管理（LAN-06 ~ LAN-10）。
+const collabModalMode = ref<'none' | 'create_group' | 'mass_send' | 'broadcast' | 'manage_group'>('none'); // 当前弹窗类型。
+const collabSelectedIds = ref<string[]>([]); // 已勾选同事设备 ID 列表。
+const collabTitleInput = ref(''); // 群名输入。
+const collabAnnouncementInput = ref(''); // 群公告输入。
+const collabBodyInput = ref(''); // 群发或广播正文输入。
+
+// @ 提及成员浮层开关与选中下标（IN-07）。
+const mentionVisible = ref(false); // 浮层显隐。
+const mentionFilter = ref(''); // 过滤关键词。
+const mentionActiveIndex = ref(0); // 键盘方向键选中项。
+
+// 在线或忙碌的可选同事列表（LAN-06：离线设备不可选）。
+const onlineDeviceList = computed<LanDevice[]>(() => {
+  return props.deviceList.filter((item) => item.status !== 'offline' && !item.blocked); // 仅在线与忙碌。
+});
+
+// 当前会话可用的 @ 提及候选列表（群聊含「所有人」与群成员，私聊不含「所有人」IN-07）。
+const mentionCandidates = computed<Array<{ id: string; label: string }>>(() => {
+  const conv = props.activeConversation; // 当前会话。
+  if (!conv) {
+    return [];
+  }
+  const baseList: Array<{ id: string; label: string }> = []; // 候选列表。
+  if (conv.kind === 'group') { // 仅群聊提供「所有人」选项（IN-07）。
+    baseList.push({ id: '__all__', label: '所有人' });
+    for (const memberId of conv.memberIds) { // 列出群成员。
+      const dev = deviceMap.value.get(memberId);
+      if (dev) {
+        baseList.push({ id: dev.deviceId, label: dev.remark.trim() || dev.displayName });
+      }
+    }
+  } else if (conv.peerDeviceId) { // 私聊仅列对方，无「所有人」。
+    const dev = deviceMap.value.get(conv.peerDeviceId);
+    if (dev) {
+      baseList.push({ id: dev.deviceId, label: dev.remark.trim() || dev.displayName });
+    }
+  }
+  const q = mentionFilter.value.trim().toLowerCase(); // 规范化过滤词。
+  if (!q) {
+    return baseList;
+  }
+  return baseList.filter((item) => item.label.toLowerCase().includes(q) || extractPinyinInitials(item.label).includes(q)); // 支持姓名与拼音首字母过滤。
+});
+
+/** 打开建群 / 群发 / 广播 / 群管理弹窗（LAN-06 ~ LAN-10）。 */
+function openCollabModal(mode: 'create_group' | 'mass_send' | 'broadcast' | 'manage_group'): void {
+  collabModalMode.value = mode; // 设定弹窗类型。
+  collabBodyInput.value = ''; // 清空正文。
+  if (mode === 'manage_group' && props.activeConversation?.kind === 'group') { // 回显当前群设置。
+    collabTitleInput.value = props.activeConversation.title;
+    collabAnnouncementInput.value = props.activeConversation.announcement;
+    collabSelectedIds.value = [...props.activeConversation.memberIds];
+    return;
+  }
+  collabTitleInput.value = '';
+  collabAnnouncementInput.value = '';
+  collabSelectedIds.value = mode === 'broadcast' ? onlineDeviceList.value.map((d) => d.deviceId) : []; // 广播默认锁定全部在线/忙碌设备。
+}
+
+/** 切换多选框勾选某位同事（LAN-06）。 */
+function toggleCollabSelect(deviceId: string): void {
+  if (collabSelectedIds.value.includes(deviceId)) {
+    collabSelectedIds.value = collabSelectedIds.value.filter((id) => id !== deviceId);
+  } else {
+    collabSelectedIds.value = [...collabSelectedIds.value, deviceId];
+  }
+}
+
+/** 提交多人协作弹窗（建群 / 独立群发 / 广播 / 群管理）。 */
+function handleSubmitCollabModal(): void {
+  const mode = collabModalMode.value;
+  if (mode === 'create_group') { // 建群校验（LAN-07）。
+    if (!collabTitleInput.value.trim() || collabSelectedIds.value.length < 2) {
+      showMessage('请填写群名称并至少选择 2 位同事', 'error');
+      return;
+    }
+    emit('create-group', { title: collabTitleInput.value.trim(), memberIds: collabSelectedIds.value, announcement: collabAnnouncementInput.value.trim() });
+    collabModalMode.value = 'none';
+  } else if (mode === 'manage_group' && props.activeConversation) { // 群管理校验（LAN-08）。
+    if (!collabTitleInput.value.trim() || collabSelectedIds.value.length < 1) {
+      showMessage('群名不能为空且至少保留 1 位同事', 'error');
+      return;
+    }
+    emit('update-group', props.activeConversation.id, { title: collabTitleInput.value.trim(), announcement: collabAnnouncementInput.value.trim(), memberIds: collabSelectedIds.value });
+    collabModalMode.value = 'none';
+  } else if (mode === 'mass_send') { // 独立群发校验（LAN-09）。
+    if (collabSelectedIds.value.length === 0 || !collabBodyInput.value.trim()) {
+      showMessage('请选择至少 1 位收件人并输入通知内容', 'error');
+      return;
+    }
+    emit('mass-send', { recipientDeviceIds: collabSelectedIds.value, content: collabBodyInput.value.trim() });
+    collabModalMode.value = 'none';
+  } else if (mode === 'broadcast') { // 局域网广播校验（LAN-10）。
+    if (!collabBodyInput.value.trim()) {
+      showMessage('请输入广播内容', 'error');
+      return;
+    }
+    emit('broadcast', { content: collabBodyInput.value.trim() });
+    collabModalMode.value = 'none';
+  }
+}
+
+/** 确认退出当前群聊（LAN-08）。 */
+async function handleLeaveActiveGroup(): Promise<void> {
+  if (!props.activeConversation || props.activeConversation.kind !== 'group') {
+    return;
+  }
+  const confirmed = await showConfirm(`确定要退出群聊「${props.activeConversation.title}」吗？退出后将从会话与群组列表移除。`);
+  if (!confirmed) {
+    return;
+  }
+  emit('leave-group', props.activeConversation.id);
+  collabModalMode.value = 'none';
+}
+
+/** 选中 @ 提及候选人并确保只插入一个 @（IN-07）。 */
+function handleSelectMention(label: string): void {
+  const draft = currentDraft.value;
+  const cleaned = draft.endsWith('@' + mentionFilter.value)
+    ? draft.slice(0, draft.length - mentionFilter.value.length - 1)
+    : draft.endsWith('@')
+      ? draft.slice(0, -1)
+      : draft;
+  currentDraft.value = `${cleaned}@${label} `; // 插入唯一 @ 标记与空格。
+  mentionVisible.value = false;
+  mentionFilter.value = '';
+  mentionActiveIndex.value = 0;
+  composerTextareaRef.value?.focus();
+}
 
 // 是否离底部较远以展示「回到最新消息」浮标（MSG-11）。
 const showScrollToBottom = ref(false); // 距离底部超过 160px 显示。
@@ -280,6 +425,34 @@ function handleSubmitMessage(): void {
 function handleComposerKeydown(event: KeyboardEvent): void {
   if (isImeKey(event)) { // 中文输入法选词期间绝不误发（IN-02）。
     return; // 交还输入法。
+  }
+  if (mentionVisible.value && mentionCandidates.value.length > 0) { // @ 浮层打开时用方向键和回车选人，不触发发送（IN-07）。
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      mentionActiveIndex.value = (mentionActiveIndex.value + 1) % mentionCandidates.value.length;
+      return;
+    }
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      mentionActiveIndex.value = (mentionActiveIndex.value - 1 + mentionCandidates.value.length) % mentionCandidates.value.length;
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      handleSelectMention(mentionCandidates.value[mentionActiveIndex.value].label);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      mentionVisible.value = false;
+      return;
+    }
+  }
+  if (event.key === '@') { // 键入 @ 呼出提及浮层（IN-07）。
+    mentionVisible.value = true;
+    mentionFilter.value = '';
+    mentionActiveIndex.value = 0;
+    return;
   }
   if (event.key !== 'Enter') { // 非回车键交由原生输入。
     return; // 放行。
@@ -490,8 +663,20 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
       <div class="lan-conv-top">
         <div class="lan-conv-title-row">
           <h2 class="lan-conv-title">消息</h2>
-          <span class="lan-local-ip-tag" :title="`当前绑定网卡 IP：${localIp}`">{{ localIp }}</span>
+          <div class="lan-conv-quick-btns">
+            <button type="button" class="lan-tool-chip" title="新建群聊" @click="openCollabModal('create_group')">
+              <Users :size="12" />
+              <span>建群</span>
+            </button>
+            <button type="button" class="lan-tool-chip" title="独立群发" @click="openCollabModal('mass_send')">
+              <span>群发</span>
+            </button>
+            <button type="button" class="lan-tool-chip" title="局域网广播" @click="openCollabModal('broadcast')">
+              <Megaphone :size="12" />
+            </button>
+          </div>
         </div>
+        <div class="lan-conv-ip-row">本机 IP：{{ localIp }}</div>
         <div class="lan-search-box">
           <Search :size="14" class="lan-search-icon" />
           <input
@@ -616,6 +801,14 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             </span>
           </div>
           <div class="lan-chat-header-actions">
+            <ActionButton
+              v-if="activeConversation.kind === 'group'"
+              type="button"
+              @click="openCollabModal('manage_group')"
+            >
+              <Users :size="13" />
+              <span>群管理（{{ activeConversation.memberIds.length + 1 }}人）</span>
+            </ActionButton>
             <ActionButton
               type="button"
               @click="emit('patch-conversation', activeConversation.id, { pinned: !activeConversation.pinned })"
@@ -775,6 +968,27 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   <button type="button" class="lan-attach-item" role="menuitem" @click="handleSendSampleFile">发送示例文件</button>
                 </div>
               </div>
+              <div class="lan-attach-wrap">
+                <button
+                  type="button"
+                  class="lan-tool-chip"
+                  title="提及成员"
+                  @click="mentionVisible = !mentionVisible; mentionFilter = ''; mentionActiveIndex = 0"
+                >
+                  <AtSign :size="13" />
+                </button>
+                <div v-if="mentionVisible && mentionCandidates.length > 0" class="lan-attach-popover" role="listbox">
+                  <button
+                    v-for="(cand, idx) in mentionCandidates"
+                    :key="cand.id"
+                    type="button"
+                    :class="['lan-attach-item', { 'is-active': idx === mentionActiveIndex }]"
+                    @click="handleSelectMention(cand.label)"
+                  >
+                    @{{ cand.label }}
+                  </button>
+                </div>
+              </div>
               <span class="lan-hotkey-hint">{{ hotkeyHintText }}</span>
             </div>
             <div class="lan-composer-right-tools">
@@ -828,6 +1042,78 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
       :items="contextMenu.items"
       @close="contextMenu = null"
     />
+
+    <!-- 多人协作弹窗：建群 / 群管理 / 独立群发 / 局域网广播（LAN-06 ~ LAN-10） -->
+    <div v-if="collabModalMode !== 'none'" class="lark-modal-backdrop" @click.self="collabModalMode = 'none'">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" style="max-width: 480px">
+        <div class="lark-modal-header">
+          <h3>
+            {{
+              collabModalMode === 'create_group'
+                ? '新建局域网群聊'
+                : collabModalMode === 'manage_group'
+                  ? '群聊管理'
+                  : collabModalMode === 'mass_send'
+                    ? '独立群发（不建群）'
+                    : '局域网广播'
+            }}
+          </h3>
+          <ActionButton type="button" @click="collabModalMode = 'none'">关闭</ActionButton>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
+          <template v-if="collabModalMode === 'create_group' || collabModalMode === 'manage_group'">
+            <input v-model="collabTitleInput" type="text" class="lan-search-input" placeholder="群聊名称（必填）" />
+            <input v-model="collabAnnouncementInput" type="text" class="lan-search-input" placeholder="群公告（可选）" />
+          </template>
+          <template v-if="collabModalMode === 'mass_send' || collabModalMode === 'broadcast'">
+            <textarea
+              v-model="collabBodyInput"
+              rows="3"
+              class="lan-composer-textarea"
+              :placeholder="collabModalMode === 'broadcast' ? '输入局域网广播通知（仅在线/忙碌同事收取）' : '输入独立群发内容（每人独立私聊，不暴露其他收件人）'"
+            />
+          </template>
+          <div v-if="collabModalMode !== 'broadcast'" style="display: flex; justify-content: space-between; align-items: center; font-size: 12px">
+            <span>已选 {{ collabSelectedIds.length }} 位同事（仅在线/忙碌可选）</span>
+            <div style="display: flex; gap: 6px">
+              <button type="button" class="lan-tool-chip" @click="collabSelectedIds = onlineDeviceList.map((d) => d.deviceId)">全选在线</button>
+              <button type="button" class="lan-tool-chip" @click="collabSelectedIds = []">取消全选</button>
+            </div>
+          </div>
+          <div v-else style="font-size: 12px; color: var(--text-secondary)">
+            广播将自动发送给全部 {{ onlineDeviceList.length }} 位在线及忙碌同事（离线设备不收取）
+          </div>
+          <div v-if="collabModalMode !== 'broadcast'" style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px">
+            <label
+              v-for="dev in deviceList"
+              :key="dev.deviceId"
+              style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 4px 6px"
+            >
+              <input
+                type="checkbox"
+                :disabled="dev.status === 'offline' || dev.blocked"
+                :checked="collabSelectedIds.includes(dev.deviceId)"
+                @change="toggleCollabSelect(dev.deviceId)"
+              />
+              <span>{{ dev.remark || dev.displayName }}（{{ dev.ip }} · {{ dev.status === 'offline' ? '离线不可选' : '在线' }}）</span>
+            </label>
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px">
+            <ActionButton v-if="collabModalMode === 'manage_group'" type="button" class="is-danger" @click="handleLeaveActiveGroup">
+              退出群聊
+            </ActionButton>
+            <ActionButton
+              type="button"
+              class="is-primary"
+              :disabled="collabModalMode !== 'broadcast' && collabSelectedIds.length === 0"
+              @click="handleSubmitCollabModal"
+            >
+              确认{{ collabModalMode === 'mass_send' ? `（${collabSelectedIds.length}人）` : '' }}
+            </ActionButton>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 

@@ -3,6 +3,7 @@ import { migrateTaskSchema, seedDefaultTaskListsIfEmpty } from '../services/task
 import { migrateLanSchema } from '../services/lan/lanStore'; // 复用局域网设置与设备表的增量迁移。
 import { migrateLanMessageSchema } from '../services/lan/lanMessages'; // 复用局域网会话与消息表的增量迁移。
 import { migrateLanTransferSchema } from '../services/lan/lanTransfers'; // 复用局域网文件传输表的增量迁移。
+import { migrateLanShareSchema } from '../services/lan/lanShares'; // 复用局域网按需共享表的增量迁移。
 import { getDb, openDatabase, runInTransaction } from './connection'; // 迁移复用唯一连接与事务入口。
 import { generateId } from './documents'; // 欢迎文档与普通文档使用相同标识规则。
 
@@ -68,6 +69,7 @@ function migrateSchemaIfNeeded(): void { // 定义向后兼容表结构迁移函
     migrateLanSchema(db); // 在同一原子迁移事务内补齐局域网设置与设备通讯录表
     migrateLanMessageSchema(db); // 在同一原子迁移事务内补齐局域网会话与消息表
     migrateLanTransferSchema(db); // 在同一原子迁移事务内补齐局域网文件直传任务表
+    migrateLanShareSchema(db); // 在同一原子迁移事务内补齐局域网文件共享表
   }); // 事务结束
 } // 表结构迁移函数结束
 

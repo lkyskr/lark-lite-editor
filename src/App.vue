@@ -10,7 +10,27 @@ import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; /
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区组件。
 import ReminderToast from '@/components/tasks/modals/ReminderToast.vue'; // 引入右下角站内任务提醒浮窗。
 import type { AppModuleKey, WorkspaceView } from '@/types/document'; // 引入一级应用模块与主工作区视图联合类型。
-import type { LanDevice, LanMessageSearchHit } from '@/types/lan'; // 引入局域网设备与历史检索命中类型。
+import type {
+  BroadcastReqParams,
+  CreateLanGroupReqParams,
+  CreateLanShareReqParams,
+  LanDevice,
+  LanFileShare,
+  LanMessageSearchHit,
+  MassSendReqParams,
+  UpdateLanGroupReqParams,
+} from '@/types/lan'; // 引入局域网协作共享类型。
+import {
+  createLanGroupApi,
+  createLanShareApi,
+  downloadLanShareApi,
+  fetchLanSharesApi,
+  leaveLanGroupApi,
+  revokeLanShareApi,
+  sendLanBroadcastApi,
+  sendMassDirectApi,
+  updateLanGroupApi,
+} from '@/api/lanApi'; // 引入阶段 E 群聊、群发、广播与共享 API。
 import { createDocumentApi, fetchTrashApi } from '@/api/documentApi'; // 引入新建文档与回收站查询接口。
 import { resolveDocRefTarget, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析工具。
 import { useDocuments } from '@/features/documents/useDocuments'; // 引入文档会话与保存队列 Hook。
@@ -115,6 +135,116 @@ const lanTransfers = useLanTransfers((conversationId) => { // 发起新文件传
     void lanMessages.selectConversation(conversationId); // 拉取新文件消息。
   }
 });
+
+// 局域网文件共享列表与按发布者过滤状态（阶段 E：FILE-09 / FILE-10 / E2E-05）。
+const lanShareList = ref<LanFileShare[]>([]); // 有效共享列表。
+const lanShareOwnerFilter = ref(''); // 从通讯录跳转查看他人共享时的过滤设备 ID。
+
+/** 刷新局域网有效共享列表。 */
+async function refreshLanShares(): Promise<void> {
+  try {
+    lanShareList.value = await fetchLanSharesApi();
+  } catch (err) {
+    console.error('刷新共享列表失败:', err);
+  }
+}
+
+/** 从通讯录名片跳转到查看该联系人的局域网共享（E2E-05）。 */
+async function handleViewDeviceShares(device: LanDevice): Promise<void> {
+  lanShareOwnerFilter.value = device.deviceId;
+  await handleSwitchAppModule('files');
+  await refreshLanShares();
+}
+
+/** 创建局域网群聊（LAN-07）。 */
+async function handleCreateLanGroup(params: CreateLanGroupReqParams): Promise<void> {
+  try {
+    const created = await createLanGroupApi(params);
+    await lanMessages.refreshConversations();
+    await lanMessages.selectConversation(created.id);
+    showMessage(`已创建群聊「${created.title}」`, 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '建群失败', 'error');
+  }
+}
+
+/** 更新群聊设置（LAN-08）。 */
+async function handleUpdateLanGroup(groupId: string, patch: UpdateLanGroupReqParams): Promise<void> {
+  try {
+    await updateLanGroupApi(groupId, patch);
+    await lanMessages.refreshConversations();
+    showMessage('群聊设置已更新', 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '更新群设置失败', 'error');
+  }
+}
+
+/** 退出群聊（LAN-08）。 */
+async function handleLeaveLanGroup(groupId: string): Promise<void> {
+  try {
+    await leaveLanGroupApi(groupId);
+    await lanMessages.refreshConversations();
+    showMessage('已退出群聊', 'info');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '退出群聊失败', 'error');
+  }
+}
+
+/** 逐人独立群发（LAN-09）。 */
+async function handleMassSend(params: MassSendReqParams): Promise<void> {
+  try {
+    const res = await sendMassDirectApi(params);
+    await lanMessages.refreshConversations();
+    showMessage(`已独立群发给 ${res.sentCount} 位同事`, 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '独立群发失败', 'error');
+  }
+}
+
+/** 局域网广播（LAN-10）。 */
+async function handleLanBroadcast(params: BroadcastReqParams): Promise<void> {
+  try {
+    const res = await sendLanBroadcastApi(params);
+    await lanMessages.refreshConversations();
+    showMessage(`已向 ${res.sentCount} 位在线同事发送广播`, 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '发送广播失败', 'error');
+  }
+}
+
+/** 发布共享（FILE-09）。 */
+async function handleCreateLanShare(params: CreateLanShareReqParams): Promise<void> {
+  try {
+    await createLanShareApi(params);
+    await refreshLanShares();
+    showMessage('已发布局域网共享', 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '发布共享失败', 'error');
+  }
+}
+
+/** 撤销共享（FILE-09）。 */
+async function handleRevokeLanShare(shareId: string): Promise<void> {
+  try {
+    await revokeLanShareApi(shareId);
+    await refreshLanShares();
+    showMessage('已撤销共享', 'info');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '撤销共享失败', 'error');
+  }
+}
+
+/** 下载共享并在文件中心与私聊同步生成接收任务（FILE-10 / E2E-05）。 */
+async function handleDownloadLanShare(shareId: string): Promise<void> {
+  try {
+    await downloadLanShareApi(shareId);
+    await lanTransfers.refreshTransfers();
+    await lanMessages.refreshConversations();
+    showMessage('已加入文件接收队列并同步私聊文件卡', 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '下载共享失败', 'error');
+  }
+}
 
 /** 从通讯录名片点击「发消息」跳转到与该同事的私聊会话（LAN-02 / MSG-04）。 */
 async function handleStartChatWithDevice(device: LanDevice): Promise<void> {
@@ -927,6 +1057,7 @@ onMounted(async () => {
     void initLanWorkbench(); // 异步初始化局域网身份、网卡与设备通讯录，不阻塞首屏文档展示。
     void lanMessages.refreshConversations(); // 异步拉取会话列表与未读角标。
     void lanTransfers.refreshTransfers(); // 异步拉取文件直传任务队列。
+    void refreshLanShares(); // 异步拉取局域网有效共享列表。
     taskClockTimer = window.setInterval(() => { // 定时刷新任务时间基准。
       taskNowMs.value = Date.now(); // 跨截止时刻自动刷新列表与仪表盘。
     }, TASK_CLOCK_INTERVAL_MS);
@@ -1118,7 +1249,7 @@ onBeforeUnmount(() => {
         @update-meta="updateLanDeviceMeta"
         @start-chat="handleStartChatWithDevice"
         @send-file="handleSwitchAppModule('files')"
-        @view-shares="handleSwitchAppModule('files')"
+        @view-shares="handleViewDeviceShares"
       />
 
       <MessagesWorkspace
@@ -1149,17 +1280,29 @@ onBeforeUnmount(() => {
         @recall-message="lanMessages.recallMessage"
         @delete-message="lanMessages.deleteMessage"
         @search-history="handleSearchLanHistory"
+        @create-group="handleCreateLanGroup"
+        @update-group="handleUpdateLanGroup"
+        @leave-group="handleLeaveLanGroup"
+        @mass-send="handleMassSend"
+        @broadcast="handleLanBroadcast"
       />
 
       <FilesWorkspace
         v-else-if="activeView === 'files'"
         :transfer-list="lanTransfers.transferList.value"
         :pending-accept-count="lanTransfers.pendingAcceptCount.value"
+        :share-list="lanShareList"
+        :self-device-id="lanSettings?.deviceId ?? ''"
+        :share-owner-filter="lanShareOwnerFilter"
         @accept="lanTransfers.acceptTransfer"
         @save-as="lanTransfers.saveAsTransfer"
         @accept-all="lanTransfers.acceptAllPending"
         @action="lanTransfers.runTransferAction"
         @complete-now="lanTransfers.reportTransferProgress"
+        @create-share="handleCreateLanShare"
+        @revoke-share="handleRevokeLanShare"
+        @download-share="handleDownloadLanShare"
+        @clear-share-filter="lanShareOwnerFilter = ''"
       />
 
       <TasksWorkspace

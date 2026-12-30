@@ -7,6 +7,7 @@ import {
   CheckCheck, // 全部接收图标。
   ChevronDown, // 展开目录明细图标。
   ChevronRight, // 收起目录明细图标。
+  Download, // 下载共享文件图标（FILE-10）。
   Folder, // 文件夹图标。
   FolderOpen, // 打开目录图标。
   FileText, // 普通文件图标。
@@ -14,34 +15,75 @@ import {
   Play, // 继续图标。
   RotateCcw, // 重试图标。
   Search, // 搜索图标。
+  Share2, // 局域网共享图标（FILE-09）。
   Star, // 收藏图标。
+  Trash2, // 撤销共享图标（FILE-09）。
   X, // 取消/拒绝图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共操作按钮。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
-import type { LanFileTransfer, LanTransferStatus } from '@/types/lan'; // 引入传输类型。
+import type { CreateLanShareReqParams, LanFileShare, LanFileTransfer, LanShareScope, LanTransferStatus } from '@/types/lan'; // 引入传输与共享类型。
 import { showMessage } from '@/utils/ui/message'; // 引入提示胶囊。
 
-/** 文件中心左侧分类过滤键（FILE-08）。 */
-type TransferCategoryKey = 'all' | 'pending_accept' | 'transferring' | 'paused' | 'completed' | 'failed' | 'favorited'; // 全部/待接收/传输中/已暂停/已完成/失败/收藏。
+/** 文件中心左侧分类过滤键（FILE-08 / FILE-09 / FILE-10）。 */
+type TransferCategoryKey = 'all' | 'pending_accept' | 'transferring' | 'paused' | 'completed' | 'failed' | 'favorited' | 'shares'; // 含局域网共享视图。
 
 /** 文件中心接收的只读状态。 */
 const props = defineProps<{
   transferList: LanFileTransfer[]; // 全量传输任务列表。
   pendingAcceptCount: number; // 待接收数量。
+  shareList: LanFileShare[]; // 局域网有效共享列表（FILE-09 / FILE-10）。
+  selfDeviceId: string; // 本机设备编号，用于区分我的共享与他人共享。
+  shareOwnerFilter: string; // 可选按指定设备过滤共享（从通讯录跳转 E2E-05）。
 }>();
 
-/** 文件中心向上派发的状态机动作事件。 */
+/** 文件中心向上派发的状态机与共享动作事件。 */
 const emit = defineEmits<{
   (event: 'accept', id: string): void; // 默认接收。
   (event: 'save-as', transfer: LanFileTransfer): void; // 另存为接收。
   (event: 'accept-all'): void; // 全部接收待接收项。
   (event: 'action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry' | 'toggle_favorite'): void; // 拒绝/暂停/继续/取消/重试/收藏。
-  (event: 'complete-now', id: string, totalBytes: number): void; // 推进完成（用于快速验证传输结束）。
+  (event: 'complete-now', id: string, totalBytes: number): void; // 推进完成。
+  (event: 'create-share', params: CreateLanShareReqParams): void; // 发布局域网共享（FILE-09）。
+  (event: 'revoke-share', shareId: string): void; // 撤销本人共享（FILE-09）。
+  (event: 'download-share', shareId: string): void; // 下载他人共享转接收任务（FILE-10 / E2E-05）。
+  (event: 'clear-share-filter'): void; // 清除按人过滤（FILE-10）。
 }>();
 
 // 当前激活的分类页签。
 const activeCategory = ref<TransferCategoryKey>('all'); // 默认全部。
+
+// 发布共享表单状态（FILE-09）。
+const shareForm = ref<{ name: string; totalBytes: number; scope: LanShareScope; expireHours: number }>({
+  name: '', // 共享名称。
+  totalBytes: 1024 * 1024, // 默认 1 MB。
+  scope: 'all', // 默认全员可见。
+  expireHours: 24, // 默认 24 小时有效。
+});
+
+// 过滤后的局域网共享列表（FILE-10）。
+const visibleShares = computed<LanFileShare[]>(() => {
+  const q = searchKeyword.value.trim().toLowerCase(); // 规范化关键词。
+  return props.shareList.filter((item) => { // 依次按发布者与名称过滤。
+    if (props.shareOwnerFilter && item.ownerDeviceId !== props.shareOwnerFilter) { // 按指定联系人过滤。
+      return false; // 排除。
+    }
+    if (!q) { // 无搜索词通过。
+      return true;
+    }
+    return item.name.toLowerCase().includes(q) || item.ownerName.toLowerCase().includes(q); // 匹配名称或发布者。
+  });
+});
+
+/** 发布局域网共享（空名称拦截 FILE-09）。 */
+function handlePublishShare(): void {
+  if (!shareForm.value.name.trim()) { // 拦截空名称。
+    showMessage('请输入共享文件或目录名称', 'error'); // 提示原因。
+    return; // 终止发布。
+  }
+  emit('create-share', { ...shareForm.value, name: shareForm.value.name.trim() }); // 提交发布。
+  shareForm.value.name = ''; // 清空名称输入框。
+}
 
 // 按文件名搜索关键词（FILE-08）。
 const searchKeyword = ref(''); // 默认为空。
@@ -180,6 +222,14 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
       >
         <span>已收藏</span>
       </button>
+      <button
+        type="button"
+        :class="['lan-files-nav-btn', { 'is-active': activeCategory === 'shares' || Boolean(shareOwnerFilter) }]"
+        @click="activeCategory = 'shares'"
+      >
+        <span>局域网共享</span>
+        <span class="lan-files-count">{{ shareList.length }}</span>
+      </button>
     </aside>
 
     <!-- 右侧传输队列主列表 -->
@@ -209,6 +259,78 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
       </header>
 
       <div class="lan-files-list">
+        <!-- 局域网共享视图（FILE-09 / FILE-10 / E2E-05） -->
+        <template v-if="activeCategory === 'shares' || Boolean(shareOwnerFilter)">
+          <div class="lan-xfer-card">
+            <div class="lan-xfer-name-row">
+              <Share2 :size="15" />
+              <strong>发布局域网共享</strong>
+              <ActionButton v-if="shareOwnerFilter" type="button" @click="emit('clear-share-filter')">
+                清除人员过滤
+              </ActionButton>
+            </div>
+            <div class="lan-xfer-actions">
+              <input
+                v-model="shareForm.name"
+                type="text"
+                class="lan-files-search-input"
+                placeholder="输入共享文件或目录名称（如 接口约定.pdf）"
+              />
+              <select v-model="shareForm.scope" class="lan-files-search-input" style="max-width: 140px">
+                <option value="all">全部同事</option>
+                <option value="starred">仅星标联系人</option>
+                <option value="selected">指定人员</option>
+              </select>
+              <select v-model.number="shareForm.expireHours" class="lan-files-search-input" style="max-width: 130px">
+                <option :value="24">24 小时有效</option>
+                <option :value="72">3 天有效</option>
+                <option :value="0">长期有效</option>
+              </select>
+              <ActionButton type="button" class="is-primary" @click="handlePublishShare">发布共享</ActionButton>
+            </div>
+          </div>
+
+          <div v-if="visibleShares.length === 0" class="lan-files-empty">
+            暂无符合条件的局域网共享资源
+          </div>
+          <article v-for="share in visibleShares" :key="share.id" class="lan-xfer-card">
+            <div class="lan-xfer-top">
+              <span class="lan-xfer-icon"><Share2 :size="18" /></span>
+              <div class="lan-xfer-info">
+                <div class="lan-xfer-name-row">
+                  <strong class="lan-xfer-name">{{ share.name }}</strong>
+                  <span class="lan-xfer-status">{{ share.scope === 'all' ? '全员可见' : share.scope === 'starred' ? '仅星标' : '指定范围' }}</span>
+                </div>
+                <div class="lan-xfer-meta">
+                  <span>发布者：{{ share.ownerName }}</span>
+                  <span>· {{ formatByteSize(share.totalBytes) }}</span>
+                  <span>· {{ share.expiresAt ? '限时共享' : '长期有效' }}</span>
+                </div>
+              </div>
+              <div class="lan-xfer-actions">
+                <ActionButton
+                  v-if="share.ownerDeviceId === selfDeviceId"
+                  type="button"
+                  class="is-danger"
+                  @click="emit('revoke-share', share.id)"
+                >
+                  <Trash2 :size="13" />
+                  <span>撤销共享</span>
+                </ActionButton>
+                <ActionButton
+                  type="button"
+                  class="is-primary"
+                  @click="emit('download-share', share.id)"
+                >
+                  <Download :size="13" />
+                  <span>下载</span>
+                </ActionButton>
+              </div>
+            </div>
+          </article>
+        </template>
+
+        <template v-else>
         <div v-if="visibleTransfers.length === 0" class="lan-files-empty">
           {{ searchKeyword.trim() ? '没有匹配的文件传输记录' : '当前分类暂无传输记录，可在消息窗口点击「＋」发送文件或文件夹' }}
         </div>
@@ -316,6 +438,7 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
             </template>
           </div>
         </article>
+        </template>
       </div>
     </div>
   </section>
