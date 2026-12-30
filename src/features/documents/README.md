@@ -22,5 +22,6 @@
 - [useOpenedDocs.ts](useOpenedDocs.ts) · 左侧已打开文档历史栏与最近浏览管理 Hook
 - [zipBuilder.ts](zipBuilder.ts) · UTF-8 ZIP 打包工具
 - [pdfExport.ts](pdfExport.ts) · K07 PDF 分页打印 HTML 净化、防横向裁切样式与宽表格检测
+- [docxExport.ts](docxExport.ts) · K08 零依赖 OOXML Word (.docx) 导出器，支持标题、列表、表格、代码块、内嵌图片与特殊节点可读降级
 
 [返回上级目录](../README.md)
