@@ -249,6 +249,15 @@
   top: 2px; /* 顶边距 */
   right: 2px; /* 右边距 */
   transform: none; /* 取消垂直居中偏移 */
-  width: 18px; /* 紧凑尺寸 */
-  height: 18px; /* 紧凑尺寸 */
+  width: 16px; /* 窄栏右上角的按钮宽度，避免遮挡居中的文档图标。 */
+  height: 16px; /* 保持方形热区，使叉号在圆角底内居中。 */
+  padding: 0; /* 去掉浏览器默认内边距，防止叉号被横向压缩。 */
+  background: none; /* 鼠标进入卡片时只显示叉号，保留卡片底色。 */
+  color: var(--text-primary); /* 使用随主题切换的文字色，保证小图标清晰。 */
+}
+.lark-app-rail.is-compact .rail-item-close-btn > svg { /* 统一窄栏历史记录关闭图标的笔画。 */
+  stroke-width: 2.5; /* 加粗小尺寸叉号，使两条斜线清晰可辨。 */
+}
+.lark-app-rail.is-compact .rail-item-close-btn:hover { /* 仅指针进入关闭热区时显示圆角底。 */
+  background-color: var(--border-color); /* 使用随明暗主题切换的中性灰突出当前按钮。 */
 }
