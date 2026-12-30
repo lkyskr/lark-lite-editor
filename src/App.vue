@@ -16,10 +16,14 @@ import type {
   CreateLanShareReqParams,
   LanDevice,
   LanFileShare,
+  LanMessage,
   LanMessageSearchHit,
   MassSendReqParams,
+  SendLanMessageReqParams,
   UpdateLanGroupReqParams,
 } from '@/types/lan'; // 引入局域网协作共享类型。
+import { createTaskApi } from '@/api/taskApi'; // 消息转任务复用现有任务创建接口（E2E-01）。
+import { buildDocumentHtmlFromMessages } from '@/features/lan/messageFormatting'; // 聊天沉淀文档保序生成 HTML（E2E-02）。
 import {
   createLanGroupApi,
   createLanShareApi,
@@ -27,10 +31,11 @@ import {
   fetchLanSharesApi,
   leaveLanGroupApi,
   revokeLanShareApi,
+  sendConversationMessageApi,
   sendLanBroadcastApi,
   sendMassDirectApi,
   updateLanGroupApi,
-} from '@/api/lanApi'; // 引入阶段 E 群聊、群发、广播与共享 API。
+} from '@/api/lanApi'; // 引入阶段 E/F 局域网协作 API。
 import { createDocumentApi, fetchTrashApi } from '@/api/documentApi'; // 引入新建文档与回收站查询接口。
 import { resolveDocRefTarget, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析工具。
 import { useDocuments } from '@/features/documents/useDocuments'; // 引入文档会话与保存队列 Hook。
@@ -244,6 +249,72 @@ async function handleDownloadLanShare(shareId: string): Promise<void> {
   } catch (err) {
     showMessage(err instanceof Error ? err.message : '下载共享失败', 'error');
   }
+}
+
+/** 右键消息转为任务，并在会话中同步插入可联动完成状态的任务卡（E2E-01）。 */
+async function handleCreateTaskFromMessage(msg: LanMessage): Promise<void> {
+  const defaultListId = taskLists.value.find((l) => l.isDefault)?.id ?? taskLists.value[0]?.id; // 归入默认清单。
+  if (!defaultListId) {
+    showMessage('当前暂无可用任务清单', 'error');
+    return;
+  }
+  try {
+    const title = (msg.content || '来自聊天的待办').trim().slice(0, 80); // 截取合法任务标题。
+    const created = await createTaskApi({
+      title,
+      description: `来源消息（${msg.senderName}）：${msg.content}`,
+      assignee: lanSettings.value?.displayName || '我',
+      listId: defaultListId,
+      isAllDay: false,
+      reminderPreset: 'none',
+    });
+    await refreshTasksData(); // 刷新任务列表。
+    await lanMessages.sendMessage({
+      kind: 'task_card',
+      content: created.title,
+      meta: { taskId: created.id, taskTitle: created.title, taskCompleted: false },
+    });
+    showMessage('已创建任务并同步发送任务卡', 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '消息转任务失败', 'error');
+  }
+}
+
+/** 多选聊天消息保序沉淀为一篇新云文档并打开编辑（E2E-02）。 */
+async function handleSaveMessagesToDocument(messages: LanMessage[]): Promise<void> {
+  try {
+    const title = `聊天摘录_${new Date().toISOString().slice(0, 10)}`;
+    const html = buildDocumentHtmlFromMessages(messages);
+    await handleCreateFromTemplate({ title, content: html });
+    showMessage('已将选中消息沉淀为云文档', 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '保存到云文档失败', 'error');
+  }
+}
+
+/** 将文档副本卡另存为独立新文档，修改副本不影响原文（E2E-03）。 */
+async function handleSaveSharedDocCopy(payload: { title: string; content: string }): Promise<void> {
+  await handleCreateFromTemplate({
+    title: `${payload.title}（分享副本）`,
+    content: payload.content,
+  });
+  showMessage('已保存为独立文档副本', 'success');
+}
+
+/** 单条或合并转发消息到目标会话（MSG-08 / MSG-09）。 */
+async function handleForwardToConversation(targetConvId: string, params: SendLanMessageReqParams): Promise<void> {
+  try {
+    await sendConversationMessageApi(targetConvId, params);
+    await lanMessages.refreshConversations();
+    showMessage('已转发到目标会话', 'success');
+  } catch (err) {
+    showMessage(err instanceof Error ? err.message : '转发失败', 'error');
+  }
+}
+
+/** 从聊天任务卡点击跳转至任务模块定位任务（E2E-01）。 */
+async function handleOpenTaskFromCard(taskId: string): Promise<void> {
+  await handleOpenReminderTask(taskId);
 }
 
 /** 从通讯录名片点击「发消息」跳转到与该同事的私聊会话（LAN-02 / MSG-04）。 */
@@ -1263,6 +1334,9 @@ onBeforeUnmount(() => {
         :highlight-message-id="lanMessages.highlightMessageId.value"
         :device-list="lanDeviceList"
         :transfer-map="lanTransfers.transferMap.value"
+        :document-list="documents"
+        :task-list="tasks"
+        :allow-window-nudge="lanSettings?.allowWindowNudge ?? true"
         :local-ip="lanActiveLocalIp"
         :sidebar-open="messagesSidebarOpen"
         @select-conversation="lanMessages.selectConversation"
@@ -1285,6 +1359,11 @@ onBeforeUnmount(() => {
         @leave-group="handleLeaveLanGroup"
         @mass-send="handleMassSend"
         @broadcast="handleLanBroadcast"
+        @create-task-from-msg="handleCreateTaskFromMessage"
+        @save-messages-to-doc="handleSaveMessagesToDocument"
+        @save-doc-copy="handleSaveSharedDocCopy"
+        @forward-to-conversation="handleForwardToConversation"
+        @open-task="handleOpenTaskFromCard"
       />
 
       <FilesWorkspace

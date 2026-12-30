@@ -21,6 +21,12 @@ import {
   toggleMessageFlag,
   updateConversation,
 } from '../server/services/lan/lanMessages'; // 被测消息与会话服务。
+import {
+  buildDocumentHtmlFromMessages,
+  MAX_RECENT_EMOJIS,
+  parseSafeInlineSegments,
+  updateRecentEmojiList,
+} from '../src/features/lan/messageFormatting'; // 被测安全行内格式、最近表情与聊天沉淀文档纯函数。
 
 /** 创建隔离数据库临时目录。 */
 function createTempMsgEnv(prefix: string): { dbPath: string; cleanup: () => void } {
@@ -111,4 +117,30 @@ test('阶段C: 私聊发送校验、会话独立草稿、置顶排序、移除�
   } finally { // 释放资源。
     env.cleanup(); // 清理隔离目录。
   }
+});
+
+test('阶段F: 安全行内格式解析、最近表情 18 项去重与聊天沉淀文档保序转义', () => {
+  const segs = parseSafeInlineSegments('普通 **粗体** *斜体* ~~删除~~ __下划线__ `code` <script>x</script>'); // IN-05 五种格式 + XSS 文本。
+  assert.equal(segs.some((s) => s.type === 'bold' && s.text === '粗体'), true);
+  assert.equal(segs.some((s) => s.type === 'italic' && s.text === '斜体'), true);
+  assert.equal(segs.some((s) => s.type === 'strike' && s.text === '删除'), true);
+  assert.equal(segs.some((s) => s.type === 'underline' && s.text === '下划线'), true);
+  assert.equal(segs.some((s) => s.type === 'code' && s.text === 'code'), true);
+  assert.equal(segs.some((s) => s.type === 'text' && s.text.includes('<script>')), true, '尖括号按纯文本保留不执行');
+
+  let recents: string[] = []; // IN-06 最近表情测试。
+  for (let i = 0; i < 25; i += 1) {
+    recents = updateRecentEmojiList(recents, `E${i}`);
+  }
+  assert.equal(recents.length, MAX_RECENT_EMOJIS, '最近使用表情最多保留 18 项');
+  recents = updateRecentEmojiList(recents, 'E10');
+  assert.equal(recents[0], 'E10', '重复选取应置顶');
+  assert.equal(recents.filter((e) => e === 'E10').length, 1, '不应重复出现');
+
+  const html = buildDocumentHtmlFromMessages([ // E2E-02 保序转义生成云文档 HTML。
+    { id: 'm2', conversationId: 'c1', seq: 2, senderDeviceId: 'd2', senderName: '李四', isSelf: false, kind: 'text', content: '第二条 <b>原样</b>', meta: {}, status: 'delivered', liked: false, favorited: false, recalledAt: null, createdAt: 2000 },
+    { id: 'm1', conversationId: 'c1', seq: 1, senderDeviceId: 'd1', senderName: '张三', isSelf: true, kind: 'text', content: '第一条', meta: {}, status: 'delivered', liked: false, favorited: false, recalledAt: null, createdAt: 1000 },
+  ]);
+  assert.ok(html.indexOf('张三') < html.indexOf('李四'), '应按原消息顺序排列');
+  assert.ok(html.includes('&lt;b&gt;原样&lt;/b&gt;'), '沉淀文档时应转义尖括号防止注入');
 });

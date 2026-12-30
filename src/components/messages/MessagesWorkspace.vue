@@ -6,7 +6,11 @@ import {
   AtSign, // @ 提及成员图标（IN-07）。
   BellOff, // 免打扰图标。
   Bookmark, // 收藏消息图标。
+  CheckSquare, // 多选与转任务图标（MSG-09 / E2E-01）。
   Copy, // 复制消息图标。
+  FileText, // 分享与沉淀云文档图标（E2E-02 / E2E-03）。
+  Forward, // 转发消息图标（MSG-08）。
+  Image as ImageIcon, // 图片与截图图标（IN-09）。
   Maximize2, // 展开长文输入框图标。
   Megaphone, // 局域网广播图标（LAN-10）。
   Minimize2, // 收起长文输入框图标。
@@ -16,9 +20,12 @@ import {
   RotateCcw, // 撤回消息图标。
   Search, // 搜索图标。
   Send, // 发送图标。
+  Smile, // 表情面板图标（IN-06）。
   ThumbsUp, // 点赞图标。
   Trash2, // 删除/清空图标。
+  Type, // Aa 格式栏图标（IN-05）。
   Users, // 建群与群管理图标（LAN-07/08）。
+  Vibrate, // 窗口震动图标（MSG-13）。
   X, // 取消引用图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
@@ -38,7 +45,14 @@ import type {
   UpdateLanGroupReqParams,
 } from '@/types/lan'; // 引入共享消息与设备类型。
 import { extractPinyinInitials } from '@/features/lan/contactHelpers'; // 复用拼音首字母过滤（IN-07）。
-import { showConfirm } from '@/utils/ui/dialog'; // 退群确认弹窗（LAN-08）。
+import {
+  EMOJI_CATEGORY_MAP,
+  parseSafeInlineSegments,
+  updateRecentEmojiList,
+} from '@/features/lan/messageFormatting'; // 引入安全格式渲染与表情工具（IN-05 / IN-06）。
+import type { DocItem } from '@/types/document'; // 云文档实体类型（E2E-03）。
+import type { TaskItem } from '@/types/task'; // 任务实体类型（E2E-01）。
+import { showConfirm } from '@/utils/ui/dialog'; // 退群确认弹窗。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
 import { isImeKey } from '@/utils/ui/keyboard'; // 输入法选词保护工具（IN-02）。
 import { showMessage } from '@/utils/ui/message'; // 轻量消息提示。
@@ -60,6 +74,9 @@ const props = defineProps<{
   highlightMessageId: string; // 搜索定位需要高亮的消息编号。
   deviceList: LanDevice[]; // 通讯录设备列表（用于展示对端 IP 检索与状态）。
   transferMap: Record<string, LanFileTransfer>; // 按 transferId 共享的传输任务字典（E2E-04）。
+  documentList: DocItem[]; // 云文档列表（用于分享文档副本或只读卡 E2E-03）。
+  taskList: TaskItem[]; // 全量任务列表（用于实时同步聊天任务卡完成状态 E2E-01）。
+  allowWindowNudge: boolean; // 是否允许窗口震动（SET-05 / MSG-13）。
   localIp: string; // 本机当前生效 IPv4（SET-02 联动）。
   sidebarOpen: boolean; // 独立会话侧栏展开态（NAV-02）。
 }>();
@@ -86,6 +103,11 @@ const emit = defineEmits<{
   (event: 'leave-group', groupId: string): void; // 退出群聊（LAN-08）。
   (event: 'mass-send', params: MassSendReqParams): void; // 独立群发（LAN-09）。
   (event: 'broadcast', params: BroadcastReqParams): void; // 局域网广播（LAN-10）。
+  (event: 'create-task-from-msg', msg: LanMessage): void; // 右键消息转任务并插任务卡（E2E-01）。
+  (event: 'save-messages-to-doc', messages: LanMessage[]): void; // 多选消息沉淀为云文档（E2E-02）。
+  (event: 'save-doc-copy', payload: { title: string; content: string }): void; // 将文档副本卡另存为独立文档（E2E-03）。
+  (event: 'forward-to-conversation', targetConvId: string, params: SendLanMessageReqParams): void; // 单条或合并转发（MSG-08 / MSG-09）。
+  (event: 'open-task', taskId: string): void; // 点击任务卡跳转到任务模块（E2E-01）。
 }>();
 
 // 左侧会话分类页签（MSG-01）。
@@ -133,6 +155,267 @@ const collabBodyInput = ref(''); // 群发或广播正文输入。
 const mentionVisible = ref(false); // 浮层显隐。
 const mentionFilter = ref(''); // 过滤关键词。
 const mentionActiveIndex = ref(0); // 键盘方向键选中项。
+
+// Aa 格式工具栏开关（IN-05）。
+const formatBarVisible = ref(false); // 默认收起。
+
+// 表情选择面板状态（IN-06）。
+const emojiPanelVisible = ref(false); // 显隐开关。
+const activeEmojiCategory = ref<string>('常用'); // 当前表情分类。
+const recentEmojiList = ref<string[]>([]); // 最近使用表情（去重最多 18 项）。
+
+// 待发送图片预览与标注状态（IN-09）。
+const pendingImagePreview = ref<{ dataUrl: string; caption: string } | null>(null); // 发送前可预览和取消。
+const imageLightbox = ref<{ url: string; caption: string } | null>(null); // 点击图片大图查看标注。
+const attachImageInputRef = ref<HTMLInputElement | null>(null); // 隐藏图片选择器。
+
+// 会话内检索与类型筛选条（MSG-06）。
+const inChatSearchVisible = ref(false); // 搜索栏开关。
+const inChatQuery = ref(''); // 会话内关键词。
+const inChatKindFilter = ref<'all' | 'file' | 'image' | 'doc_card' | 'favorited'>('all'); // 类型筛选。
+
+// 消息多选模式与已选消息 ID 集合（MSG-09 / E2E-02）。
+const multiSelectMode = ref(false); // 是否处于多选态。
+const selectedMessageIds = ref<string[]>([]); // 已选消息 ID 列表。
+
+// 转发目标选择弹窗（MSG-08 / MSG-09）。
+const forwardModalPayload = ref<SendLanMessageReqParams | null>(null); // 非空时打开收件会话选择器。
+
+// 分享云文档弹窗（E2E-03）。
+const shareDocModalVisible = ref(false); // 云文档分享弹窗开关。
+const shareDocSelectedId = ref(''); // 选中的云文档 ID。
+const shareDocMode = ref<'copy' | 'readonly'>('copy'); // 副本或只读模式。
+
+// 窗口震动短动画状态（MSG-13）。
+const nudgingActive = ref(false); // 触发震动时短时激活。
+
+// 任务编号到任务实体的快速查找表（用于实时同步任务卡完成状态 E2E-01）。
+const taskMap = computed<Map<string, TaskItem>>(() => {
+  return new Map(props.taskList.map((item) => [item.id, item])); // 构建任务查找表。
+});
+
+// 可分享的普通云文档列表（排除文件夹 E2E-03）。
+const shareableDocList = computed<DocItem[]>(() => {
+  return props.documentList.filter((item) => !item.isFolder); // 仅保留普通文档。
+});
+
+// 应用会话内搜索与类型过滤后的展示消息列表（MSG-06）。
+const filteredMessageList = computed<LanMessage[]>(() => {
+  const q = inChatQuery.value.trim().toLowerCase(); // 关键词。
+  const kind = inChatKindFilter.value; // 类型过滤。
+  if (!inChatSearchVisible.value || (!q && kind === 'all')) { // 未开启筛选时返回全量消息。
+    return props.messageList;
+  }
+  return props.messageList.filter((msg) => { // 仅在当前会话内过滤，不跨会话（MSG-06）。
+    if (kind === 'favorited' && !msg.favorited) {
+      return false;
+    }
+    if (kind !== 'all' && kind !== 'favorited' && msg.kind !== kind) {
+      return false;
+    }
+    if (!q) {
+      return true;
+    }
+    return msg.content.toLowerCase().includes(q)
+      || msg.senderName.toLowerCase().includes(q)
+      || (msg.meta.imageCaption ?? '').toLowerCase().includes(q)
+      || (msg.meta.docTitle ?? '').toLowerCase().includes(q);
+  });
+});
+
+/** 在输入框选中范围或光标处插入格式化标记（IN-05）。 */
+function applyComposerFormat(prefix: string, suffix = '', placeholder = '文本'): void {
+  const el = composerTextareaRef.value;
+  const draft = currentDraft.value;
+  if (!el) {
+    currentDraft.value = `${draft}${prefix}${placeholder}${suffix}`;
+    return;
+  }
+  const start = el.selectionStart ?? draft.length;
+  const end = el.selectionEnd ?? draft.length;
+  const selected = draft.slice(start, end) || placeholder;
+  currentDraft.value = `${draft.slice(0, start)}${prefix}${selected}${suffix}${draft.slice(end)}`;
+  el.focus();
+}
+
+/** 在光标处插入表情并更新最近使用区（最多 18 项 IN-06）。 */
+function handleInsertEmoji(emoji: string): void {
+  const el = composerTextareaRef.value;
+  const draft = currentDraft.value;
+  const pos = el?.selectionStart ?? draft.length;
+  currentDraft.value = `${draft.slice(0, pos)}${emoji}${draft.slice(pos)}`;
+  recentEmojiList.value = updateRecentEmojiList(recentEmojiList.value, emoji);
+  emojiPanelVisible.value = false;
+  el?.focus();
+}
+
+/** 选择或粘贴本地图片进入预览框，确认前可输入标注或取消（IN-09）。 */
+function handleAttachImageChange(event: Event): void {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (file && /^image\/(png|jpeg|webp)$/i.test(file.type)) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      pendingImagePreview.value = { dataUrl: String(reader.result ?? ''), caption: '' };
+    };
+    reader.readAsDataURL(file);
+  } else if (file) {
+    showMessage('仅支持 PNG、JPEG 或 WebP 格式图片', 'error');
+  }
+  input.value = '';
+}
+
+/** 生成内置设备列表截图样例供预览与标注发送（IN-09，不读取真实屏幕）。 */
+function handleGenerateSampleScreenshot(): void {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160"><rect width="320" height="160" fill="#eef3ff"/><text x="20" y="42" font-size="16" fill="#1f2329">局域网设备列表截图样例</text><text x="20" y="78" font-size="13" fill="#646a73">本机 IP：${props.localIp}</text><text x="20" y="108" font-size="13" fill="#3370ff">在线设备数：${onlineDeviceList.value.length} 台</text></svg>`;
+  pendingImagePreview.value = {
+    dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
+    caption: '局域网设备状态截图',
+  };
+}
+
+/** 确认发送预览图片与标注（IN-09）。 */
+function handleConfirmSendImage(): void {
+  if (!pendingImagePreview.value) {
+    return;
+  }
+  emit('send-message', {
+    kind: 'image',
+    content: pendingImagePreview.value.caption.trim() || '[图片]',
+    meta: {
+      imageUrl: pendingImagePreview.value.dataUrl,
+      imageCaption: pendingImagePreview.value.caption.trim(),
+    },
+  });
+  pendingImagePreview.value = null;
+}
+
+/** 确认分享所选云文档（副本或只读模式 E2E-03）。 */
+function handleConfirmShareDoc(): void {
+  const doc = shareableDocList.value.find((item) => item.id === shareDocSelectedId.value);
+  if (!doc) {
+    showMessage('请先选择一篇云文档', 'error');
+    return;
+  }
+  emit('send-message', {
+    kind: 'doc_card',
+    content: doc.title || '无标题文档',
+    meta: {
+      docId: doc.id,
+      docTitle: doc.title || '无标题文档',
+      docShareMode: shareDocMode.value,
+      docContentSnapshot: doc.content || '<p></p>',
+    },
+  });
+  shareDocModalVisible.value = false;
+}
+
+/** 多选消息切换勾选状态（MSG-09）。 */
+function toggleSelectMessage(messageId: string): void {
+  if (selectedMessageIds.value.includes(messageId)) {
+    selectedMessageIds.value = selectedMessageIds.value.filter((id) => id !== messageId);
+  } else {
+    selectedMessageIds.value = [...selectedMessageIds.value, messageId];
+  }
+}
+
+/** 多选消息合并转发（空选择拦截，按原顺序合并为一条记录 MSG-09）。 */
+function handleMergeForwardSelected(): void {
+  if (selectedMessageIds.value.length === 0) {
+    showMessage('请先勾选至少一条消息', 'error');
+    return;
+  }
+  const picked = props.messageList
+    .filter((m) => selectedMessageIds.value.includes(m.id))
+    .sort((a, b) => a.seq - b.seq || a.createdAt - b.createdAt);
+  forwardModalPayload.value = {
+    kind: 'merged',
+    content: `${props.activeConversation?.title || '会话'}的聊天记录（共 ${picked.length} 条）`,
+    meta: {
+      forwarded: true,
+      mergedItems: picked.map((m) => ({
+        senderName: m.senderName,
+        createdAt: m.createdAt,
+        preview: m.content.slice(0, 80) || `[${m.kind}]`,
+      })),
+    },
+  };
+}
+
+/** 多选消息沉淀为云文档（E2E-02）。 */
+function handleSaveSelectedToDoc(): void {
+  if (selectedMessageIds.value.length === 0) {
+    showMessage('请先勾选至少一条消息', 'error');
+    return;
+  }
+  const picked = props.messageList.filter((m) => selectedMessageIds.value.includes(m.id));
+  emit('save-messages-to-doc', picked);
+  multiSelectMode.value = false;
+  selectedMessageIds.value = [];
+}
+
+/** 发起单条消息转发（MSG-08）。 */
+function handleStartSingleForward(msg: LanMessage): void {
+  forwardModalPayload.value = {
+    kind: msg.kind,
+    content: msg.content,
+    meta: { ...msg.meta, forwarded: true },
+  };
+}
+
+/** 确认转发到目标会话（MSG-08 / MSG-09）。 */
+function handleConfirmForwardTo(targetConvId: string): void {
+  if (!forwardModalPayload.value) {
+    return;
+  }
+  emit('forward-to-conversation', targetConvId, forwardModalPayload.value);
+  forwardModalPayload.value = null;
+  multiSelectMode.value = false;
+  selectedMessageIds.value = [];
+}
+
+/** 触发窗口震动提醒（校验对方在线与本机允许震动开关 MSG-13 / SET-05）。 */
+function handleTriggerNudge(): void {
+  if (!props.allowWindowNudge) {
+    showMessage('当前设置已关闭「允许窗口震动」，无法发起震动', 'error');
+    return;
+  }
+  const conv = props.activeConversation;
+  if (conv?.peerDeviceId) {
+    const peer = deviceMap.value.get(conv.peerDeviceId);
+    if (peer?.status === 'offline') {
+      showMessage('对方当前离线，无法发送窗口震动', 'error');
+      return;
+    }
+  }
+  nudgingActive.value = true;
+  setTimeout(() => {
+    nudgingActive.value = false;
+  }, 450);
+  emit('send-message', { kind: 'nudge', content: '发送了一次窗口震动提醒' });
+}
+
+/** 处理输入框粘贴事件：支持直接粘贴 PNG/JPEG/WebP 图片预览（IN-09）。 */
+function handleComposerPaste(event: ClipboardEvent): void {
+  const items = event.clipboardData?.items;
+  if (!items) {
+    return;
+  }
+  for (const item of Array.from(items)) {
+    if (/^image\/(png|jpeg|webp)$/i.test(item.type)) {
+      const file = item.getAsFile();
+      if (file) {
+        event.preventDefault();
+        const reader = new FileReader();
+        reader.onload = () => {
+          pendingImagePreview.value = { dataUrl: String(reader.result ?? ''), caption: '' };
+        };
+        reader.readAsDataURL(file);
+        return;
+      }
+    }
+  }
+}
 
 // 在线或忙碌的可选同事列表（LAN-06：离线设备不可选）。
 const onlineDeviceList = computed<LanDevice[]>(() => {
@@ -423,6 +706,16 @@ function handleSubmitMessage(): void {
  * @param event 原生键盘事件。
  */
 function handleComposerKeydown(event: KeyboardEvent): void {
+  if (event.code === 'AltRight') { // IN-10: 输入框聚焦按右 Alt 显示语音演示提示，不申请麦克风权限。
+    event.preventDefault();
+    showMessage('语音输入演示入口已触发（当前版本不申请麦克风权限、不生成真实录音）', 'info');
+    return;
+  }
+  if (event.key === 'Escape' && emojiPanelVisible.value) { // IN-06: Esc 关闭表情面板。
+    event.preventDefault();
+    emojiPanelVisible.value = false;
+    return;
+  }
   if (isImeKey(event)) { // 中文输入法选词期间绝不误发（IN-02）。
     return; // 交还输入法。
   }
@@ -646,6 +939,9 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
     },
     { id: 'copy', label: '复制文本', icon: Copy, onClick: () => void handleCopyMessageText(msg.content) },
     { id: 'fav', label: msg.favorited ? '取消收藏' : '收藏消息', icon: Bookmark, onClick: () => emit('toggle-favorite', msg.id) },
+    { id: 'forward', label: '转发消息', icon: Forward, onClick: () => handleStartSingleForward(msg) },
+    { id: 'to-task', label: '转为任务', icon: CheckSquare, onClick: () => emit('create-task-from-msg', msg) },
+    { id: 'multi', label: '多选消息', onClick: () => { multiSelectMode.value = true; selectedMessageIds.value = [msg.id]; } },
   ];
   if (msg.isSelf && msg.kind !== 'file') { // 仅本人非文件消息提供撤回（MSG-10）。
     items.push({ id: 'recall', label: '撤回消息', icon: RotateCcw, onClick: () => emit('recall-message', msg.id) });
@@ -786,7 +1082,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
     </aside>
 
     <!-- 右侧聊天消息流与输入区 -->
-    <div class="lan-chat-main">
+    <div :class="['lan-chat-main', { 'is-nudging': nudgingActive }]">
       <div v-if="!activeConversation" class="lan-chat-empty">
         选择一个会话开始局域网私聊，或使用「文件传输助手」记录备忘
       </div>
@@ -809,6 +1105,21 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               <Users :size="13" />
               <span>群管理（{{ activeConversation.memberIds.length + 1 }}人）</span>
             </ActionButton>
+            <ActionButton type="button" title="会话内搜索与类型筛选" @click="inChatSearchVisible = !inChatSearchVisible">
+              <Search :size="13" />
+              <span>检索</span>
+            </ActionButton>
+            <ActionButton
+              type="button"
+              title="多选消息合并转发或保存到文档"
+              @click="multiSelectMode = !multiSelectMode; selectedMessageIds = []"
+            >
+              <CheckSquare :size="13" />
+              <span>{{ multiSelectMode ? '退出多选' : '多选' }}</span>
+            </ActionButton>
+            <ActionButton type="button" title="发送窗口震动提醒" @click="handleTriggerNudge">
+              <Vibrate :size="13" />
+            </ActionButton>
             <ActionButton
               type="button"
               @click="emit('patch-conversation', activeConversation.id, { pinned: !activeConversation.pinned })"
@@ -826,6 +1137,28 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           </div>
         </header>
 
+        <!-- 会话内搜索与分类筛选条（MSG-06） -->
+        <div v-if="inChatSearchVisible" class="lan-inchat-search-bar">
+          <input v-model="inChatQuery" type="search" class="lan-search-input" placeholder="在当前会话内搜索…" />
+          <select v-model="inChatKindFilter" class="lan-tool-chip">
+            <option value="all">全部类型</option>
+            <option value="file">文件</option>
+            <option value="image">图片</option>
+            <option value="doc_card">文档卡</option>
+            <option value="favorited">已收藏</option>
+          </select>
+        </div>
+
+        <!-- 多选批量操作栏（MSG-09 / E2E-02） -->
+        <div v-if="multiSelectMode" class="lan-inchat-search-bar">
+          <span style="font-size: 12px">已选 {{ selectedMessageIds.length }} 条消息</span>
+          <div style="display: flex; gap: 6px">
+            <ActionButton type="button" class="is-primary" @click="handleMergeForwardSelected">合并转发</ActionButton>
+            <ActionButton type="button" @click="handleSaveSelectedToDoc">保存到文档</ActionButton>
+            <ActionButton type="button" @click="multiSelectMode = false; selectedMessageIds = []">取消</ActionButton>
+          </div>
+        </div>
+
         <!-- 消息滚动区 -->
         <div
           ref="messageListRef"
@@ -833,9 +1166,11 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           @scroll="updateScrollBottomIndicator"
         >
           <div v-if="messagesLoading" class="lan-msg-status-tip">正在加载聊天记录…</div>
-          <div v-else-if="messageList.length === 0" class="lan-msg-status-tip">暂无聊天记录，在下方输入消息开始对话</div>
+          <div v-else-if="filteredMessageList.length === 0" class="lan-msg-status-tip">
+            {{ inChatSearchVisible ? '当前会话内未找到匹配消息' : '暂无聊天记录，在下方输入消息开始对话' }}
+          </div>
           <div
-            v-for="msg in messageList"
+            v-for="msg in filteredMessageList"
             :key="msg.id"
             :data-message-id="msg.id"
             :class="[
@@ -848,6 +1183,10 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             ]"
             @contextmenu="handleOpenMessageMenu(msg, $event)"
           >
+            <label v-if="multiSelectMode && msg.status !== 'recalled'" style="font-size: 11px; margin-bottom: 2px; cursor: pointer">
+              <input type="checkbox" :checked="selectedMessageIds.includes(msg.id)" @change="toggleSelectMessage(msg.id)" />
+              选择此条
+            </label>
             <div v-if="msg.status === 'recalled'" class="lan-recalled-tip">
               {{ msg.isSelf ? '你撤回了一条消息' : `${msg.senderName} 撤回了一条消息` }}
             </div>
@@ -892,7 +1231,64 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                     </template>
                   </div>
                 </div>
-                <div v-else class="lan-bubble-text">{{ msg.content }}</div>
+                <!-- 图片消息卡片（IN-09） -->
+                <div v-else-if="msg.kind === 'image' && msg.meta.imageUrl" class="lan-img-card">
+                  <img
+                    :src="msg.meta.imageUrl"
+                    :alt="msg.meta.imageCaption || '聊天图片'"
+                    class="lan-msg-thumb"
+                    @click="imageLightbox = { url: msg.meta.imageUrl!, caption: msg.meta.imageCaption || '' }"
+                  />
+                  <div v-if="msg.meta.imageCaption" class="lan-file-card-sub">{{ msg.meta.imageCaption }}</div>
+                </div>
+                <!-- 任务卡片（E2E-01：与任务模块实时同步完成态） -->
+                <div v-else-if="msg.kind === 'task_card' && msg.meta.taskId" class="lan-file-card">
+                  <div class="lan-file-card-head">
+                    <strong>📋 {{ msg.meta.taskTitle || msg.content }}</strong>
+                    <span class="lan-file-card-pct">
+                      {{ taskMap.get(msg.meta.taskId)?.completedAt ? '已完成' : '进行中' }}
+                    </span>
+                  </div>
+                  <div class="lan-file-card-actions">
+                    <button type="button" class="lan-tool-chip" @click="emit('open-task', msg.meta.taskId)">查看任务</button>
+                  </div>
+                </div>
+                <!-- 文档分享卡片（E2E-03：区分副本与只读，仅副本提供另存为独立文档） -->
+                <div v-else-if="msg.kind === 'doc_card'" class="lan-file-card">
+                  <div class="lan-file-card-head">
+                    <strong>📄 {{ msg.meta.docTitle || msg.content }}</strong>
+                    <span class="lan-file-card-pct">{{ msg.meta.docShareMode === 'readonly' ? '只读分享' : '副本分享' }}</span>
+                  </div>
+                  <div v-if="msg.meta.docShareMode !== 'readonly'" class="lan-file-card-actions">
+                    <button
+                      type="button"
+                      class="lan-tool-chip"
+                      @click="emit('save-doc-copy', { title: msg.meta.docTitle || msg.content, content: msg.meta.docContentSnapshot || '<p></p>' })"
+                    >
+                      保存为独立副本
+                    </button>
+                  </div>
+                </div>
+                <!-- 合并转发记录卡片（MSG-09） -->
+                <div v-else-if="msg.kind === 'merged' && msg.meta.mergedItems" class="lan-file-card">
+                  <strong>{{ msg.content }}</strong>
+                  <div v-for="(entry, idx) in msg.meta.mergedItems" :key="idx" class="lan-file-card-sub">
+                    {{ entry.senderName }}：{{ entry.preview }}
+                  </div>
+                </div>
+                <!-- 普通文本/广播/震动消息（IN-05 安全行内渲染，不执行外部 HTML） -->
+                <div v-else class="lan-bubble-text">
+                  <span v-if="msg.meta.forwarded" class="lan-mini-badge" style="margin-right: 4px">转发</span>
+                  <span v-if="msg.kind === 'broadcast'" class="lan-mini-badge" style="margin-right: 4px">广播</span>
+                  <template v-for="(seg, idx) in parseSafeInlineSegments(msg.content)" :key="idx">
+                    <strong v-if="seg.type === 'bold'">{{ seg.text }}</strong>
+                    <em v-else-if="seg.type === 'italic'">{{ seg.text }}</em>
+                    <del v-else-if="seg.type === 'strike'">{{ seg.text }}</del>
+                    <u v-else-if="seg.type === 'underline'">{{ seg.text }}</u>
+                    <code v-else-if="seg.type === 'code'" class="lan-inline-code">{{ seg.text }}</code>
+                    <span v-else>{{ seg.text }}</span>
+                  </template>
+                </div>
                 <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
                   <span v-if="msg.liked" class="lan-mini-badge">👍 已赞</span>
                   <span v-if="msg.favorited" class="lan-mini-badge">★ 已收藏</span>
@@ -940,8 +1336,26 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           </button>
         </div>
 
-        <!-- 底部输入栏（IN-01 ~ IN-04） -->
+        <!-- 底部输入栏（IN-01 ~ IN-10） -->
         <footer :class="['lan-composer', { 'is-expanded': composerExpanded }]">
+          <!-- 图片发送前预览与标注条（IN-09） -->
+          <div v-if="pendingImagePreview" class="lan-inchat-search-bar">
+            <img :src="pendingImagePreview.dataUrl" alt="待发送图片预览" style="width: 48px; height: 48px; object-fit: cover; border-radius: 6px" />
+            <input v-model="pendingImagePreview.caption" type="text" class="lan-search-input" placeholder="添加图片标注（可选）" />
+            <ActionButton type="button" class="is-primary" @click="handleConfirmSendImage">发送图片</ActionButton>
+            <ActionButton type="button" @click="pendingImagePreview = null">取消</ActionButton>
+          </div>
+          <!-- Aa 行内格式工具栏（IN-05） -->
+          <div v-if="formatBarVisible" class="lan-format-bar">
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('**', '**', '粗体')"><strong>B</strong></button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('*', '*', '斜体')"><em>I</em></button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('~~', '~~', '删除线')"><del>S</del></button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('__', '__', '下划线')"><u>U</u></button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('`', '`', '代码')">&lt;/&gt;</button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('- ', '', '列表项')">列表</button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('> ', '', '引用文本')">引用</button>
+            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('[链接](', ')', 'https://example.com')">链接</button>
+          </div>
           <div v-if="replyingTo" class="lan-reply-bar">
             <span class="lan-reply-bar-text">回复 {{ replyingTo.senderName }}：{{ replyingTo.preview }}</span>
             <button type="button" class="lan-reply-close" aria-label="取消引用" @click="replyingTo = null">
@@ -952,6 +1366,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             <div class="lan-composer-left-tools">
               <input ref="attachFileInputRef" type="file" multiple hidden @change="handleAttachFileChange" />
               <input ref="attachFolderInputRef" type="file" webkitdirectory directory multiple hidden @change="handleAttachFolderChange" />
+              <input ref="attachImageInputRef" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="handleAttachImageChange" />
               <div class="lan-attach-wrap">
                 <button
                   type="button"
@@ -965,9 +1380,53 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 <div v-if="attachMenuVisible" class="lan-attach-popover" role="menu">
                   <button type="button" class="lan-attach-item" role="menuitem" @click="attachMenuVisible = false; attachFileInputRef?.click()">发送文件</button>
                   <button type="button" class="lan-attach-item" role="menuitem" @click="attachMenuVisible = false; attachFolderInputRef?.click()">发送文件夹</button>
+                  <button
+                    type="button"
+                    class="lan-attach-item"
+                    role="menuitem"
+                    @click="attachMenuVisible = false; shareDocSelectedId = shareableDocList[0]?.id ?? ''; shareDocModalVisible = true"
+                  >
+                    分享云文档
+                  </button>
                   <button type="button" class="lan-attach-item" role="menuitem" @click="handleSendSampleFile">发送示例文件</button>
                 </div>
               </div>
+              <button type="button" class="lan-tool-chip" title="开关 Aa 格式栏" @click="formatBarVisible = !formatBarVisible">
+                <Type :size="13" />
+              </button>
+              <div class="lan-attach-wrap">
+                <button type="button" class="lan-tool-chip" title="选择表情" @click="emojiPanelVisible = !emojiPanelVisible">
+                  <Smile :size="13" />
+                </button>
+                <div v-if="emojiPanelVisible" class="lan-emoji-popover" role="dialog" aria-label="表情选择">
+                  <div v-if="recentEmojiList.length > 0" class="lan-emoji-section">
+                    <div class="lan-emoji-cat-title">最近使用</div>
+                    <div class="lan-emoji-grid">
+                      <button v-for="em in recentEmojiList" :key="`r-${em}`" type="button" class="lan-emoji-btn" @click="handleInsertEmoji(em)">{{ em }}</button>
+                    </div>
+                  </div>
+                  <div class="lan-emoji-tabs">
+                    <button
+                      v-for="cat in Object.keys(EMOJI_CATEGORY_MAP)"
+                      :key="cat"
+                      type="button"
+                      :class="['lan-tool-chip', { 'is-active': activeEmojiCategory === cat }]"
+                      @click="activeEmojiCategory = cat"
+                    >
+                      {{ cat }}
+                    </button>
+                  </div>
+                  <div class="lan-emoji-grid">
+                    <button v-for="em in EMOJI_CATEGORY_MAP[activeEmojiCategory]" :key="em" type="button" class="lan-emoji-btn" @click="handleInsertEmoji(em)">{{ em }}</button>
+                  </div>
+                </div>
+              </div>
+              <button type="button" class="lan-tool-chip" title="发送图片" @click="attachImageInputRef?.click()">
+                <ImageIcon :size="13" />
+              </button>
+              <button type="button" class="lan-tool-chip" title="生成设备截图样例" @click="handleGenerateSampleScreenshot">
+                截图
+              </button>
               <div class="lan-attach-wrap">
                 <button
                   type="button"
@@ -1020,6 +1479,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               :rows="composerExpanded ? 7 : 2"
               :placeholder="`发送给 ${activeConversation.title}…`"
               @keydown="handleComposerKeydown"
+              @paste="handleComposerPaste"
             />
             <ActionButton
               type="button"
@@ -1042,6 +1502,60 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
       :items="contextMenu.items"
       @close="contextMenu = null"
     />
+
+    <!-- 分享云文档弹窗（E2E-03：副本 / 只读） -->
+    <div v-if="shareDocModalVisible" class="lark-modal-backdrop" @click.self="shareDocModalVisible = false">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" style="max-width: 440px">
+        <div class="lark-modal-header">
+          <h3><FileText :size="16" style="vertical-align: -2px; margin-right: 6px" />分享云文档到当前会话</h3>
+          <ActionButton type="button" @click="shareDocModalVisible = false">取消</ActionButton>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 10px">
+          <select v-model="shareDocSelectedId" class="lan-search-input">
+            <option v-for="doc in shareableDocList" :key="doc.id" :value="doc.id">{{ doc.title || '无标题文档' }}</option>
+          </select>
+          <select v-model="shareDocMode" class="lan-search-input">
+            <option value="copy">发送副本（接收方可另存为独立文档，互不影响）</option>
+            <option value="readonly">只读分享（仅查看，不提供另存副本按钮）</option>
+          </select>
+          <div style="display: flex; justify-content: flex-end; gap: 8px">
+            <ActionButton type="button" class="is-primary" @click="handleConfirmShareDoc">发送文档卡</ActionButton>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 转发目标会话选择弹窗（MSG-08 / MSG-09） -->
+    <div v-if="forwardModalPayload" class="lark-modal-backdrop" @click.self="forwardModalPayload = null">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" style="max-width: 420px">
+        <div class="lark-modal-header">
+          <h3>选择转发目标会话</h3>
+          <ActionButton type="button" @click="forwardModalPayload = null">取消</ActionButton>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 240px; overflow-y: auto">
+          <button
+            v-for="conv in conversationList"
+            :key="conv.id"
+            type="button"
+            class="lan-attach-item"
+            @click="handleConfirmForwardTo(conv.id)"
+          >
+            {{ conv.title }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 图片大图与标注查看浮层（IN-09） -->
+    <div v-if="imageLightbox" class="lark-modal-backdrop" @click.self="imageLightbox = null">
+      <div class="lark-modal-card" role="dialog" aria-modal="true" style="max-width: 680px; text-align: center">
+        <img :src="imageLightbox.url" :alt="imageLightbox.caption || '大图预览'" style="max-width: 100%; max-height: 65vh; border-radius: 8px" />
+        <p v-if="imageLightbox.caption" style="margin: 10px 0 0; font-size: 13px">{{ imageLightbox.caption }}</p>
+        <div style="margin-top: 12px">
+          <ActionButton type="button" @click="imageLightbox = null">关闭</ActionButton>
+        </div>
+      </div>
+    </div>
 
     <!-- 多人协作弹窗：建群 / 群管理 / 独立群发 / 局域网广播（LAN-06 ~ LAN-10） -->
     <div v-if="collabModalMode !== 'none'" class="lark-modal-backdrop" @click.self="collabModalMode = 'none'">
@@ -1776,5 +2290,105 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 
 .lan-send-btn {
   flex-shrink: 0;
+}
+
+.lan-inchat-search-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-color);
+  background-color: var(--bg-sidebar);
+}
+
+.lan-format-bar {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lan-emoji-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  width: 280px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-popup);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 25;
+}
+
+.lan-emoji-cat-title {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.lan-emoji-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.lan-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.lan-emoji-btn {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 18px;
+  padding: 4px;
+  cursor: pointer;
+}
+
+.lan-emoji-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+.lan-img-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lan-msg-thumb {
+  max-width: 220px;
+  max-height: 160px;
+  border-radius: 8px;
+  cursor: pointer;
+  object-fit: cover;
+}
+
+.lan-inline-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background-color: var(--bg-code);
+  font-family: monospace;
+  font-size: 12px;
+}
+
+@keyframes lan-nudge-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+
+.lan-chat-main.is-nudging {
+  animation: lan-nudge-shake 120ms ease-in-out 3;
 }
 </style>
