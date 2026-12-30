@@ -48,7 +48,7 @@ export function convertImportFile(fileName: string, bytes: ArrayBuffer): { title
       anchor.removeAttribute('href'); // 拒绝危险协议，保留可读链接文字。
     }
   }
-  const warning = /!\[[^\]]*\]\((?!https?:\/\/|data:)[^)]+\)/i.test(text)
-    ? '本地相对路径图片未一并导入，请另行上传图片' : ''; // 不宣称已导入浏览器无法读取的相邻资源。
+  const warning = /!\[[^\]]*\]\([^)]+\)/i.test(text) // 文件导入不自动下载外部或相邻资源。
+    ? '图片仅恢复独立成行的本库 /uploads/ 引用，原文件需仍存在。其他图片请另行上传。' : ''; // 区分引用和实际文件。
   return { title: parsed.title === '导入的文档' ? fallbackTitle : parsed.title, content: container.body.innerHTML, warning };
 }

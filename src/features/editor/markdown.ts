@@ -1,7 +1,18 @@
-/**
- * 将编辑器输出的 HTML 字符串转换为标准 Markdown 文本
- */
-export function htmlToMarkdown(html: string, title?: string): string { // 导出 HTML 转 Markdown 函数
+/** 将提示块主题转换为通用 Markdown 提示类型，导入和导出共享同一映射。 */
+const calloutTypes = new Map<string, string>([
+  ['blue', 'NOTE'], // 信息提示。
+  ['green', 'TIP'], // 成功提示。
+  ['yellow', 'WARNING'], // 注意事项。
+  ['red', 'CAUTION'], // 风险警示。
+]);
+
+/** 将 text 转为安全的双引号属性值，返回转义后的文本，不执行 HTML。 */
+function escapeAttribute(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); // 避免文本突破属性边界。
+}
+
+/** 将 html 转为 Markdown，title 为可选文档标题，warningSet 用于汇总无法还原的格式，不修改传入正文。 */
+export function htmlToMarkdown(html: string, title?: string, warningSet?: Set<string>): string {
   const container = document.createElement('div'); // 创建临时离屏 DOM 容器用于解析 HTML
   container.innerHTML = html; // 注入待转换的 HTML 内容
 
@@ -25,6 +36,13 @@ export function htmlToMarkdown(html: string, title?: string): string { // 导出
     const tag = el.tagName.toLowerCase(); // 获取小写标签名
     const inner = Array.from(el.childNodes).map(serializeInline).join(''); // 递归拼接所有子节点文本
 
+    if (tag === 'img') { // 图片节点没有子文本，必须在空内容被丢弃前单独转换。
+      const source = el.getAttribute('src') ?? ''; // 保留原始相对路径，避免附加本地服务端口。
+      const alt = el.getAttribute('alt') ?? ''; // 缺少描述时仍保留图片链接。
+      warningSet?.add('图片只导出引用，不包含图片文件、尺寸、对齐和图注样式'); // 提醒离开原库可能无法显示。
+      return `![${alt.replace(/[\[\]\r\n]/g, ' ')}](${source.replace(/\)/g, '%29')})`; // 输出标准图片语法。
+    }
+
     if (tag === 'strong' || tag === 'b') return `**${inner}**`; // 粗体语法转换
     if (tag === 'em' || tag === 'i') return `*${inner}*`; // 斜体语法转换
     if (tag === 's' || tag === 'del' || tag === 'strike') return `~~${inner}~~`; // 删除线语法转换
@@ -47,10 +65,15 @@ export function htmlToMarkdown(html: string, title?: string): string { // 导出
 
     if (el.getAttribute('data-callout') === 'true') { // 处理自定义飞书高亮块
       const emoji = el.getAttribute('data-emoji') || '💡'; // 读取高亮块图标
-      const content = Array.from(el.children) // 遍历高亮块内子段落
-        .map((child) => serializeInline(child)) // 序列化每一行文本
-        .join('\n> '); // 用引用前缀连接多行
-      return `> ${emoji} ${content}`; // 导出为带图标的 Markdown 引用块
+      const type = calloutTypes.get(el.getAttribute('data-theme') ?? 'blue') ?? 'NOTE'; // 未知主题使用通用提示。
+      const paragraphList: string[] = []; // 按段落保留提示内容。
+      for (const child of el.children) { // child 为当前提示块中的直接子节点。
+        if (child.tagName !== 'P') { // 嵌套列表和表格不适合按普通段落恢复。
+          warningSet?.add('提示块内的复杂结构将转为段落'); // 避免宣称嵌套节点可以完整保留。
+        }
+        paragraphList.push(serializeInline(child).replace(/\n/g, '\n> ')); // 每行均保留引用前缀。
+      }
+      return `> [!${type}]\n> ${emoji} ${paragraphList.join('\n> ')}`; // 以可读的提示标识和图标保留类型。
     } // 高亮块判断结束
 
     if (tag === 'h1') return `# ${serializeInline(el)}`; // 一级标题转换
@@ -100,11 +123,17 @@ export function htmlToMarkdown(html: string, title?: string): string { // 导出
     } // 有序列表判断结束
 
     if (tag === 'table') { // 表格转换
+      if (el.querySelector('[rowspan]:not([rowspan="1"]), [colspan]:not([colspan="1"]), td p + p, th p + p')) { // 检测管道表格的结构限制。
+        warningSet?.add('表格的合并单元格和多段布局无法还原'); // 只保留单元格文字。
+      }
+      if (el.querySelector('tr:first-child td')) { // 管道表格约定第一行为表头。
+        warningSet?.add('表格首行会作为表头导入'); // 普通首行会改变单元格类型。
+      }
       const rows = Array.from(el.querySelectorAll('tr')); // 获取所有表格行
       if (rows.length === 0) return ''; // 空表格直接返回空字符串
       const mdRows = rows.map((tr) => { // 将每一行转为管道符分隔格式
         const cells = Array.from(tr.querySelectorAll('th, td')).map((cell) => // 提取所有单元格
-          serializeInline(cell).replace(/\n/g, ' ').trim(), // 清理单元格内换行并序列化
+          serializeInline(cell).replace(/\n/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').trim(), // 先转义反斜线，再保护内容中的竖线。
         ); // 单元格映射结束
         return `| ${cells.join(' | ')} |`; // 拼接为表格行字符串
       }); // 行映射结束
@@ -151,7 +180,7 @@ export function markdownToHtml(markdown: string): { title: string; html: string 
       .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>') // 解析粗体
       .replace(/\*([^*]+)\*/g, '<em>$1</em>') // 解析斜体
       .replace(/~~([^~]+)~~/g, '<s>$1</s>') // 解析删除线
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>'); // 解析超链接
+      .replace(/\[([^\]]+)\]\(([^)"<>]+)\)/g, '<a href="$2">$1</a>'); // 仅将不含属性分隔符的目标转为链接。
   }; // 行内格式化函数结束
 
   for (let i = 0; i < rawLines.length; i += 1) { // 逐行扫描 Markdown 内容
@@ -160,7 +189,7 @@ export function markdownToHtml(markdown: string): { title: string; html: string 
     if (line.trim().startsWith('```')) { // 检测代码块起止围栏
       if (!inCodeBlock) { // 若尚未进入代码块
         inCodeBlock = true; // 标记进入代码块状态
-        codeLang = line.trim().slice(3).trim(); // 提取围栏后的语言名称
+        codeLang = line.trim().slice(3).trim().match(/^[\w+-]+/)?.[0] ?? ''; // 仅保留语言标识，避免围栏描述写入 HTML 属性。
         codeLines = []; // 清空代码行缓存
       } else { // 若已在代码块内则闭合
         inCodeBlock = false; // 退出代码块状态
@@ -183,6 +212,66 @@ export function markdownToHtml(markdown: string): { title: string; html: string 
 
     const trimmed = line.trim(); // 去除当前行首尾空格
     if (!trimmed) continue; // 跳过空白行
+
+    const image = trimmed.match(/^!\[([^\]]*)\]\((\/uploads\/[\w.-]+\.(?:png|jpe?g|gif|webp|bmp))\)$/i); // 仅恢复本库的独立图片行。
+    if (image) { // 不自动请求外部资源或浏览器无法访问的相邻文件。
+      htmlBlocks.push(`<img src="${image[2]}" alt="${escapeAttribute(image[1])}">`); // 使用受限上传路径并转义描述。
+      continue; // 不再按普通超链接解释。
+    }
+
+    const marker = trimmed.match(/^>\s*\[!(NOTE|TIP|WARNING|CAUTION)\]$/i); // 匹配单独成行的标准提示标识。
+    if (marker && rawLines[i + 1]?.trimStart().startsWith('>')) { // 缺少内容时保留普通引用语义。
+      let theme = 'blue'; // 缺省信息主题。
+      for (const [key, type] of calloutTypes) { // key 为编辑器主题，type 为 Markdown 提示类型。
+        if (type === marker[1].toUpperCase()) { // 只从已知映射读取属性。
+          theme = key; // 还原提示块主题。
+          break; // 找到唯一匹配项。
+        }
+      }
+      const paragraphList: string[] = []; // 收集本次提示块连续的引用行。
+      let emoji = '💡'; // 外部提示块没有图标时使用默认值。
+      while (rawLines[i + 1]?.trimStart().startsWith('>')) { // 空行或非引用内容结束当前块。
+        i += 1; // 消费下一行，避免外层循环重复处理。
+        let body = rawLines[i].trimStart().replace(/^> ?/, ''); // 保留引用标记后的段落内容。
+        const icon = body.match(/^(\p{Extended_Pictographic}\S*)\s/u); // 首行开头的独立图标可还原为属性。
+        if (!paragraphList.length && icon) { // 后续段落开头的表情属于正文。
+          emoji = icon[1]; // 提取图标。
+          body = body.slice(icon[0].length); // 正文不重复展示图标。
+        }
+        paragraphList.push(`<p>${formatInline(body)}</p>`); // 复用已有行内格式转换。
+      }
+      htmlBlocks.push(`<div data-callout="true" data-theme="${theme}" data-emoji="${escapeAttribute(emoji)}">${paragraphList.join('')}</div>`); // 输出编辑器提示节点。
+      continue; // 跳过普通引用处理。
+    }
+
+    if (trimmed.startsWith('|') && /^\|(?:\s*:?-{3,}:?\s*\|)+$/.test(rawLines[i + 1]?.trim() ?? '')) { // 表头后必须有合法分隔行。
+      const rowList: string[] = []; // 缓存本表各行 HTML。
+      while (rawLines[i]?.trim().startsWith('|')) { // 按连续管道行读取，不吞掉下一段。
+        const cellTag = rowList.length ? 'td' : 'th'; // 第一行为标题，其余为正文。
+        const rawRow = rawLines[i].trim().slice(1).replace(/\|$/, ''); // 去掉可选的末尾管道和开头管道。
+        const cellList: string[] = []; // 每个单元格生成一个合法段落。
+        let cellText = ''; // 当前单元格的未格式化内容。
+        for (let column = 0; column <= rawRow.length; column += 1) { // column 是原始行内的字符位置，末尾补交最后一格。
+          const character = rawRow[column]; // 读取当前位置的字符。
+          const next = rawRow[column + 1]; // 查看反斜线后是否紧跟可转义字符。
+          if (character === '\\' && (next === '|' || next === '\\')) { // 仅消费导出时保护的两种符号。
+            cellText += next; // 还原原文中的竖线和反斜线。
+            column += 1; // 跳过已消费的转义字符。
+          } else if (character === '|' || column === rawRow.length) { // 只在未转义的分栏符和行末提交。
+            const body = formatInline(cellText.trim()); // 先转义 HTML，再解析行内样式。
+            cellList.push(`<${cellTag}><p>${body}</p></${cellTag}>`); // 空单元格也保留，避免列错位。
+            cellText = ''; // 清空以接收下一格。
+          } else { // 普通文本直接追加。
+            cellText += character; // 保留单元格内部空白和标点。
+          }
+        }
+        rowList.push(`<tr>${cellList.join('')}</tr>`); // 形成完整表格行。
+        i += rowList.length === 1 ? 2 : 1; // 首行额外跨过分隔行。
+      }
+      i -= 1; // 让外层循环从首个非表格行继续。
+      htmlBlocks.push(`<table><tbody>${rowList.join('')}</tbody></table>`); // 恢复编辑器表格结构。
+      continue; // 不再输出管道文本。
+    }
 
     if (trimmed.startsWith('# ')) { // 匹配一级标题
       const headingText = trimmed.slice(2).trim(); // 提取标题正文

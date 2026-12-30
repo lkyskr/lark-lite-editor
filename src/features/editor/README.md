@@ -4,7 +4,7 @@
 
 - [blockConversions.ts](blockConversions.ts)
 - [findReplace.ts](findReplace.ts)
-- [markdown.ts](markdown.ts)
+- [markdown.ts](markdown.ts) · 解析和导出 Markdown，单篇及批量调用方通过可选 warningSet 汇总转换损失
 - [useImageUploads.ts](useImageUploads.ts)
 
 [返回上级目录](../README.md)

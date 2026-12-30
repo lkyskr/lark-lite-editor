@@ -3,6 +3,7 @@ import { createApp, h, nextTick } from 'vue'; // 渲染实际组件并等待响�
 import DocumentImport from '../src/components/documents/DocumentImport.vue'; // 不复制模板或导入控制逻辑。
 import { useDocumentImport } from '../src/features/documents/useDocumentImport'; // 覆盖生产队列及监听的完整生命周期。
 import { convertImportFile, validateImportFile, IMPORT_FILE_BYTES } from '../src/features/documents/importFiles'; // 覆盖类型与大小边界。
+import { htmlToMarkdown } from '../src/features/editor/markdown'; // 从实际编辑器 HTML 导出，再经文件导入入口回读。
 import type { DocItem } from '../src/types/document'; // 模拟 API 返回的明确结构。
 import '../src/styles/common/theme.css'; // 使用实际明暗主题变量。
 import '../src/styles/documents/import.css'; // 核对实际弹窗布局和拖入遮罩。
@@ -25,6 +26,31 @@ function drag(files: File[], type: string): DragEvent {
 
 /** 无参执行全部异步回归；成功后由统一结束处理写入页面结果。 */
 async function runImportChecks(): Promise<void> {
+  const sourceHtml = [ // 完整样本包含表格、待办、代码、提示块和独立图片。
+    '<table><tbody><tr><th>项目</th><th>备注</th></tr><tr><td>A|B</td><td></td></tr></tbody></table>', // 分隔符和空单元格。
+    '<ul data-type="taskList"><li data-checked="true">完成</li><li data-checked="false">待办</li></ul>', // 两种勾选状态。
+    '<pre><code class="language-typescript">const ok = 1 &lt; 2;</code></pre>', // 语言与转义字符。
+    '<div data-callout="true" data-theme="green" data-emoji="🎯"><p>目标</p><p>进度</p></div>', // 图标、主题和多段。
+    '<img src="/uploads/1700000000000_abcdef123456.png" alt="示意图" data-scale="50">', // 图片路径和不可恢复的排版。
+  ].join(''); // 合并为单篇文档。
+  const warningSet = new Set<string>(); // 保存本次导出的降级提示。
+  const markdownText = htmlToMarkdown(sourceHtml, '往返验证', warningSet); // 使用生产转换逻辑生成 Markdown。
+  const encoded = new TextEncoder().encode(markdownText); // 构造 UTF-8 文件内容。
+  const imported = convertImportFile('验证.md', encoded.buffer); // 执行真实标题识别、转换与清理。
+  const body = new DOMParser().parseFromString(imported.content, 'text/html').body; // 以离线 DOM 校验语义节点。
+  verify(imported.title === '往返验证', '标题丢失'); // 核对首行标题。
+  verify(body.querySelectorAll('th').length === 2 && body.querySelectorAll('td').length === 2, '表格列错位'); // 包括空单元格。
+  verify(body.querySelector('td')?.textContent === 'A|B', '表格竖线未还原'); // 检查管道转义。
+  verify(body.querySelector('li[data-checked="true"]')?.textContent === '完成', '待办勾选丢失'); // 已完成项。
+  verify(body.querySelector('li[data-checked="false"]')?.textContent === '待办', '待办未勾选状态丢失'); // 未完成项。
+  verify(body.querySelector('pre code.language-typescript')?.textContent === 'const ok = 1 < 2;', '代码语言或正文改变'); // 代码内容。
+  const callout = body.querySelector('[data-callout="true"][data-theme="green"][data-emoji="🎯"]'); // 使用主题和图标定位。
+  verify(callout?.querySelectorAll('p').length === 2 && callout.textContent === '目标进度', '提示块丢失'); // 核对段落。
+  const image = body.querySelector('img'); // 检查原库引用，避免触发实际图片读取。
+  verify(image?.getAttribute('src') === '/uploads/1700000000000_abcdef123456.png' && image.alt === '示意图', '图片引用丢失'); // 路径与描述。
+  verify(warningSet.size === 1 && Boolean(imported.warning), '图片排版或文件限制未提示'); // 导入导出均须说明限制。
+  htmlToMarkdown('<table><tr><td colspan="2">合并</td></tr></table>', '', warningSet); // 额外生成不能保持合并的表格。
+  verify([...warningSet].join('').includes('合并单元格'), '表格降级未提示'); // 明确复杂格式损失。
   const folder: DocItem = { id: 'folder', title: '目标目录', content: '', icon: '📁', isFolder: true,
     parentId: null, pinned: false, createdAt: 1, updatedAt: 1 }; // 真实目录模型的最小有效样本。
   let directoryAvailable = true; // 控制目录在确认期间被其他窗口删除的场景。

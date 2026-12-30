@@ -958,8 +958,17 @@ async function handleTogglePin(id: string): Promise<void> { // 定义置顶切�
  * 导出指定文档为 Markdown 文件（若正文尚未按需加载则先拉取完整正文 M05）
  */
 async function handleExportSpecificDoc(doc: DocItem): Promise<void> { // 定义导出指定文档函数
-  const fullDoc = (await ensureDocContentLoaded(doc.id)) ?? doc; // M05：导出前确保获取完整正文
-  downloadMarkdownFile(fullDoc.title, htmlToMarkdown(fullDoc.content, fullDoc.title)); // 转换并下载
+  try { // 加载失败时不下载正文为空的占位文件。
+    const fullDoc = await getCompleteDocument(doc.id); // 按需加载完整正文。
+    const warningSet = new Set<string>(); // 汇总当前文档无法完整还原的格式。
+    const markdown = htmlToMarkdown(fullDoc.content, fullDoc.title, warningSet); // 转换一次供确认后下载。
+    if (warningSet.size && !await showConfirm([...warningSet].join('\n') + '\n继续导出 Markdown 吗？')) { // 仅有降级时提示。
+      return; // 取消时不触发下载。
+    }
+    downloadMarkdownFile(fullDoc.title, markdown); // 生成独立 Markdown 文件。
+  } catch (error) { // 统一反馈加载或转换异常。
+    showMessage(error instanceof Error ? error.message : '导出失败，请重试', 'error'); // 不写入半成品。
+  }
 } // 导出结束
 
 /**

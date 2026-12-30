@@ -86,9 +86,13 @@ async function handleAction(operation: DocumentBatchReqParams['operation'] | 'ex
   try { // 文件读取或目录提交失败时留在当前窗口。
     if (operation === 'export') { // 一次下载合并文件，避免浏览器拦截多文件下载。
       const sectionList: string[] = []; // 按当前列表顺序收集每篇文档的独立 Markdown 段落。
+      const warningSet = new Set<string>(); // 所有文档共用提示集合，相同的降级原因只展示一次。
       for (const item of exportList.value) { // item 为已去重的普通文档。
         const full = await props.onLoad(item.id); // 依次加载，任一失败不生成残缺文件。
-        sectionList.push(htmlToMarkdown(full.content, full.title || '无标题文档')); // 以各自标题划分文档。
+        sectionList.push(htmlToMarkdown(full.content, full.title || '无标题文档', warningSet)); // 按各自标题划分并收集格式限制。
+      }
+      if (warningSet.size && !await showConfirm([...warningSet].join('\n') + '\n继续合并导出吗？')) { // 一次确认整批格式限制。
+        return; // 取消保留选择，不触发下载。
       }
       downloadMarkdownFile('批量导出', sectionList.join('\n\n---\n\n')); // 使用标准分隔线合并成单个文件。
       emit('close'); // 触发下载后退出。
