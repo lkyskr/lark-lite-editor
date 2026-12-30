@@ -16,8 +16,10 @@
 - [saveManager.ts](saveManager.ts) · 文档串行防抖保存队列
 - [templates.ts](templates.ts) · 模板前缀与模板目录辅助
 - [useBacklinks.ts](useBacklinks.ts) · 反向链接分页与轮询 Hook
+- [useDocumentActions.ts](useDocumentActions.ts) · 文档目录 CRUD、按需加载、保存切换、草稿恢复与冲突处理 Hook
 - [useDocumentImport.ts](useDocumentImport.ts) · 文档导入状态编排 Hook
 - [useDocuments.ts](useDocuments.ts) · 文档会话与目录状态管理 Hook
+- [useOpenedDocs.ts](useOpenedDocs.ts) · 左侧已打开文档历史栏与最近浏览管理 Hook
 - [zipBuilder.ts](zipBuilder.ts) · UTF-8 ZIP 打包工具
 
 [返回上级目录](../README.md)
