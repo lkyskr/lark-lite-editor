@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { showPrompt } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { showMessage } from '@/utils/ui/message'; // 引入轻量消息提示胶囊。
+import { normalizeSafeHttpUrl } from '@/features/documents/editor/linkUrl'; // 引入网页链接协议与裸域名校验工具（DOC-12）。
 import { ref } from 'vue'; // 引入 Vue 响应式 API
 import { BubbleMenu, type Editor } from '@tiptap/vue-3'; // 引入 TipTap Vue 3 划词悬浮菜单与编辑器类型
 import { isNodeSelection, type Editor as CoreEditor } from '@tiptap/core'; // 引入节点选区判断与内核编辑器类型供回调签名匹配
@@ -63,8 +65,12 @@ async function handleToggleLink(): Promise<void> { // 定义超链接设置函�
     props.editor.chain().focus().extendMarkRange('link').unsetLink().run(); // 取消超链接
     return; // 结束
   } // 空值判断结束
-  const normalizedUrl = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`; // 自动补全协议头
-  props.editor.chain().focus().extendMarkRange('link').setLink({ href: normalizedUrl }).run(); // 应用链接
+  const result = normalizeSafeHttpUrl(url); // 校验协议白名单与裸域名（DOC-12）
+  if (!result.ok) { // 非法协议或无效域名时拦截并提示
+    showMessage(result.error, 'error'); // 展示具体拦截原因
+    return; // 终止设置链接
+  } // 校验结束
+  props.editor.chain().focus().extendMarkRange('link').setLink({ href: result.url }).run(); // 应用安全链接
 } // 链接处理结束
 
 /**

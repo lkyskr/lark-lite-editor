@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { MEETING_NOTES_TEMPLATE, WEEKLY_REPORT_TEMPLATE } from '@/features/documents/templates'; // 复用模板库中的会议纪要和工作周报正文。
 import { showPrompt } from '@/utils/ui/dialog'; // 引入统一样式的异步弹窗，等待用户选择后继续原有操作。
+import { showMessage } from '@/utils/ui/message'; // 引入轻量消息提示胶囊。
+import { normalizeSafeHttpUrl } from '@/features/documents/editor/linkUrl'; // 引入网页链接协议与裸域名校验工具（DOC-12）。
 import { blockConversions } from '@/features/documents/editor/blockConversions'; // 统一计算当前块兼容的转换目标。
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'; // 引入 Vue 组合式 API
 import { closeHistory } from '@tiptap/pm/history'; // 将每次块操作与此前输入分成独立撤销步骤。
@@ -210,7 +212,13 @@ async function handleInsertLinkBlock(): Promise<void> { // 定义插入链接函
     openMenu.value = 'none'; // 关闭菜单
     return; // 返回
   } // 判空结束
-  const normalized = /^https?:\/\//i.test(url.trim()) ? url.trim() : `https://${url.trim()}`; // 补全协议
+  const result = normalizeSafeHttpUrl(url); // 校验协议白名单与裸域名（DOC-12）
+  if (!result.ok) { // 非法协议或无效域名时拦截并提示
+    showMessage(result.error, 'error'); // 展示具体拦截原因
+    openMenu.value = 'none'; // 关闭菜单
+    return; // 终止插入
+  } // 校验结束
+  const normalized = result.url; // 使用规范化后的安全网页地址
   runInsertAction(() => { // 插入链接文本
     props.editor.chain().focus().insertContent(`<a href="${normalized}">${normalized}</a> `).run(); // 执行插入
   }); // 调度结束
