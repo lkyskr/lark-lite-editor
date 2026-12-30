@@ -360,6 +360,13 @@
   gap: 8px; /* 按钮间距。 */
 }
 
+.document-import-actions .topbar-action-btn {
+  min-width: 72px; /* 统一弹窗操作按钮最小宽度。 */
+  height: 34px; /* 统一弹窗操作按钮高度。 */
+  padding: 0 16px; /* 舒适左右留白。 */
+  border-radius: 8px; /* 与下拉框圆角保持一致。 */
+}
+
 .is-spin {
   animation: import-spin 0.9s linear infinite; /* 导入中图标旋转动画。 */
 }

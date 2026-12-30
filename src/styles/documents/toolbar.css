@@ -299,8 +299,22 @@
 .topbar-action-btn.is-primary { /* 主操作蓝色按钮变体 */
   background-color: var(--brand-primary); /* 品牌蓝底 */
   border-color: var(--brand-primary); /* 品牌蓝边框 */
-  color: #ffffff; /* 白色文字 */
+  color: var(--text-on-brand); /* 明暗双主题均保持高对比反白文字 */
 } /* 主按钮结束 */
+
+.topbar-action-btn.is-primary:hover:not(:disabled) { /* 主按钮悬停保持高对比文字，不被通用蓝字悬停覆盖 */
+  background-color: var(--brand-hover); /* 悬停加深品牌蓝 */
+  border-color: var(--brand-hover); /* 边框与背景同步 */
+  color: var(--text-on-brand); /* 保持反白文字可见 */
+} /* 主按钮悬停结束 */
+
+.topbar-action-btn.is-primary:disabled,
+.topbar-action-btn.is-primary:disabled:hover { /* 主按钮禁用态（含鼠标悬停时）保持清晰对比度 */
+  background-color: var(--text-muted); /* 中性灰底标识暂不可用 */
+  border-color: transparent; /* 移除品牌边框 */
+  color: var(--bg-surface); /* 保持禁用文字清晰可读 */
+  opacity: 0.65; /* 弱化不可点击状态 */
+} /* 主按钮禁用结束 */
 
 .topbar-action-btn.is-danger { /* 危险红色按钮变体 */
   color: var(--danger-color); /* 警示红文字 */

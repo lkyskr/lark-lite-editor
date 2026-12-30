@@ -16,6 +16,7 @@
   --border-color: #dee0e3; /* 全局分割线与细边框颜色 */
   --brand-primary: #3370ff; /* 飞书经典品牌主蓝色 */
   --brand-hover: #245bdb; /* 品牌蓝悬停加深色 */
+  --text-on-brand: #ffffff; /* 品牌主色背景上的高对比反白文字色 */
   --danger-color: #f54a45; /* 删除等危险操作红色 */
   --success-color: #2ea121; /* 下载成功等完成态绿色 */
   --warning-color: #ff8800; /* 上传入口与提醒等强调橙色 */
@@ -39,6 +40,7 @@
   --border-color: #2e323a; /* 暗黑细边框色 */
   --success-color: #47c13a; /* 暗黑模式完成态绿色 */
   --warning-color: #ff9d2e; /* 暗黑模式强调橙色 */
+  --text-on-brand: #ffffff; /* 暗黑模式品牌主色背景上的反白文字色 */
   --shadow-popup: 0 10px 28px rgba(0, 0, 0, 0.45); /* 暗黑浮层阴影 */
   --scrollbar-thumb: rgba(255, 255, 255, 0.16); /* 暗黑模式细滚动条滑块默认色 */
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.32); /* 暗黑模式细滚动条滑块悬停色 */
