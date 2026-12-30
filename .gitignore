@@ -5,9 +5,16 @@ dist/
 release/
 userData/
 *.tsbuildinfo
-.agents
+
+# AI / Agent 协作配置与内部规划文档（不提交到 GitHub）
 AGENTS.md
-docs/*
+.agents/
+CLAUDE.md
+.claude/
+.cursor/
+.cursorrules
+.windsurf/
+docs/
 
 # 本地真实数据、数据库与备份目录（严禁提交到源码仓库）
 data/
@@ -26,5 +33,3 @@ Thumbs.db
 *.log
 .env
 .env.local
-/docs/
-/.agents/
