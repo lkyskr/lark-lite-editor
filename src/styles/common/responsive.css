@@ -76,6 +76,38 @@
   overflow: hidden; /* 不产生额外滚动。 */
 }
 
+.is-narrow-editor .lark-content-stage { /* 在窄屏为查找面板预留独立空间。 */
+  flex-direction: column; /* 查找栏与编辑画布上下排列，不覆盖正文光标。 */
+}
+
+.is-narrow-editor .find-replace-bar { /* 将桌面悬浮面板切换成正常布局。 */
+  position: static; /* 取消相对右上角的偏移。 */
+  width: 100%; /* 始终限制在可编辑区域内。 */
+  flex-shrink: 0; /* 不让正文压缩输入框高度。 */
+  padding: 6px; /* 缩小边缘留白，给按钮和匹配计数留位。 */
+  max-height: 50%; /* 横屏时至少为正文保留一半高度。 */
+  overflow-y: auto; /* 极低窗口允许滚动到替换操作。 */
+}
+
+.is-narrow-editor .find-input-wrap { /* 允许查找内容和替换文本收缩。 */
+  min-width: 0; /* 避免原生输入框固有宽度撑开编辑画布。 */
+}
+
+.find-input-wrap:focus-within { /* 统一标出当前编辑的是查找框还是替换框。 */
+  outline: 2px solid var(--brand-primary); /* 跟随明暗主题显示焦点。 */
+}
+
+@media (max-width: 460px) { /* 当输入框和四个按钮无法同时舒适放下时分行。 */
+  .is-narrow-editor .find-replace-row {
+    flex-wrap: wrap; /* 操作按钮移到对应输入框下方。 */
+    justify-content: flex-end; /* 让关闭和替换按钮靠近右侧。 */
+  }
+
+  .is-narrow-editor .find-input-wrap {
+    flex-basis: 100%; /* 为查询文字及命中总数留出完整宽度。 */
+  }
+}
+
 @media (max-width: 600px) { /* 手机宽度下将保存反馈与操作区分行。 */
   .is-narrow-editor { /* 统一更新顶栏和浮动目录的位置。 */
     --editor-bar-height: 84px; /* 为两行按钮留足垂直空间。 */

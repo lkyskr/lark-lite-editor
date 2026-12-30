@@ -99,14 +99,12 @@ function handleReplaceAll(): void { // 定义全部替换处理函数
   showMessage(count > 0 ? `已替换 ${count} 处（可按 Ctrl+Z 一次撤销）` : '未找到可替换内容', count > 0 ? 'success' : 'info'); // 反馈提示
 } // 全部替换处理结束
 
-/**
- * 查找框键盘交互：Enter 下一处，Shift+Enter 上一处，Esc 关闭
- */
-function handleFindKeydown(event: KeyboardEvent): void { // 定义键盘事件处理函数
-  if (isImeKey(event)) return; // 选词期间保留输入法默认行为，不执行快捷命令。
-  if (event.key === 'Escape') { // Esc 关闭面板
-    emit('close'); // 通知关闭
-  } else if (event.key === 'Enter') { // 回车上下跳转
+/** 处理查找框按键 event，回车定位下一处，配合 Shift 定位上一处，无返回值。 */
+function handleFindKeydown(event: KeyboardEvent): void {
+  if (isImeKey(event)) { // 输入法选词不触发跳转。
+    return; // 保留系统默认操作。
+  }
+  if (event.key === 'Enter') { // 仅处理匹配跳转，退出由面板统一处理。
     event.preventDefault(); // 阻止默认行为
     navigateMatch(event.shiftKey ? -1 : 1); // Shift+Enter 上一处，否则下一处
   } // 分支结束
@@ -114,7 +112,14 @@ function handleFindKeydown(event: KeyboardEvent): void { // 定义键盘事件�
 </script>
 
 <template>
-  <div v-if="isOpen" class="find-replace-bar" role="region" aria-label="文档内查找与替换">
+  <!-- 输入框与操作按钮共用退出入口，候选词选择期间保留输入法的 Escape 行为。 -->
+  <div
+    v-if="isOpen"
+    class="find-replace-bar"
+    role="region"
+    aria-label="文档内查找与替换"
+    @keydown.esc="!isImeKey($event) && emit('close')"
+  >
     <div class="find-replace-row">
       <div class="find-input-wrap">
         <Search :size="13" class="search-icon" />
@@ -160,7 +165,6 @@ function handleFindKeydown(event: KeyboardEvent): void { // 定义键盘事件�
           type="text"
           class="find-replace-input"
           placeholder="替换为..."
-          @keydown.esc="!isImeKey($event) && emit('close')"
           @keydown.enter="!isImeKey($event) && ($event.preventDefault(), handleReplaceOne())"
         />
       </div>

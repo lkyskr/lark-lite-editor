@@ -110,6 +110,15 @@ let taskReminderScheduler: TaskReminderScheduler | null = null; // 工作区级�
 
 const findBarOpen = ref(false); // 控制文档内查找替换浮层开关（E01）
 const findBarFocusReplace = ref(false); // 打开查找替换条时是否直接聚焦替换框（E01）
+
+/** 无参关闭文档查找栏，焦点回到当前匹配选区，无返回值；编辑器已卸载时仅关闭面板。 */
+function handleCloseFindBar(): void {
+  findBarOpen.value = false; // 请求卸载面板，释放窄屏正文空间。
+  const editor = editorRef.value; // 获取当前文档编辑器，切换期间可能为空。
+  if (editor && !editor.isDestroyed) { // 避免向已销毁的视图发出聚焦命令。
+    editor.commands.focus(); // 沿用现有选区，继续键盘编辑。
+  }
+}
 const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（左上角与右上角统一入口）
 const docRefModalOpen = ref(false); // 控制文档与标题引用选择弹窗开关（M09）
 const backlinksVisible = ref(false); // 反向链接打开时才挂载异步组件。
@@ -1406,7 +1415,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
           :editor="editorRef"
           :is-open="findBarOpen"
           :focus-replace="findBarFocusReplace"
-          @close="findBarOpen = false"
+          @close="handleCloseFindBar"
         />
         <!-- 按文档 ID 隔离编辑器及撤销栈，避免撤销时把上一篇正文写入当前文档。 -->
         <!-- 元数据占位时禁止编辑空正文，失败仍可重新加载。 -->
