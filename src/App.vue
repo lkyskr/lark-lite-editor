@@ -260,6 +260,7 @@ const {
   handleLocateIssueDoc, // 定位异常文档方法。
   ensureCanLeaveEditor, // 离开编辑页保存校验方法。
   handleRestoreDraft, // 恢复草稿方法。
+  handleSaveDraftAsCopy, // 草稿另存副本方法（DOC-18）。
   handleDiscardDraft, // 丢弃草稿方法。
   handleRetryLegacyMigration, // 重试旧版数据迁移方法。
   handleConflictSaveAsCopy, // 冲突另存副本方法。
@@ -1039,6 +1040,7 @@ onBeforeUnmount(() => {
       @close="setDraftModalVisible(false)"
       @view-server="handleViewDraftServerDoc"
       @restore="handleRestoreDraft"
+      @save-as-copy="handleSaveDraftAsCopy"
       @discard="handleDiscardDraft"
     />
 

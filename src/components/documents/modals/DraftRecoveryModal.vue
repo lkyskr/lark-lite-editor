@@ -22,6 +22,8 @@ interface DraftRecoveryModalEmits {
   (event: 'view-server', docId: string): void; // 切换到指定文档查看服务端正文。
   /** 恢复指定草稿事件。 */
   (event: 'restore', candidate: DraftRecoveryCandidate): void; // 将本地草稿应用到编辑器。
+  /** 将指定草稿另存为独立副本事件（DOC-18）。 */
+  (event: 'save-as-copy', candidate: DraftRecoveryCandidate): void; // 保留原服务端文档并把草稿保存为新副本。
   /** 丢弃指定草稿事件。 */
   (event: 'discard', docId: string): void; // 移除本地草稿并保留服务端版本。
 }
@@ -79,6 +81,14 @@ function handleViewServer(docId: string): void {
  */
 function handleRestore(candidate: DraftRecoveryCandidate): void {
   emit('restore', candidate); // 通知父级执行草稿恢复。
+}
+
+/**
+ * 处理点击将草稿另存为副本按钮事件（DOC-18）。
+ * @param candidate 待另存为副本的草稿候选条目。
+ */
+function handleSaveAsCopy(candidate: DraftRecoveryCandidate): void {
+  emit('save-as-copy', candidate); // 通知父级创建独立草稿副本。
 }
 
 /**
@@ -156,6 +166,12 @@ onBeforeUnmount(() => {
               @click="handleRestore(item)"
             >
               恢复此草稿
+            </ActionButton>
+            <ActionButton
+              type="button"
+              @click="handleSaveAsCopy(item)"
+            >
+              另存为副本
             </ActionButton>
             <ActionButton
               type="button"

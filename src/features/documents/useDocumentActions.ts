@@ -446,6 +446,41 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
   }
 
   /**
+   * 将本地未提交草稿另存为独立新文档副本，保留原文档的服务端版本不受修改（DOC-18）。
+   * @param candidate 待另存为副本的草稿候选条目。
+   */
+  async function handleSaveDraftAsCopy(candidate: DraftRecoveryCandidate): Promise<void> {
+    try { // 创建独立副本并清理原文档本地草稿。
+      const loadedSource = (await ensureDocContentLoaded(candidate.docId)) ?? candidate.doc; // 确保未改动的正文也被补齐。
+      const mergedTitle = candidate.draft.patch.title ?? loadedSource.title ?? '无标题文档'; // 合并草稿标题。
+      const mergedIcon = candidate.draft.patch.icon ?? loadedSource.icon; // 合并草稿图标。
+      const mergedContent = candidate.draft.patch.content ?? loadedSource.content ?? '<p></p>'; // 合并草稿正文。
+      const copy = await createDocumentApi({ // 写入独立草稿副本。
+        title: `${mergedTitle || '无标题文档'}（草稿副本）`, // 明确标注为草稿副本。
+        icon: mergedIcon, // 保留图标。
+        content: mergedContent, // 保留草稿正文。
+        isFolder: false, // 文档类型。
+        parentId: loadedSource.parentId, // 放置在与原文档相同的目录。
+      });
+      loadedContentIds.add(copy.id); // 副本已含完整正文。
+      serverUpdatedAtMap.set(copy.id, copy.updatedAt); // 登记新副本版本基线。
+      documents.value = [copy, ...documents.value]; // 插入目录头部。
+      removeLocalDraft(candidate.docId); // 移除已另存的旧本地草稿。
+      draftCandidates.value = draftCandidates.value.filter((item) => item.docId !== candidate.docId); // 移出待决策候选。
+      if (draftCandidates.value.length === 0) { // 所有候选处理完毕后关闭弹窗。
+        draftModalVisible.value = false; // 自动收起草稿弹窗。
+      }
+      activeView.value = 'editor'; // 切到文档编辑视图。
+      activeDocId.value = copy.id; // 立即打开新生成的草稿副本。
+      openedDocs.recordDocVisit(copy.id); // 登记新副本访问记录。
+      showMessage('已将草稿另存为独立副本', 'success'); // 提示另存成功。
+    } catch (err) { // 另存失败时保留原草稿并提示重试。
+      showMessage(err instanceof Error ? err.message : '另存草稿副本失败，请重试', 'error'); // 展示可读失败原因。
+      console.error('另存草稿副本失败:', err); // 记录错误日志。
+    }
+  }
+
+  /**
    * 丢弃指定文档的本地草稿并保留服务端版本。
    * @param docId 目标文档编号。
    */
@@ -848,6 +883,7 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
     handleLocateIssueDoc, // 暴露定位异常文档方法。
     ensureCanLeaveEditor, // 暴露离开编辑页保存校验方法。
     handleRestoreDraft, // 暴露恢复草稿方法。
+    handleSaveDraftAsCopy, // 暴露草稿另存副本方法（DOC-18）。
     handleDiscardDraft, // 暴露丢弃草稿方法。
     handleRetryLegacyMigration, // 暴露旧版数据迁移重试方法。
     handleConflictSaveAsCopy, // 暴露冲突另存副本方法。
