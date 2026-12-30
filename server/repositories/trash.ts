@@ -1,4 +1,5 @@
 import { assertParent } from './directory'; // 统一检查恢复目标的祖先链。
+import type { DatabaseSync } from 'node:sqlite'; // 复用单个或批量删除的外层事务连接。
 /** 管理子树软删除、恢复、删除影响统计及永久删除。 */
 import { getDb, runInTransaction } from '../db/connection'; // 读写共用活动连接，组合操作在外层开启事务。
 import { mapRowObject, type DbDocument } from '../db/documents'; // 映射回收站记录。
@@ -43,15 +44,26 @@ export function deleteDocument(
     const all = listDocumentMetas(); // 在事务锁内读取全部未删除节点
     const toDelete = subtree(all, id); // 一次遍历收集正常子树。
     const deletedIds = Array.from(toDelete); // 转为数组执行软删除
-    const now = Date.now(); // 记录统一删除时间戳
-    const softDeleteStmt = db.prepare('UPDATE documents SET deleted_at = ?, pinned = 0 WHERE id = ? AND deleted_at IS NULL'); // 预编译软删除语句
-    deletedIds.forEach((targetId, index) => { // 逐一标记软删除
-      onBeforeDeleteEach?.(targetId, index); // 触发可选钩子
-      softDeleteStmt.run(now, targetId); // 执行软删除标记
-    }); // 循环结束
+    markTrashInTransaction(db, deletedIds, onBeforeDeleteEach); // 单棵子树与批量操作共用回收站写入规则。
     return deletedIds; // 返回所有已移入回收站的节点 ID
   }); // 事务结束
 } // 级联软删除函数结束
+
+/** 在现有事务内批量写入回收站时间，无返回值，钩子或 SQL 异常向外抛出以回滚整批。 */
+export function markTrashInTransaction(
+  db: DatabaseSync, // 已持有写锁的外层事务连接。
+  idList: string[], // 已验证且去重的完整节点范围。
+  beforeEach?: (id: string, index: number) => void, // 写入前接收目标编号和从零开始的序号，供回滚测试注入异常。
+): void {
+  const now = Date.now(); // 同一批共用删除时间戳，单位毫秒。
+  const statement = db.prepare( // 在本次事务内复用同一预编译语句。
+    'UPDATE documents SET deleted_at = ?, pinned = 0 WHERE id = ? AND deleted_at IS NULL', // 保留正文、历史和原始父目录。
+  );
+  for (const [index, id] of idList.entries()) { // index 为写入顺序，id 为本轮文档或目录编号。
+    beforeEach?.(id, index); // 可选测试回调在实际写入前执行。
+    statement.run(now, id); // 标记软删除并取消置顶。
+  }
+}
 
 /**
  * 统计回收站中指定节点及整棵子树受影响的文件夹与文档数量（供 M02 彻底删除前二次确认展示）

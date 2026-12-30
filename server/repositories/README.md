@@ -4,6 +4,7 @@
 
 - [directory.ts](directory.ts)
 - [documents.ts](documents.ts)
+- [documentBatch.ts](documentBatch.ts) · 在单一事务中复核多选范围并移动或回收，父子同选按子树处理
 - [documentTags.ts](documentTags.ts) · 查询有效文档的标签，按文档和标签名称增删关联
 - [history.ts](history.ts)
 - [queries.ts](queries.ts)

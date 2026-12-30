@@ -17,7 +17,36 @@ import { migrateDocuments } from '../../services/documents/importDocuments'; // 
 import { importFile, FileImportError } from '../../services/documents/importFile'; // 独立导入入口提供重试幂等和同名保护。
 import { listBacklinks } from '../../repositories/backlinks'; // 按稳定 ID 查找来源摘要，不返回无关正文。
 import { listDocumentTags, setDocumentTag } from '../../repositories/documentTags'; // 标签独立于正文保存队列。
+import { applyDocumentBatch, DocumentBatchError } from '../../repositories/documentBatch'; // 在写锁内校验完整选择范围。
 export const documentsRouter = Router(); // 由服务入口统一挂载。
+
+/** req 提供操作、预览范围与目标，res 返回变更编号，无返回值，参数错误、范围冲突、存储错误分别返回 400、409、500。 */
+documentsRouter.post('/api/docs/batch', (req: Request, res: Response) => {
+  const idList: unknown = req.body?.idList; // 前端已展开子树的完整确认列表。
+  const operation: unknown = req.body?.operation; // 仅接受移动和软删除两种明确动作。
+  const parentId: unknown = req.body?.parentId; // 移动根目录使用显式 null，禁止缺省值误移。
+  /** id 为输入数组单项，返回是否为非空字符串，不转换外部数据。 */
+  const validId = (id: unknown): id is string => {
+    return typeof id === 'string' && id.trim().length > 0; // 拒绝空白、数字及对象。
+  };
+  if (!Array.isArray(idList) || !idList.length || !idList.every(validId)
+    || (operation !== 'move' && operation !== 'trash')
+    || (parentId !== null && (operation !== 'move' || !validId(parentId)))) { // 回收操作不接受目标目录。
+    res.status(400).json({ error: '请检查批量操作和目标目录' }); // 无效载荷不进入事务。
+    return; // 结束请求。
+  }
+  try { // 只有事务提交完成才返回成功。
+    const changedIdList = applyDocumentBatch(idList, operation, parentId); // 按稳定编号一次完成整批变更。
+    res.json({ changedIdList }); // 供工作区同步目录及删除状态。
+  } catch (error) { // 区分可预期的目录冲突和系统异常。
+    if (error instanceof DocumentBatchError) { // 仅业务异常可直接展示预定义消息。
+      res.status(409).json({ error: error.message }); // 用户可刷新后重新选择。
+      return; // 避免重复响应。
+    }
+    log('error', '批量更新目录失败', error); // 不记录用户目录内容。
+    res.status(500).json({ error: '批量操作失败，未提交更改' }); // 事务已回滚。
+  }
+});
 
 const MAX_TAG_LENGTH = 40; // 标签名称最多允许的 UTF-16 码元数，与前端输入框一致。
 
