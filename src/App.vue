@@ -21,6 +21,10 @@ const HistoryViewer = defineAsyncComponent(() => import('./components/documents/
 const GlobalSearchModal = defineAsyncComponent(() => import('./components/documents/GlobalSearchModal.vue')); // 首次显示时再加载 GlobalSearchModal，后续复用模块。
 const DocRefModal = defineAsyncComponent(() => import('./components/documents/DocRefModal.vue')); // 首次显示时再加载 DocRefModal，后续复用模块。
 const BacklinksModal = defineAsyncComponent(() => import('./components/documents/BacklinksModal.vue')); // 反向链接界面按需加载，关闭后释放后台更新。
+/** 无参异步加载模板窗口，返回组件模块，加载错误由 Vue 异步组件处理。 */
+const TemplateLibrary = defineAsyncComponent(() => {
+  return import('./components/documents/TemplateLibrary.vue'); // 首次进入模板库才加载选择与保存界面。
+});
 import type { DocItem, OutlineHeading } from './types/document'; // 引入类型定义
 import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/docRef'; // 引入内部引用目标解析工具（M09）
 import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入任务提醒调度工具
@@ -123,6 +127,36 @@ const globalSearchOpen = ref(false); // 控制全局搜索文档弹窗开关（�
 const docRefModalOpen = ref(false); // 控制文档与标题引用选择弹窗开关（M09）
 const backlinksVisible = ref(false); // 反向链接打开时才挂载异步组件。
 const moreButtonRef = ref<HTMLButtonElement | null>(null); // 弹窗关闭后恢复到稳定存在的更多操作按钮。
+const templateLibraryVisible = ref(false); // 按需挂载模板库，关闭时释放本次填写的名称。
+
+/** 无参打开模板库并关闭更多菜单，原文未加载时不允许保存空模板，无返回值。 */
+function handleOpenTemplates(): void {
+  moreMenuOpen.value = false; // 避免菜单留在弹窗后方。
+  moreButtonRef.value?.focus(); // 为原生模态窗口保留可恢复的触发位置。
+  templateLibraryVisible.value = true; // 当前文档内容已由入口按钮检查。
+}
+
+/** 按编号 id 返回完整的自定义模板，复用工作区缓存；加载失败时抛错，避免复制元数据占位。 */
+async function getTemplateSource(id: string): Promise<DocItem> {
+  const source = await ensureDocContentLoaded(id); // 仅在选中时加载正文。
+  if (!source || !loadedContentIds.has(id)) { // 现有加载方法失败时可能返回未加载的元数据。
+    throw new Error('未能加载模板正文，请重试'); // 由模板窗口保留用户选择并反馈。
+  }
+  return source; // 返回工作区里的完整内容，包含当前尚未同步的编辑。
+}
+
+/** 登记新文档 created，open 为真时切换至副本，否则保留原文档，无返回值。 */
+function handleTemplateCreated(created: DocItem, open: boolean): void {
+  loadedContentIds.add(created.id); // 新建响应已包含完整正文。
+  syncServerVersions([created]); // 登记后续乐观锁保存所需的服务端基线。
+  documents.value = [created, ...documents.value]; // 将副本加入目录，不覆盖模板来源。
+  templateLibraryVisible.value = false; // 完成后释放窗口。
+  if (open) { // 从模板新建时沿用切换文档和冲刷旧队列的流程。
+    handleSelectDoc(created.id); // 切换至新文档的独立编辑器。
+  } else { // 保存模板时留在原文档。
+    showMessage('已将当前文档另存为模板', 'success'); // 确认模板副本写入成功。
+  }
+}
 const documentRevision = computed(() => documents.value.map((item) => `${item.id}:${item.updatedAt}`).join('|')); // 目录和保存修订变化时更新来源，正文不传给弹窗。
 
 /** 无参打开当前文档的引用来源列表。 */
@@ -1065,6 +1099,15 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 <template>
   <!-- 全局入口独立于加载态和当前页面，避免切换任务或回收站后监听失效。 -->
   <DocumentImport :state="documentImport" :document-list="documents" @open-document="handleSelectDoc" />
+  <!-- 只在用户打开模板库后挂载，关闭时释放原生模态层。 -->
+  <TemplateLibrary
+    v-if="templateLibraryVisible && activeDoc"
+    :source="activeDoc"
+    :document-list="documents"
+    :on-load="getTemplateSource"
+    @created="handleTemplateCreated"
+    @close="templateLibraryVisible = false"
+  />
   <BacklinksModal
     v-if="backlinksVisible && activeDoc"
     :doc-id="activeDoc.id"
@@ -1345,6 +1388,17 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
               </button>
               <!-- 将阅读偏好与文档操作分组。 -->
               <div class="topbar-more-divider" />
+              <!-- 模板保存要求当前正文完整，并避免在备份恢复期间创建文档。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                :disabled="!loadedContentIds.has(activeDoc.id) || backupBusy"
+                @click="handleOpenTemplates"
+              >
+                <!-- 沿用工具栏已有文档收藏图标。 -->
+                <BookmarkPlus :size="14" />
+                <span>模板库</span>
+              </button>
               <button
                 type="button"
                 class="topbar-more-item"

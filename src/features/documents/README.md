@@ -11,6 +11,7 @@ useDocuments 管理文档状态，保存队列、本地草稿、旧数据迁移�
 - [useDocumentImport.ts](useDocumentImport.ts) · 全局拖入监听、确认和逐项导入队列，工作区显式启动和释放
 - [importFiles.ts](importFiles.ts) · 文件类型、体积限制及 UTF-8 文本转换
 - [types.ts](types.ts) · 导入队列和工作区回调契约
+- [templates.ts](templates.ts) · 块插入和新建文档共用的预置模板，以及自定义模板的标题标记
 - [useBacklinks.ts](useBacklinks.ts) · 来源分页、修订刷新及旧请求隔离，弹窗显式启停资源
 - [api.ts](api.ts) · 反向链接领域请求与摘要响应，复用统一客户端
 
