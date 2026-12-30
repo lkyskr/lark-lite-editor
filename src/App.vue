@@ -9,7 +9,7 @@ import DocumentHome from '@/components/documents/home/DocumentHome.vue'; // 引�
 import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区组件。
 import ReminderToast from '@/components/tasks/modals/ReminderToast.vue'; // 引入右下角站内任务提醒浮窗。
-import type { WorkspaceView } from '@/types/document'; // 引入主工作区视图联合类型。
+import type { AppModuleKey, WorkspaceView } from '@/types/document'; // 引入一级应用模块与主工作区视图联合类型。
 import { createDocumentApi, fetchTrashApi } from '@/api/documentApi'; // 引入新建文档与回收站查询接口。
 import { resolveDocRefTarget, type ParsedDocRef } from '@/features/documents/docRef'; // 引入内部引用解析工具。
 import { useDocuments } from '@/features/documents/useDocuments'; // 引入文档会话与保存队列 Hook。
@@ -170,15 +170,77 @@ function handleStartPaneResize(target: 'rail' | 'sidebar', event: MouseEvent): v
   window.addEventListener('mouseup', stopPaneResize); // 监听松手结束。
 }
 
-// 桌面端工作区阅读偏好开关。
-const sidebarOpen = ref(loadReadingPreference('sidebar')); // 左侧目录及任务侧栏开关。
+// 桌面端工作区阅读偏好开关（按模块独立记忆侧栏折叠状态 NAV-02）。
+const docsSidebarOpen = ref(loadReadingPreference('sidebar')); // 云文档模块左侧目录栏开关。
+const tasksSidebarOpen = ref(loadReadingPreference('sidebar')); // 任务模块左侧清单栏开关。
+const messagesSidebarOpen = ref(true); // 消息模块会话列表栏开关（不随文档或任务目录隐藏）。
+const contactsSidebarOpen = ref(true); // 通讯录模块部门树侧栏开关。
+const filesSidebarOpen = ref(true); // 文件模块分类侧栏开关。
 const outlineOpen = ref(loadReadingPreference('outline')); // 右侧文档大纲开关。
 const wideReading = ref(loadReadingPreference('wide')); // 宽版正文开关。
 const largeReading = ref(loadReadingPreference('large')); // 大号正文字号开关。
 
+// 当前激活的一级应用模块（NAV-01）。
+const activeModule = computed<AppModuleKey>(() => {
+  if (activeView.value === 'tasks') { // 任务视图归属任务模块。
+    return 'tasks'; // 返回任务模块标识。
+  }
+  if (activeView.value === 'messages') { // 消息视图。
+    return 'messages'; // 返回消息模块标识。
+  }
+  if (activeView.value === 'contacts') { // 通讯录视图。
+    return 'contacts'; // 返回通讯录模块标识。
+  }
+  if (activeView.value === 'files') { // 文件视图。
+    return 'files'; // 返回文件模块标识。
+  }
+  if (activeView.value === 'settings') { // 设置视图。
+    return 'settings'; // 返回设置模块标识。
+  }
+  return 'docs'; // 主页、编辑器、回收站均归属云文档模块。
+});
+
+// 当前模块对应的左侧二级侧栏展开状态（各模块独立保存与恢复 NAV-02）。
+const sidebarOpen = computed<boolean>({
+  get() { // 读取当前模块独立的侧栏开关。
+    if (activeModule.value === 'tasks') { // 任务模块侧栏状态。
+      return tasksSidebarOpen.value; // 返回任务侧栏开关。
+    }
+    if (activeModule.value === 'messages') { // 消息模块侧栏状态。
+      return messagesSidebarOpen.value; // 返回消息侧栏开关。
+    }
+    if (activeModule.value === 'contacts') { // 通讯录模块侧栏状态。
+      return contactsSidebarOpen.value; // 返回通讯录侧栏开关。
+    }
+    if (activeModule.value === 'files') { // 文件模块侧栏状态。
+      return filesSidebarOpen.value; // 返回文件侧栏开关。
+    }
+    return docsSidebarOpen.value; // 云文档模块侧栏状态。
+  },
+  set(nextValue: boolean) { // 仅修改当前模块的侧栏开关，不影响其他模块。
+    if (activeModule.value === 'tasks') { // 更新任务模块侧栏状态。
+      tasksSidebarOpen.value = nextValue; // 写入任务侧栏引用。
+      return; // 结束。
+    }
+    if (activeModule.value === 'messages') { // 更新消息模块侧栏状态。
+      messagesSidebarOpen.value = nextValue; // 写入消息侧栏引用。
+      return; // 结束。
+    }
+    if (activeModule.value === 'contacts') { // 更新通讯录模块侧栏状态。
+      contactsSidebarOpen.value = nextValue; // 写入通讯录侧栏引用。
+      return; // 结束。
+    }
+    if (activeModule.value === 'files') { // 更新文件模块侧栏状态。
+      filesSidebarOpen.value = nextValue; // 写入文件侧栏引用。
+      return; // 结束。
+    }
+    docsSidebarOpen.value = nextValue; // 更新云文档模块侧栏状态。
+  },
+});
+
 // 阅读偏好映射表，供统一开关函数读写与持久化。
 const readingSwitchMap = {
-  sidebar: sidebarOpen, // 左侧栏开关引用。
+  sidebar: sidebarOpen, // 当前模块独立的左侧栏开关引用。
   outline: outlineOpen, // 右侧大纲开关引用。
   wide: wideReading, // 宽版正文开关引用。
   large: largeReading, // 大号正文开关引用。
@@ -466,29 +528,61 @@ function handleEnterTrashPage(): void {
   void handleOpenTrashPage(); // 切入回收站并刷新列表。
 }
 
+// 记忆云文档模块上次停留的子视图（主页 / 编辑器 / 回收站），切回云文档时恢复。
+const lastDocsSubView = ref<'home' | 'editor' | 'trash'>('home'); // 默认回到云文档主页。
+
 /**
- * 切换一级应用模块（云文档或任务），切出文档页前执行保存校验。
+ * 根据当前激活视图同步浏览器标签页标题，确保始终包含当前模块名称（NAV-01）。
+ */
+function syncDocumentWindowTitle(): void {
+  const titleMap: Record<AppModuleKey, string> = { // 六大模块中文标题映射。
+    messages: '消息 - LarkLite', // 消息模块标题。
+    contacts: '通讯录 - LarkLite', // 通讯录模块标题。
+    files: '文件 - LarkLite', // 文件模块标题。
+    docs: activeView.value === 'editor' && activeDoc.value?.title ? `${activeDoc.value.title} - 云文档 - LarkLite` : '云文档 - LarkLite', // 云文档模块标题。
+    tasks: '任务 - LarkLite', // 任务模块标题。
+    settings: '设置 - LarkLite', // 设置模块标题。
+  };
+  document.title = titleMap[activeModule.value]; // 更新浏览器窗口标题。
+}
+
+// 监听模块或激活文档变化，实时同步窗口标题（NAV-01）。
+watch([activeView, () => activeDoc.value?.title ?? ''], () => {
+  if (activeView.value === 'home' || activeView.value === 'editor' || activeView.value === 'trash') { // 记录云文档最近子视图。
+    lastDocsSubView.value = activeView.value; // 便于从其他模块切回时恢复。
+  }
+  syncDocumentWindowTitle(); // 同步浏览器标签页标题。
+}, { immediate: true });
+
+/**
+ * 切换一级应用模块（消息 / 通讯录 / 文件 / 云文档 / 任务 / 设置），切出文档页前执行保存校验（NAV-01/NAV-02）。
  * @param targetModule 目标一级模块标识。
  */
-async function handleSwitchAppModule(targetModule: 'docs' | 'tasks'): Promise<void> {
-  if (targetModule === 'docs') { // 切回云文档模块时恢复云文档主页。
-    if (activeView.value === 'tasks') { // 仅从任务切回时切换到云文档主页。
+async function handleSwitchAppModule(targetModule: AppModuleKey): Promise<void> {
+  if (targetModule === activeModule.value) { // 点击当前已激活模块时，云文档切回主页，其余保持不变。
+    if (targetModule === 'docs' && activeView.value !== 'home') { // 再次点击云文档回到云文档主页。
+      if (!(await ensureCanLeaveEditor())) { // 离开编辑页前先确认保存成功。
+        return; // 保存失败时留在编辑页。
+      }
       activeView.value = 'home'; // 回到云文档主页。
     }
-    return; // 结束切换。
-  }
-  if (activeView.value === 'tasks') { // 已在任务模块时忽略重复点击。
-    return; // 无需处理。
+    return; // 无需切换。
   }
   if (!(await ensureCanLeaveEditor())) { // 文档保存失败或存在冲突时停留在原页。
     return; // 阻断切换保护数据。
   }
   documentWorkspaceRef.value?.closeEditorOverlays(); // 收起文档工作区查找栏与弹窗。
   failedPopoverVisible.value = false; // 收起待同步文档浮层。
-  activeView.value = 'tasks'; // 切入任务工作区。
-  taskNowMs.value = Date.now(); // 同步任务时间基准。
-  if (taskLists.value.length === 0) { // 清单尚未加载时兜底补拉。
-    void refreshTasksData(); // 异步刷新任务数据。
+  if (targetModule === 'docs') { // 切回云文档模块。
+    activeView.value = lastDocsSubView.value; // 恢复云文档最近子视图。
+    return; // 结束切换。
+  }
+  activeView.value = targetModule; // 切换到目标模块视图。
+  if (targetModule === 'tasks') { // 切入任务模块时同步时钟与兜底刷新。
+    taskNowMs.value = Date.now(); // 同步任务时间基准。
+    if (taskLists.value.length === 0) { // 清单尚未加载时兜底补拉。
+      void refreshTasksData(); // 异步刷新任务数据。
+    }
   }
 }
 
@@ -852,7 +946,7 @@ onBeforeUnmount(() => {
   >
     <!-- 最左侧一级应用导航栏 -->
     <AppRail
-      :active-module="activeView === 'tasks' ? 'tasks' : 'docs'"
+      :active-module="activeModule"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
       :is-task-stats-active="activeView === 'tasks' && taskSubTab === 'dashboard' && taskScope === 'mine'"
       :compact="narrowEditor || railCompact"
@@ -892,7 +986,7 @@ onBeforeUnmount(() => {
     />
 
     <Sidebar
-      v-else
+      v-else-if="activeModule === 'docs'"
       ref="sidebarRef"
       :documents="documents"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
@@ -917,7 +1011,7 @@ onBeforeUnmount(() => {
 
     <!-- 二级侧栏右侧拖拽调宽分割条（悬停与拖动时亮起 2px 飞书蓝竖线） -->
     <div
-      v-if="!narrowEditor && ((activeView === 'tasks' && sidebarOpen) || (activeView !== 'tasks' && sidebarVisible))"
+      v-if="!narrowEditor && ((activeView === 'tasks' && sidebarOpen) || (activeModule === 'docs' && sidebarVisible))"
       :class="['pane-resize-handle', { 'is-dragging': resizingPane === 'sidebar' }]"
       title="左右拖动调节目录栏宽度"
       role="separator"
@@ -926,10 +1020,20 @@ onBeforeUnmount(() => {
       @mousedown.prevent="handleStartPaneResize('sidebar', $event)"
     />
 
-    <!-- 第三栏主工作区：任务、回收站与文档编辑三态对称切换 -->
+    <!-- 第三栏主工作区：六大一级模块对称切换 -->
     <div class="lark-main-workspace">
+      <section
+        v-if="activeView === 'messages' || activeView === 'contacts' || activeView === 'files' || activeView === 'settings'"
+        class="lark-status-screen"
+        :aria-label="activeModule"
+      >
+        <span>
+          {{ activeView === 'messages' ? '局域网消息模块就绪中…' : activeView === 'contacts' ? '局域网通讯录模块就绪中…' : activeView === 'files' ? '局域网文件直传与共享模块就绪中…' : '工作台设置模块就绪中…' }}
+        </span>
+      </section>
+
       <TasksWorkspace
-        v-if="activeView === 'tasks'"
+        v-else-if="activeView === 'tasks'"
         ref="tasksWorkspaceRef"
         v-model:active-tab="taskSubTab"
         v-model:status-filter="taskStatusFilter"

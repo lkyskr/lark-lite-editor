@@ -261,3 +261,80 @@
 .lark-app-rail.is-compact .rail-item-close-btn:hover { /* 仅指针进入关闭热区时显示圆角底。 */
   background-color: var(--border-color); /* 使用随明暗主题切换的中性灰突出当前按钮。 */
 }
+.rail-profile-chip { /* 一级导航栏顶部的本机用户身份入口（SET-01） */
+  display: flex; /* 横向排布头像与姓名 */
+  align-items: center; /* 垂直居中 */
+  gap: 8px; /* 头像与姓名间距 */
+  width: 100%; /* 占满导航栏宽度 */
+  padding: 6px 8px; /* 内边距 */
+  margin-bottom: 6px; /* 与下方模块列表留白 */
+  border: none; /* 无边框 */
+  border-radius: 8px; /* 圆角 */
+  background: transparent; /* 透明底 */
+  color: var(--text-primary); /* 跟随主题的主文字色 */
+  cursor: pointer; /* 可点击手型 */
+  transition: background-color 120ms ease; /* 悬停过渡 */
+}
+.rail-profile-chip:hover { /* 悬停高亮 */
+  background-color: var(--bg-hover); /* 复用主题悬停底色 */
+}
+.lark-app-rail.is-compact .rail-profile-chip { /* 窄栏居中显示头像 */
+  justify-content: center; /* 水平居中 */
+  padding: 6px 2px; /* 紧凑内边距 */
+}
+.rail-profile-avatar { /* 本机用户首字头像 */
+  position: relative; /* 作为在线状态点锚点 */
+  width: 28px; /* 固定宽度 */
+  height: 28px; /* 固定高度 */
+  border-radius: 50%; /* 圆形头像 */
+  background-color: var(--brand-primary); /* 品牌主蓝背景 */
+  color: var(--text-on-brand); /* 反白文字 */
+  font-size: 13px; /* 字号 */
+  font-weight: 600; /* 半粗体 */
+  display: inline-flex; /* 居中容器 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+  flex-shrink: 0; /* 禁止压缩 */
+}
+.rail-profile-name { /* 本机用户姓名 */
+  font-size: 13px; /* 常规字号 */
+  font-weight: 600; /* 半粗体 */
+  white-space: nowrap; /* 单行不换行 */
+}
+.rail-status-dot { /* 头像右下角在线状态指示点 */
+  position: absolute; /* 绝对定位 */
+  right: -1px; /* 右下角对齐 */
+  bottom: -1px; /* 底部对齐 */
+  width: 9px; /* 直径 */
+  height: 9px; /* 直径 */
+  border-radius: 50%; /* 圆形 */
+  border: 2px solid var(--bg-sidebar); /* 与侧栏底色分隔描边 */
+  background-color: var(--success-color); /* 默认在线绿 */
+}
+.rail-status-dot.is-busy { /* 忙碌状态点 */
+  background-color: var(--warning-color); /* 复用主题警告橙 */
+}
+.rail-status-dot.is-invisible { /* 隐身状态点 */
+  background-color: var(--text-muted); /* 复用主题弱化灰 */
+}
+.rail-icon-wrap { /* 带未读红点角标的图标容器 */
+  position: relative; /* 作为角标锚点 */
+  display: inline-flex; /* 紧贴图标 */
+  align-items: center; /* 垂直居中 */
+  justify-content: center; /* 水平居中 */
+}
+.rail-badge { /* 一级导航栏消息未读数角标 */
+  position: absolute; /* 绝对定位到图标右上角 */
+  top: -6px; /* 顶部偏移 */
+  right: -10px; /* 右侧偏移 */
+  min-width: 16px; /* 最小宽度保证圆形 */
+  height: 16px; /* 高度 */
+  padding: 0 4px; /* 横向留白 */
+  border-radius: 999px; /* 胶囊形状 */
+  background-color: var(--danger-color); /* 复用主题红 */
+  color: var(--text-on-brand); /* 反白数字 */
+  font-size: 10px; /* 紧凑字号 */
+  font-weight: 600; /* 加粗数字 */
+  line-height: 16px; /* 垂直居中 */
+  text-align: center; /* 水平居中 */
+}

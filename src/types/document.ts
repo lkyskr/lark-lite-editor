@@ -92,5 +92,8 @@ export interface BacklinkSourceResInfo {
   contexts: string[]; // 最多 3 段纯文本引用上下文。
 }
 
-/** 主工作区一级视图模式：云文档主页、文档编辑、回收站与任务模块。 */
-export type WorkspaceView = 'home' | 'editor' | 'trash' | 'tasks';
+/** 一级应用导航栏支持的六大业务模块标识（NAV-01）。 */
+export type AppModuleKey = 'messages' | 'contacts' | 'files' | 'docs' | 'tasks' | 'settings';
+
+/** 主工作区一级视图模式：云文档主页、文档编辑、回收站、任务以及局域网消息/通讯录/文件/设置模块。 */
+export type WorkspaceView = 'home' | 'editor' | 'trash' | 'tasks' | 'messages' | 'contacts' | 'files' | 'settings';

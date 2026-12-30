@@ -3,13 +3,18 @@ import { ref, watch } from 'vue'; // 管理仅属于导航栏的入口显示状�
 import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键上下文菜单组件。
 import {
+  MessageSquare, // 消息模块图标（NAV-01）
+  Users, // 通讯录模块图标（NAV-01）
+  HardDrive, // 文件传输与共享模块图标（NAV-01）
   FileText, // 云文档与已打开文档图标
   CheckSquare, // 任务模块图标
+  Settings, // 设置模块图标（NAV-01）
   ChevronsLeft, // 宽窄切换双箭头图标
   BarChart3, // 我的任务统计图标
   X, // 悬浮关闭单条文档记录图标
   ArrowDown, // 批量关闭历史栏图标
 } from 'lucide-vue-next'; // 引入 Lucide 图标库
+import type { AppModuleKey } from '@/types/document'; // 引入一级应用模块联合类型（NAV-01）
 
 /**
  * 一级应用栏历史区展示的已打开文档条目结构
@@ -20,15 +25,18 @@ export interface RailOpenedDoc { // 导出已打开文档条目接口
 } // 接口定义结束
 
 const props = defineProps<{ // 声明一级应用栏接收的属性
-  activeModule: 'docs' | 'tasks'; // 当前激活的一级模块（回收站归属云文档选中态）
+  activeModule: AppModuleKey; // 当前激活的一级模块（回收站归属云文档选中态）
   activeDocId: string; // 当前正在编辑的文档 ID（用于高亮对应历史项）
   isTaskStatsActive: boolean; // 当前是否正处于“我的任务统计”仪表盘
   compact: boolean; // 是否处于 68px 紧凑模式
   openedDocs: RailOpenedDoc[]; // 所有已打开过的文档列表
+  unreadMessageCount?: number; // 消息模块未读总数角标（可选）
+  profileName?: string; // 本机用户展示名称（SET-01）
+  profileStatus?: 'online' | 'busy' | 'invisible'; // 本机在线状态（SET-01）
 }>(); // Props 结束
 
 const emit = defineEmits<{ // 声明向上派发的导航事件
-  (e: 'select-module', mod: 'docs' | 'tasks'): void; // 切换云文档或任务模块
+  (e: 'select-module', mod: AppModuleKey): void; // 切换一级业务模块
   (e: 'toggle-compact'): void; // 切换宽栏/窄栏模式
   (e: 'open-doc', docId: string): void; // 点击历史项打开对应文档
   (e: 'close-doc', docId: string): void; // 点击悬浮关闭按钮移除单条已打开文档
@@ -119,7 +127,59 @@ watch(() => props.isTaskStatsActive, (active) => {
 
 <template>
   <nav :class="['lark-app-rail', { 'is-compact': compact }]" aria-label="应用导航">
+    <button
+      v-if="profileName"
+      type="button"
+      class="rail-profile-chip"
+      :title="`${profileName}（点击进入个人设置）`"
+      @click="emit('select-module', 'settings')"
+    >
+      <span class="rail-profile-avatar">
+        {{ profileName.slice(0, 1) }}
+        <span :class="['rail-status-dot', `is-${profileStatus || 'online'}`]" />
+      </span>
+      <span v-if="!compact" class="rail-profile-name rail-ellipsis">{{ profileName }}</span>
+    </button>
+
     <div class="rail-module-list">
+      <button
+        type="button"
+        :class="['rail-btn', { 'is-active': activeModule === 'messages' }]"
+        :aria-pressed="activeModule === 'messages'"
+        title="消息"
+        @click="emit('select-module', 'messages')"
+      >
+        <span class="rail-icon-wrap">
+          <MessageSquare :size="19" class="rail-icon" />
+          <span v-if="(unreadMessageCount ?? 0) > 0" class="rail-badge">
+            {{ (unreadMessageCount ?? 0) > 99 ? '99+' : unreadMessageCount }}
+          </span>
+        </span>
+        <span class="rail-label">消息</span>
+      </button>
+
+      <button
+        type="button"
+        :class="['rail-btn', { 'is-active': activeModule === 'contacts' }]"
+        :aria-pressed="activeModule === 'contacts'"
+        title="通讯录"
+        @click="emit('select-module', 'contacts')"
+      >
+        <Users :size="19" class="rail-icon" />
+        <span class="rail-label">通讯录</span>
+      </button>
+
+      <button
+        type="button"
+        :class="['rail-btn', { 'is-active': activeModule === 'files' }]"
+        :aria-pressed="activeModule === 'files'"
+        title="文件"
+        @click="emit('select-module', 'files')"
+      >
+        <HardDrive :size="19" class="rail-icon" />
+        <span class="rail-label">文件</span>
+      </button>
+
       <button
         type="button"
         :class="['rail-btn', { 'is-active': activeModule === 'docs' }]"
@@ -140,6 +200,17 @@ watch(() => props.isTaskStatsActive, (active) => {
       >
         <CheckSquare :size="19" class="rail-icon" />
         <span class="rail-label">任务</span>
+      </button>
+
+      <button
+        type="button"
+        :class="['rail-btn', { 'is-active': activeModule === 'settings' }]"
+        :aria-pressed="activeModule === 'settings'"
+        title="设置"
+        @click="emit('select-module', 'settings')"
+      >
+        <Settings :size="19" class="rail-icon" />
+        <span class="rail-label">设置</span>
       </button>
     </div>
 
