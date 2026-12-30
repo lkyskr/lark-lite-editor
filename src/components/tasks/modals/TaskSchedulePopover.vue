@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API
 import { Bell, ChevronLeft, ChevronRight } from 'lucide-vue-next'; // 引入提醒铃铛与翻月箭头图标
 import LarkSelect from '@/components/common/LarkSelect.vue'; // 引入全局统一下拉框组件
+import TaskTimeInput from './TaskTimeInput.vue'; // 引入可手输、按半小时快捷选择的任务时间控件。
 import type { TaskItem, TaskReminderPreset, TaskSavePayload } from '@/types/task'; // 引入任务类型
 import {
   ALL_DAY_REMINDER_OPTIONS, // 全天提醒预设
@@ -320,7 +321,12 @@ onBeforeUnmount(() => { // 卸载时清理监听
           @focus="activeField = 'start'"
           @change="handleManualDateInput('start', ($event.target as HTMLInputElement).value)"
         />
-        <input v-if="useSpecificTime && startDate" v-model="startTime" type="time" class="task-pop-time-input" />
+        <!-- 开始时间复用原有状态，替换浏览器原生时分下拉框。 -->
+        <TaskTimeInput
+          v-if="useSpecificTime && startDate"
+          v-model="startTime"
+          ariaLabel="开始时间"
+        />
       </div>
 
       <div :class="['task-pop-input-row', { 'is-focused': activeField === 'due' }]" @click="activeField = 'due'">
@@ -332,7 +338,12 @@ onBeforeUnmount(() => { // 卸载时清理监听
           @focus="activeField = 'due'"
           @change="handleManualDateInput('due', ($event.target as HTMLInputElement).value)"
         />
-        <input v-if="useSpecificTime && dueDate" v-model="dueTime" type="time" class="task-pop-time-input" />
+        <!-- 截止时间使用同一控件，保存及提醒计算保持现有链路。 -->
+        <TaskTimeInput
+          v-if="useSpecificTime && dueDate"
+          v-model="dueTime"
+          ariaLabel="截止时间"
+        />
       </div>
     </div>
 
