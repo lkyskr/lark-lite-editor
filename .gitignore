@@ -5,6 +5,9 @@ dist/
 release/
 userData/
 *.tsbuildinfo
+.agents
+AGENTS.md
+docs/*
 
 # 本地真实数据、数据库与备份目录（严禁提交到源码仓库）
 data/
