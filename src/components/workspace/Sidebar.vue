@@ -87,7 +87,15 @@ const dragOverTargetId = ref<string | null>(null); // 当前拖拽悬停目标 I
 const dragOverPosition = ref<'before' | 'inside' | 'after' | null>(null); // 当前拖拽落点位置（M06）
 const editingId = ref<string | null>(null); // 当前内联重命名节点 ID
 const editingTitle = ref(''); // 内联重命名文本
-const contextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 右键菜单状态
+/** 目录上下文菜单定位与键盘返回目标，关闭后释放。 */
+interface SidebarMenu {
+  x: number; // 菜单锚点距视口左侧的像素数。
+  y: number; // 菜单锚点距视口顶部的像素数。
+  items: ContextMenuEntry[]; // 传给公共菜单的当前操作项。
+  returnFocus?: HTMLElement; // 仅键盘打开时提供原目录标题。
+}
+
+const contextMenu = ref<SidebarMenu | null>(null); // 菜单关闭时为空，不保留旧标题引用。
 
 const nodeMap = computed(() => { // 构建 ID -> 节点映射表
   const map = new Map<string, DocItem>(); // 初始化 Map
@@ -277,12 +285,20 @@ function handleCreateFolderInFolder(folderId: string): void { // 定义新建子
   emit('create-folder', folderId); // 派发新建事件
 } // 函数结束
 
-/**
- * 在文件夹或文档上右键弹出专属上下文菜单
- */
-function handleNodeContextMenu({ event, node }: { event: MouseEvent; node: DocItem }): void { // 定义节点右键处理函数
+/** 根据触发事件 event 和目标节点 node 打开菜单并阻止浏览器默认操作，无返回值。 */
+function handleNodeContextMenu({ event, node }: {
+  event: MouseEvent | KeyboardEvent; // 当前节点收到的鼠标或键盘事件。
+  node: DocItem; // 决定菜单操作集合的目标节点。
+}): void {
   event.preventDefault(); // 阻止浏览器默认菜单
   event.stopPropagation(); // 阻止冒泡到空白区
+
+  const returnFocus = event instanceof KeyboardEvent && event.target instanceof HTMLElement
+    ? event.target // 键盘打开时记录触发标题，以便退出时恢复焦点。
+    : undefined; // 鼠标路径沿用原有行为，不主动转移焦点。
+  const bounds = returnFocus?.getBoundingClientRect(); // 获取键盘触发标题的视口位置，单位为像素。
+  const x = event instanceof MouseEvent ? event.clientX : bounds?.left ?? 0; // 使用指针或标题左边缘。
+  const y = event instanceof MouseEvent ? event.clientY : bounds?.bottom ?? 0; // 键盘菜单优先显示在标题下方。
 
   if (node.isFolder) { // 文件夹右键菜单
     const isExpanded = !collapsedIds.value.has(node.id); // 当前展开态
@@ -300,7 +316,7 @@ function handleNodeContextMenu({ event, node }: { event: MouseEvent; node: DocIt
       { type: 'divider', id: 'div-f2' }, // 分割线
       { id: 'delete-folder', label: '删除文件夹', icon: Trash2, danger: true, onClick: () => emit('delete-doc', node.id) }, // 级联删除
     ); // 追加结束
-    contextMenu.value = { x: event.clientX, y: event.clientY, items }; // 弹出菜单
+    contextMenu.value = { x, y, items, returnFocus }; // 在当前锚点展示文件夹菜单并保留键盘来源。
     return; // 结束文件夹分支
   } // 文件夹判断结束
 
@@ -318,7 +334,7 @@ function handleNodeContextMenu({ event, node }: { event: MouseEvent; node: DocIt
     { type: 'divider', id: 'div-d1' }, // 分割线
     { id: 'delete-doc', label: '删除文档', icon: Trash2, danger: true, onClick: () => emit('delete-doc', node.id) }, // 删除文档
   ); // 追加结束
-  contextMenu.value = { x: event.clientX, y: event.clientY, items }; // 弹出菜单
+  contextMenu.value = { x, y, items, returnFocus }; // 在当前锚点展示文档菜单并保留键盘来源。
 } // 节点右键结束
 
 /**
@@ -434,6 +450,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
       :x="contextMenu.x"
       :y="contextMenu.y"
       :items="contextMenu.items"
+      :return-focus="contextMenu.returnFocus"
       @close="contextMenu = null"
     />
   </aside>

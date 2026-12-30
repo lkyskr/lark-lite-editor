@@ -214,6 +214,8 @@
 
 /* 全局飞书风格右键菜单（ContextMenu） */
 .lark-context-menu { /* 右键菜单悬浮卡片 */
+  max-height: calc(100vh - 20px); /* 与菜单定位逻辑一致，上下各留十像素。 */
+  overflow-y: auto; /* 视口过矮时允许滚动到末项。 */
   position: fixed; /* 相对视口固定定位 */
   z-index: 1200; /* 高于所有弹窗与工具栏 */
   min-width: 196px; /* 飞书风格优雅最小宽度 */
@@ -241,6 +243,11 @@
   cursor: pointer; /* 手型指针 */
   transition: background-color 0.1s, color 0.1s; /* 悬停过渡 */
 } /* 操作按钮结束 */
+
+.context-menu-item:focus-visible { /* 键盘浏览时标识当前操作。 */
+  outline: 2px solid var(--brand-primary); /* 复用当前主题的焦点色。 */
+  outline-offset: -2px; /* 内置焦点圈，防止被滚动区域裁剪。 */
+}
 
 .context-menu-item:hover:not(:disabled) { /* 悬停高亮 */
   background-color: var(--bg-hover); /* 浅灰悬停底 */

@@ -44,7 +44,11 @@ const emit = defineEmits<{ // 定义向上冒泡的树交互事件
   (e: 'drag-end'): void; // 结束拖拽
   (e: 'drag-over-node', payload: { id: string; position: 'before' | 'inside' | 'after' }): void; // 拖拽悬停节点及落点（M06）
   (e: 'drop-on-node', payload: { node: DocItem; position: 'before' | 'inside' | 'after' }): void; // 拖拽释放到目标落点（M06）
-  (e: 'node-contextmenu', payload: { event: MouseEvent; node: DocItem }): void; // 右键菜单
+  /** 向侧栏转发目录菜单事件 e，payload 包含触发事件及节点，无返回值。 */
+  (e: 'node-contextmenu', payload: {
+    event: MouseEvent | KeyboardEvent; // 右键或标题上的 Shift+F10。
+    node: DocItem; // 当前操作的文件夹或文档。
+  }): void;
 }>(); // Emits 结束
 
 const renameInputRef = ref<HTMLInputElement | null>(null); // 持有内联重命名输入框引用
@@ -181,6 +185,8 @@ function handleDrop(event: DragEvent): void { // 定义拖拽释放函数
           :class="['tree-row-title', { 'is-folder': node.isFolder }]"
           :aria-expanded="node.isFolder ? isExpanded : undefined"
           :aria-current="isActive ? 'page' : undefined"
+          aria-keyshortcuts="Shift+F10"
+          @keydown.shift.f10.exact="emit('node-contextmenu', { event: $event, node })"
         >
           <!-- 保留无标题节点的可访问名称。 -->
           {{ node.title || (node.isFolder ? '新建文件夹' : '无标题文档') }}

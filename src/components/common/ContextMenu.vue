@@ -24,6 +24,7 @@ const props = defineProps<{ // 声明组件接收的属性
   x: number; // 右键点击的视口 X 坐标
   y: number; // 右键点击的视口 Y 坐标
   items: ContextMenuEntry[]; // 菜单条目数组
+  returnFocus?: HTMLElement; // 键盘打开菜单时的触发元素，鼠标和编辑器菜单默认不转移焦点。
 }>(); // Props 结束
 
 const emit = defineEmits<{ // 声明关闭事件
@@ -56,23 +57,48 @@ function handlePointerDown(event: MouseEvent): void { // 定义外部点击检�
   } // 判断结束
 } // 检测函数结束
 
-/**
- * 监听 Esc 键快速关闭右键菜单
- */
-function handleKeyDown(event: KeyboardEvent): void { // 定义键盘监听函数
-  if (event.key === 'Escape') emit('close'); // 按下 Esc 关闭
+/** 处理键盘事件 event，无返回值；退出时返回触发元素，上下键循环聚焦可用操作。 */
+function handleKeyDown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') { // 所有菜单均沿用 Escape 关闭行为。
+    props.returnFocus?.focus(); // 键盘打开时将焦点还给原目录节点。
+    emit('close'); // 通知调用方卸载菜单。
+    return; // 不再处理方向键。
+  }
+  const menu = menuRef.value; // 读取当前挂载的菜单容器。
+  if (!props.returnFocus || !menu || !menu.contains(document.activeElement)) { // 保留编辑器和其他鼠标菜单的按键行为。
+    return; // 焦点在外部时不拦截导航。
+  }
+  if (event.key === 'Tab') { // 退出传送到页面末尾的菜单，恢复原目录的 Tab 顺序。
+    props.returnFocus.focus(); // 从原触发按钮继续浏览。
+    emit('close'); // 让浏览器执行默认的向前或向后导航。
+    return; // 避免拦截 Tab 默认操作。
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') { // 其余按键由原生按钮处理。
+    return; // Enter 和空格仍会触发点击。
+  }
+  const buttonList = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled')); // 排除分隔线与禁用项。
+  const currentIndex = buttonList.indexOf(document.activeElement as HTMLButtonElement); // 当前操作在可用菜单项中的位置。
+  const offset = event.key === 'ArrowDown' ? 1 : -1; // 根据方向键选择下一项或上一项。
+  event.preventDefault(); // 防止上下键同时滚动背景页面。
+  const nextIndex = (currentIndex + offset + buttonList.length) % buttonList.length; // 加上列表长度，避免从首项向上时产生负下标。
+  buttonList[nextIndex]?.focus(); // 在首尾间循环，并让浏览器滚动到当前按钮。
 } // 键盘监听结束
 
-/**
- * 窗口滚动或缩放时自动关闭避免定位漂移
- */
-function handleWindowChange(): void { // 定义窗口变化监听函数
+/** 接收滚动或缩放事件 event，外部布局变化时通知关闭，菜单内部滚动时保持打开，无返回值。 */
+function handleWindowChange(event: Event): void {
+  if (event.target === menuRef.value) { // 短窗口中键盘或滚轮会触发菜单自身滚动。
+    return; // 此时锚点未改变，保留当前菜单。
+  }
   emit('close'); // 关闭菜单
 } // 监听函数结束
 
 watch(() => [props.x, props.y, props.items], () => { void adjustPosition(); }, { immediate: true }); // 坐标或菜单内容变更时重新防溢出对齐
 
-onMounted(() => { // 挂载时注册全局关闭事件
+/** 挂载回调无参数和返回值，初始化键盘焦点并注册卸载时会移除的监听器。 */
+onMounted(() => {
+  if (props.returnFocus) { // 仅键盘打开时改变焦点，避免干扰编辑器选区。
+    menuRef.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true }); // 聚焦首个可用按钮。
+  }
   document.addEventListener('mousedown', handlePointerDown, true); // 捕获阶段监听点击
   document.addEventListener('keydown', handleKeyDown); // 监听按键
   window.addEventListener('resize', handleWindowChange); // 监听缩放
@@ -92,6 +118,7 @@ onBeforeUnmount(() => { // 卸载时清理全部全局监听
 function handleItemClick(entry: Extract<ContextMenuEntry, { type?: 'item' }>): void { // 定义菜单点击函数
   if (entry.disabled) return; // 禁用项忽略
   emit('close'); // 关闭菜单
+  props.returnFocus?.focus(); // 先恢复键盘来源，再允许动作将焦点移至输入框或弹窗。
   entry.onClick(); // 执行回调
 } // 点击函数结束
 </script>
