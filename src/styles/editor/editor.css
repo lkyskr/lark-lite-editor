@@ -18,6 +18,14 @@
   padding-left: 36px; /* 为左侧块句柄预留优雅操作通道 */
 } /* 文档纸张结束 */
 
+.is-wide-reading .lark-editor-paper { /* 宽版只取消阅读宽度上限，保留画布内边距与块操作空间。 */
+  max-width: none; /* 自动适应左右面板之间的剩余宽度。 */
+}
+
+.is-large-reading .lark-prosemirror-content { /* 大号模式仅影响文档编辑区的基础排版。 */
+  font-size: 18px; /* 在标准 15 像素基础上放大两成，不改变已保存的富文本。 */
+}
+
 /* 文档顶部图标与大标题区域 */
 .lark-doc-header { /* 文档头部区域 */
   margin-bottom: 24px; /* 与正文间距 */

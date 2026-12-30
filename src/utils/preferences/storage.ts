@@ -138,3 +138,39 @@ export function loadTheme(): 'light' | 'dark' { // 导出主题读取函数
 export function saveTheme(theme: 'light' | 'dark'): void { // 导出主题保存函数
   localStorage.setItem(THEME_KEY, theme); // 将主题偏好写入本地存储
 } // 主题保存函数结束
+
+/** 工作区四项独立阅读开关，按键写入，避免不同窗口互相覆盖未修改的偏好。 */
+const readingDefaults = {
+  sidebar: true, // 初次打开时显示左侧目录。
+  outline: true, // 初次打开时显示右侧大纲。
+  wide: false, // 默认使用标准阅读宽度。
+  large: false, // 默认使用标准正文字号。
+};
+
+/** 限制可存储的阅读偏好名称，防止误写文档或主题键。 */
+type ReadingPreference = keyof typeof readingDefaults;
+
+const readingKeyPrefix = 'lark_lite_reading_'; // 同一浏览器来源下跨文档共享的阅读设置前缀。
+
+/** 读取 name 对应的开关并返回布尔值，存储不可用、键缺失或数据损坏时使用默认值。 */
+export function loadReadingPreference(name: ReadingPreference): boolean {
+  try { // 浏览器隐私设置可能禁止访问存储。
+    const saved = localStorage.getItem(readingKeyPrefix + name); // 读取该开关上一次保存的字符串。
+    if (saved === 'true' || saved === 'false') { // 只接受布尔值的标准字符串表示。
+      return saved === 'true'; // 将有效偏好还原为开关状态。
+    }
+  } catch { // 读取失败时无需阻断工作区初始化。
+    return readingDefaults[name]; // 沿用产品默认布局。
+  }
+  return readingDefaults[name]; // 首次使用或值损坏时恢复对应默认值。
+}
+
+/** 保存 name 对应的 enabled 开关值，成功返回真，写入失败返回假并保留当前界面状态。 */
+export function saveReadingPreference(name: ReadingPreference, enabled: boolean): boolean {
+  try { // 单独写入当前开关，不修改其他偏好。
+    localStorage.setItem(readingKeyPrefix + name, String(enabled)); // 仅保存布尔字符串，不触碰正文。
+    return true; // 通知工作区该偏好已持久化。
+  } catch { // 存储受限时仍允许用户临时调整界面。
+    return false; // 由界面统一提示未能保存偏好。
+  }
+}

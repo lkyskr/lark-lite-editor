@@ -387,6 +387,8 @@
 } /* 定位包装结束 */
 
 .topbar-more-menu { /* 下拉菜单面板 */
+  max-height: calc(100vh - 80px); /* 预留顶部栏和底部安全间距，避免新增阅读选项挤出末尾按钮。 */
+  overflow-y: auto; /* 短窗口内允许滚动访问全部菜单项。 */
   position: absolute; /* 绝对定位 */
   top: calc(100% + 6px); /* 位于按钮下方 */
   right: 0; /* 右对齐 */

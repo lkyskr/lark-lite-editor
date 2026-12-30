@@ -25,6 +25,8 @@ import type { DocItem, OutlineHeading } from './types/document'; // 引入类型
 import { resolveDocRefTarget, type ParsedDocRef } from './features/documents/docRef'; // 引入内部引用目标解析工具（M09）
 import { TaskReminderScheduler } from './features/tasks/taskReminder'; // 引入任务提醒调度工具
 import { loadActiveDocId, loadTheme, saveActiveDocId, saveTheme } from './utils/preferences/storage'; // 引入界面偏好工具
+import { loadReadingPreference, saveReadingPreference } from './utils/preferences/storage'; // 读取和保存工作区阅读开关。
+import { MoveHorizontal, Type } from 'lucide-vue-next'; // 分别标识宽版正文和大字号开关。
 import { createDocumentApi, deleteDocumentApi, fetchDocumentByIdApi, fetchDocumentsApi, fetchTrashApi, migrateLocalDocsApi, reorderDocumentApi, updateDocumentApi } from './api/documentApi'; // 引入 SQLite API 客户端
 import { downloadMarkdownFile, htmlToMarkdown } from './features/editor/markdown'; // 导出沿用现有转换，导入统一走文件队列。
 import { useDocuments } from './features/documents/useDocuments'; // 组合文档与保存状态。
@@ -43,9 +45,27 @@ const isLoading = ref(true); // 首屏连接 SQLite 加载状态
 const selectedFolderId = ref<string | null>(null); // 最近点击的文件夹作为导入位置，打开文档或切换模块后清除。
 const loadError = ref<string | null>(null); // 连接错误提示
 
-const sidebarOpen = ref(true); // 左侧目录树展开状态
+const sidebarOpen = ref(loadReadingPreference('sidebar')); // 文档、任务和回收站共享的左侧栏开关。
 const sidebarRef = ref<InstanceType<typeof Sidebar> | null>(null); // 持有侧栏实例，供搜索再次命中当前文档时调用定位方法。
-const outlineOpen = ref(true); // 右侧大纲面板展开状态
+const outlineOpen = ref(loadReadingPreference('outline')); // 文档大纲开关，重开时恢复。
+const wideReading = ref(loadReadingPreference('wide')); // 是否让正文占满可用宽度。
+const largeReading = ref(loadReadingPreference('large')); // 是否放大正文基础字号。
+
+const readingSwitches = { // 复用各入口已绑定的响应式开关，不额外复制状态。
+  sidebar: sidebarOpen, // 左侧目录及任务面板。
+  outline: outlineOpen, // 右侧文档大纲。
+  wide: wideReading, // 宽版正文。
+  large: largeReading, // 大号正文。
+};
+
+/** 切换 name 指定的工作区偏好，无返回值，写入失败时保留当前效果并提示用户。 */
+function handleToggleReading(name: keyof typeof readingSwitches): void {
+  const currentSwitch = readingSwitches[name]; // 取得本次操作对应的响应式引用。
+  currentSwitch.value = !currentSwitch.value; // 同步更新所有共享这一偏好的界面。
+  if (!saveReadingPreference(name, currentSwitch.value)) { // 仅在用户操作时持久化，无需增加监听。
+    showMessage('阅读设置仅在本次打开期间生效', 'error'); // 存储失败时不影响编辑或文档保存。
+  }
+}
 const theme = ref<'light' | 'dark'>(loadTheme()); // 浅色/暗黑主题状态
 const headings = ref<OutlineHeading[]>([]); // 当前文档大纲标题列表
 const wordCount = ref(0); // 当前文档字数统计
@@ -1074,7 +1094,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
         :unread-reminder-count="unreadReminderCount"
         :sidebar-open="sidebarOpen"
         :theme="theme"
-        @toggle-sidebar="sidebarOpen = !sidebarOpen"
+        @toggle-sidebar="handleToggleReading('sidebar')"
         @toggle-theme="theme = theme === 'light' ? 'dark' : 'light'"
         @open-reminder-center="reminderCenterOpen = true"
         @update-task="handleInlineUpdateTask"
@@ -1092,7 +1112,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
 
         :sidebar-open="sidebarOpen"
         :theme="theme"
-        @toggle-sidebar="sidebarOpen = !sidebarOpen"
+        @toggle-sidebar="handleToggleReading('sidebar')"
         @toggle-theme="theme = theme === 'light' ? 'dark' : 'light'"
         @restore-items="handleRestoreTrashItems"
         @purge-items="handlePurgeTrashItems"
@@ -1106,7 +1126,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             type="button"
             :class="['topbar-icon-btn', { 'is-active': sidebarOpen }]"
             :title="sidebarOpen ? '收起侧边栏' : '展开侧边栏'"
-            @click="sidebarOpen = !sidebarOpen"
+            @click="handleToggleReading('sidebar')"
           >
             <PanelLeft :size="16" />
           </button>
@@ -1206,7 +1226,7 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             type="button"
             :class="['topbar-icon-btn', { 'is-active': outlineOpen }]"
             :title="outlineOpen ? '隐藏大纲' : '显示大纲'"
-            @click="outlineOpen = !outlineOpen"
+            @click="handleToggleReading('outline')"
           >
             <ListTree :size="16" />
           </button>
@@ -1223,6 +1243,32 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
             </button>
 
             <div v-if="moreMenuOpen" class="topbar-more-menu" @click.stop>
+              <!-- 切换正文宽度并保留菜单，方便连续调整字号；按下状态同步给辅助技术。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                :aria-pressed="wideReading"
+                @click="handleToggleReading('wide')"
+              >
+                <!-- 横向箭头指示版心宽度。 -->
+                <MoveHorizontal :size="14" />
+                <!-- 显示实际模式，第二次点击恢复标准宽度。 -->
+                <span>正文宽度 · {{ wideReading ? '宽版' : '标准' }}</span>
+              </button>
+              <!-- 独立切换基础字号，不向编辑器写入字体标记。 -->
+              <button
+                type="button"
+                class="topbar-more-item"
+                :aria-pressed="largeReading"
+                @click="handleToggleReading('large')"
+              >
+                <!-- 字体图标标识正文字号设置。 -->
+                <Type :size="14" />
+                <!-- 显示当前字号档位。 -->
+                <span>正文字号 · {{ largeReading ? '大号' : '标准' }}</span>
+              </button>
+              <!-- 将阅读偏好与文档操作分组。 -->
+              <div class="topbar-more-divider" />
               <button
                 type="button"
                 class="topbar-more-item"
@@ -1283,7 +1329,12 @@ async function handleRailOpenTaskStats(): Promise<void> { // 定义打开统计�
         </div>
       </div>
 
-      <div class="lark-content-stage" style="position: relative">
+      <!-- 将阅读样式限定在当前文档画布，避免影响历史预览和其他页面。 -->
+      <div
+        class="lark-content-stage"
+        :class="{ 'is-wide-reading': wideReading, 'is-large-reading': largeReading }"
+        style="position: relative"
+      >
         <FindReplaceBar
           :editor="editorRef"
           :is-open="findBarOpen"
