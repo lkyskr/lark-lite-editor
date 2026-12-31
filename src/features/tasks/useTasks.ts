@@ -395,7 +395,7 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
    */
   function handlePreviewReminderToast(): void { // 定义预览提醒弹窗函数
     reminderCenterOpen.value = false; // 关闭提醒中心
-    const candidate = tasks.value.find((t) => t.completedAt === null); // 优先取一条未完成任务演示
+    const candidate = tasks.value.find((t) => t.completedAt === null); // 仅使用实际未完成任务
     if (candidate) { // 存在真实任务时绑定其操作
       const dueLabel = formatTaskScheduleCell({ isAllDay: candidate.isAllDay, ms: candidate.dueAt, dateStr: candidate.dueDate }, taskNowMs.value); // 格式化截止
       const previewBody = `${candidate.title} · ${dueLabel === '—' ? '未设置截止时间' : `${dueLabel} 截止`}`; // 组装预览正文
@@ -417,17 +417,8 @@ export function useTasks(activeView: Ref<WorkspaceView>, handleSwitchAppModule: 
           void handleOpenReminderTask(taskId, planVersion); // 定位目标任务
         },
       );
-    } else { // 无任务时展示纯示例文案
-      const fallbackBody = '暂无待办任务，创建任务并设置提醒后将在此处弹出通知'; // 示例正文
-      activeToast.value = { // 显示示例弹窗
-        kind: 'batch', // 纯提示
-        title: '任务提醒（预览）', // 标题
-        body: fallbackBody, // 正文
-      }; // 状态更新结束
-      void dispatchPreviewSystemNotification({ // 同步发送系统级预览通知
-        title: '任务提醒（预览）', // 系统通知标题
-        body: fallbackBody, // 系统通知正文
-      });
+    } else { // 无实际待办时不触发 Windows 通知。
+      showMessage('暂无可预览的待办任务', 'info'); // 仅反馈当前列表状态。
     } // 分支结束
   } // 预览弹窗结束
   return {

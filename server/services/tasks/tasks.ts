@@ -128,13 +128,10 @@ const PRESET_OFFSET_MAP: Record<TaskReminderPreset, number> = { // 定义预设�
 }; // 映射结束
 
 /**
- * 默认内置的四个初始任务清单配置（与原型保持一致）
+ * 新库仅保留删除清单时接收任务的默认清单，已有清单保持原样
  */
 const DEFAULT_SEED_LISTS: Array<{ id: string; name: string; color: string; sortOrder: number; isDefault: number }> = [ // 定义默认清单种子数组
-  { id: 'tlist_product', name: '产品迭代', color: '#4177f7', sortOrder: 0, isDefault: 1 }, // 默认清单：产品迭代
-  { id: 'tlist_project', name: '项目跟进', color: '#9366ed', sortOrder: 1, isDefault: 0 }, // 清单二：项目跟进
-  { id: 'tlist_daily', name: '每日任务', color: '#1bb693', sortOrder: 2, isDefault: 0 }, // 清单三：每日任务
-  { id: 'tlist_personal', name: '个人计划', color: '#f49e34', sortOrder: 3, isDefault: 0 }, // 清单四：个人计划
+  { id: 'tlist_default', name: '默认清单', color: '#4177f7', sortOrder: 0, isDefault: 1 }, // 固定编号、名称、颜色、首位排序和默认标记。
 ]; // 种子数组结束
 
 /**

@@ -73,7 +73,7 @@ test('Tasks-01: 旧库自动迁移补齐任务表与默认清单，删除非默�
     assert.equal(checkDatabaseIntegrity(), 'ok'); // 核对完整性
 
     const lists = listTaskLists(); // 读取自动初始化的默认清单
-    assert.equal(lists.length, 4); // 默认 4 个清单
+    assert.equal(lists.length, 1); // 新库不得预填项目清单。
     const defaultList = lists.find((l) => l.isDefault); // 查找默认清单
     assert.ok(defaultList); // 必须存在默认清单
 
@@ -179,7 +179,7 @@ test('Tasks-03: 备份恢复校验包含任务清单与任务数据，恢复后�
     const created = createTask({ title: '备份前任务', isAllDay: true, dueDate: '2027-01-15' }); // 写入任务
     const manifest = createConsistentBackup({ prefix: 'tasks-test', customRoot: ctx.backupDir }); // 创建热备份
     assert.equal(manifest.taskCount, 1); // 备份清单统计到 1 条任务
-    assert.equal(manifest.taskListCount, 4); // 备份清单统计到 4 个清单
+    assert.equal(manifest.taskListCount, 1); // 备份仅含默认清单。
 
     const inspected = inspectBackup(manifest.backupId, ctx.backupDir); // 只读校验备份
     assert.equal(inspected.valid, true); // 校验通过
@@ -350,7 +350,7 @@ test('TASK-07: 任务清单新建与重命名统一拦截空名与重名，默�
       /不能为空/,
     );
     assert.throws( // 拦截重命名为已有默认清单名。
-      () => updateTaskList(created.id, { name: '产品迭代' }),
+      () => updateTaskList(created.id, { name: '默认清单' }),
       /已存在/,
     );
 
