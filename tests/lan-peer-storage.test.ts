@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'; // 严格断言工具。
 import fs from 'node:fs'; // 校验真实暂存与落盘文件。
 import os from 'node:os'; // 创建隔离临时测试目录。
 import path from 'node:path'; // 拼接隔离库与接收目录路径。
-import { Readable } from 'node:stream'; // 构造文件上传测试流。
+import { copyAssistant, finishFile, partPath } from '../server/services/lan/lanPullStorage'; // 原路径复制和同盘提交。
+import { authorizeSource, getAuthorizedSource } from '../server/services/lan/lanSources'; // 使用真实授权快照测试空文件。
 import test from 'node:test'; // Node.js 原生测试运行器。
 import { closeDatabase } from '../server/db/connection'; // 测试结束后释放 SQLite 句柄。
 import { initDatabase } from '../server/db/schema'; // 初始化隔离数据库。
@@ -15,7 +16,6 @@ import {
   sendConversationMessage,
 } from '../server/services/lan/lanMessages'; // 引入私聊会话、队列与失败标记服务。
 import { normalizeRemoteIp } from '../server/services/lan/lanPeer'; // 引入远端地址规范化辅助函数。
-import { finishFile, stageSource, stagingPath } from '../server/services/lan/lanFileStorage'; // 引入文件暂存与落盘服务。
 import {
   addManualDevice,
   DEFAULT_LAN_PEER_PORT,
@@ -118,7 +118,7 @@ test('finishFile 严格按 sameNamePolicy（rename / overwrite / ask）处理同
       name: 'report.txt', // 同名文件。
       totalBytes: 3, // 新内容长度。
     }, 'recv_rename_1').id, 'accept');
-    fs.writeFileSync(stagingPath(renameTask.id), 'new', 'utf8'); // 写入暂存字节。
+    fs.writeFileSync(partPath(renameTask), 'new', 'utf8'); // 写入暂存字节。
     await finishFile(renameTask); // 执行落盘。
     const afterRename = getLanTransferById(renameTask.id); // 读取最新任务。
     assert.equal(afterRename?.status, 'completed'); // 落盘完成。
@@ -134,12 +134,13 @@ test('finishFile 严格按 sameNamePolicy（rename / overwrite / ask）处理同
       name: 'report.txt', // 再次命中同名。
       totalBytes: 3, // 长度。
     }, 'recv_ask_1').id, 'accept');
-    fs.writeFileSync(stagingPath(askTask.id), 'ask', 'utf8'); // 写入暂存字节。
-    await finishFile(askTask); // 应拒绝覆盖并提示另存为。
+    fs.writeFileSync(partPath(askTask), 'ask', 'utf8'); // 写入暂存字节。
+    await assert.rejects(finishFile(askTask), /同名文件/); // ask 必须保留 part，交业务层记录失败。
+    applyTransferAction(askTask.id, 'fail', { errorMessage: '目标位置已存在同名文件，请使用另存为' }); // 模拟引擎错误映射。
     const afterAsk = getLanTransferById(askTask.id); // 读取状态。
     assert.equal(afterAsk?.status, 'failed'); // 标为失败待用户另存为。
     assert.match(afterAsk?.errorMessage ?? '', /同名文件/); // 给出明确中文提示。
-    assert.equal(fs.existsSync(stagingPath(askTask.id)), true); // 保留暂存文件不丢失。
+    assert.equal(fs.existsSync(partPath(askTask)), true); // 保留暂存文件不丢失。
 
     updateLanSettings({ saveDir, sameNamePolicy: 'overwrite' }); // 场景 3：覆盖策略。
     const overwriteTask = applyTransferAction(createLanTransfer({ // 创建接收任务 3 并确认接收。
@@ -150,21 +151,18 @@ test('finishFile 严格按 sameNamePolicy（rename / overwrite / ask）处理同
       name: 'report.txt', // 命中已有文件。
       totalBytes: 4, // 新内容长度。
     }, 'recv_overwrite_1').id, 'accept');
-    fs.writeFileSync(stagingPath(overwriteTask.id), 'over', 'utf8'); // 写入新内容。
+    fs.writeFileSync(partPath(overwriteTask), 'over', 'utf8'); // 写入新内容。
     await finishFile(overwriteTask); // 执行覆盖落盘。
     assert.equal(getLanTransferById(overwriteTask.id)?.status, 'completed'); // 覆盖成功。
     assert.equal(fs.readFileSync(existingPath, 'utf8'), 'over'); // 原文件已被新内容替换。
 
-    const emptyTask = createLanTransfer({ // 场景 4：0 字节空文件经 stageSource 完整落盘。
-      conversationId: 'assistant:self', // 传输助手自动落盘。
-      peerDeviceId: null, // 无远端。
-      peerName: '文件传输助手', // 名称。
-      direction: 'send', // 发送到助手。
-      name: 'empty.txt', // 空文件名。
-      totalBytes: 0, // 0 字节。
-    }, 'xfer_empty_1');
-    const stagedEmpty = await stageSource(emptyTask.id, Readable.from([])); // 传入空流。
-    assert.equal(stagedEmpty?.status, 'completed'); // 0 字节文件应正常完成。
+    const sourcePath = path.join(dir, 'empty.txt'); // 隔离原文件，不与接收位置相同。
+    fs.writeFileSync(sourcePath, ''); // 创建零字节原文件。
+    const item = await authorizeSource(sourcePath); // 原生授权服务真实扫描。
+    const source = getAuthorizedSource(item.sourceToken).source; // 私有可信快照。
+    const emptyTask = createLanTransfer({ conversationId: 'assistant:self', name: 'empty.txt', totalBytes: 0 }, undefined, source); // 助手原路径任务。
+    await copyAssistant(emptyTask, new AbortController().signal); // 空文件无需非法 Range，仍显式提交。
+    assert.equal(getLanTransferById(emptyTask.id)?.status, 'completed'); // 正式提交后才完成。
     assert.equal(fs.statSync(path.join(saveDir, 'empty.txt')).size, 0); // 落盘大小为 0 字节。
   } finally {
     cleanup(); // 清理隔离库与接收目录。

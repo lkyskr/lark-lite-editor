@@ -1,3 +1,5 @@
+import { stopFileTransfers } from '../lan/lanFileTransport'; // 整库恢复前等待文件句柄关闭。
+import { isLanDiscoveryRunning, startLanDiscovery, stopLanDiscovery } from '../lan/lanNetwork'; // 恢复隔离旧设备发现和旧任务回调。
 import { createHash } from 'node:crypto'; // 根据库路径生成独立的定时备份目录前缀。
 import fs from 'node:fs'; // 引入文件系统模块用于备份目录与图片文件复制
 import path from 'node:path'; // 引入路径处理模块
@@ -259,6 +261,10 @@ export async function restoreFromBackup(
     throw new Error(`拒绝恢复：${inspected.error || '备份文件校验未通过'}`); // 抛出明确错误
   } // 校验拦截结束
 
+  const restartLan = isLanDiscoveryRunning(); // 保存恢复前生命周期，测试库不应启动网络。
+  stopLanDiscovery(); // 停止旧库发现和调度，避免恢复期间新任务进入。
+  await stopFileTransfers(); // 等待原路径读取与接收落盘全部停止。
+  try { // 文件恢复异常也按原运行状态恢复服务。
   const safetyBackup = createConsistentBackup({ prefix: 'pre-restore', customRoot }); // 第二步：自动备份当前库防误操作
 
   const backupDir = inspected.manifest.backupDir; // 目标备份目录
@@ -285,12 +291,24 @@ export async function restoreFromBackup(
   } // 图片恢复结束
 
   await initDatabase(dbFilePath); // 第四步：重新打开原目标库连接并完成结构检查
+  getDb().prepare("UPDATE lan_transfers SET source_json='',part_path='',commit_target='',backup_path='',pending_action='',status=CASE WHEN status='completed' THEN status ELSE 'failed' END,error_message=CASE WHEN status='completed' THEN error_message ELSE '资料库恢复后请重新选择文件发送' END").run(); // 恢复记录不能自动授权原机器路径或清理旧临时对象。
+
   const integrity = checkDatabaseIntegrity(); // 恢复后再次核验完整性
   if (integrity.toLowerCase() !== 'ok') { // 异常告警
     throw new Error(`恢复后数据库完整性检查异常: ${integrity}`); // 抛出错误
   } // 完整性校验结束
 
   return { restored: inspected.manifest, safetyBackup }; // 返回恢复详情与恢复前自动备份信息
+  } finally { // 按原生命周期重启，不主动打开已关闭数据库。
+    if (restartLan) { // 只恢复原先活动的发现服务。
+      try { // 数据库仍可用时才能恢复调度。
+        getDb(); // 确认连接已打开。
+        startLanDiscovery(); // 旧流已经全部关闭。
+      } catch { // 连接未恢复时保留停服，由上层报错。
+        // 不让网络错误掩盖资料库恢复失败。
+      }
+    }
+  }
 } // 安全恢复函数结束
 
 /**

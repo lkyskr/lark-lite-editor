@@ -15,3 +15,6 @@ T02 便携目录采用程序与数据完全分离结构：程序文件位于 `ap
 实际验证与未完成项见 [桌面验证记录](../docs/desktop-regression.md)。
 
 [返回上级目录](../README.md)
+# 文件直传宿主桥接
+
+文件/目录选择调用受限 IPC，由主进程异步扫描并颁发无路径 sourceToken。真实拖入由 preload 的原生 DOM drop 事件调用 webUtils 解析 File，不把 File 跨 contextBridge 传递，也不向页面提供任意路径授权方法。扫描期间切换会话会释放未使用授权，避免误发。窗口关闭入托盘不停止文件任务，真正退出在关库前等待文件流清理。

@@ -297,22 +297,16 @@ export async function fetchLanTransfersApi(): Promise<LanFileTransfer[]> {
 /**
  * 创建文件或文件夹直传任务并同步生成聊天文件卡片（FILE-01 / FILE-02）。
  * @param params 创建参数。
- * @param source 已确认的文件或按清单顺序合并的二进制流。
+ * params.sourceToken 来自主进程授权，不上传文件内容。
  * @returns 新建传输任务对象。
  */
-export async function createLanTransferApi(params: CreateLanTransferReqParams, source: Blob): Promise<LanFileTransfer> {
+export async function createLanTransferApi(params: CreateLanTransferReqParams): Promise<LanFileTransfer> {
   const res = await request('/api/lan/transfers', { // 发起 POST 请求。
     method: 'POST', // 创建方法。
     body: JSON.stringify(params), // 序列化参数。
   });
   const data = await readJson<{ transfer: LanFileTransfer }>(res, '发起文件传输失败'); // 解析响应。
-  const uploaded = await request('/api/lan/transfers/' + encodeURIComponent(data.transfer.id) + '/source', { // 绑定任务并传输真实字节。
-    method: 'POST', // 单独传输二进制文件。
-    headers: { 'Content-Type': 'application/octet-stream' }, // 避免当作 JSON 解析。
-    body: source, // 浏览器流式提供已确认内容。
-  });
-  const result = await readJson<{ transfer: LanFileTransfer }>(uploaded, '文件上传失败'); // transfer 为本机最新任务。
-  return result.transfer; // 不使用上传前的旧状态。
+  return data.transfer; // 授权任务直接返回，字节由独立服务读取原文件。
 }
 
 /**

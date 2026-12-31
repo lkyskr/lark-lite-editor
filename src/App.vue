@@ -329,20 +329,27 @@ async function handleStartChatWithDevice(device: LanDevice): Promise<void> {
 }
 
 /** 点击名片时立即打开文件选择器。device 为目标联系人，取消无副作用，确认后仅向对应私聊发文件。 */
-function chooseContactFiles(device: LanDevice): void {
-  const picker = document.createElement('input'); // 临时控件仅保留本次点击的收件人。
-  picker.type = 'file'; // 使用系统文件选择器。
-  picker.multiple = true; // 支持批量发送。
-  // 无参回调读取确认结果，复用私聊与传输错误提示，打开失败时终止。
-  picker.onchange = async () => {
-    const files = Array.from(picker.files ?? []); // 固定此次选择的文件快照。
-    if (!files.length) return; // 取消时不创建会话。
+async function chooseContactFiles(device: LanDevice): Promise<void> {
+  const desktop = window.larkDesktop; // 桌面受限文件能力。
+  if (!desktop) { // 不再使用浏览器上传。
+    showMessage('请使用桌面客户端发送文件', 'info'); // 告知入口限制。
+    return; // 不创建会话和任务。
+  }
+  try {
+    const items = await desktop.chooseFilesForSend(); // 保留本次联系人点击目标。
+    if (!items.length) { // 取消不创建私聊。
+      return; // 无副作用结束。
+    }
     await handleStartChatWithDevice(device); // 复用私聊定位。
-    const conversation = lanMessages.activeConversation.value; // 读取实际打开的会话。
-    if (activeView.value !== 'messages' || conversation?.peerDeviceId !== device.deviceId) return; // 拦截切页或目标变化。
-    await lanTransfers.sendSelectedFiles(conversation, files); // 统一确认收件人与总大小。
-  };
-  picker.click(); // 保留名片点击的用户激活状态。
+    const conversation = lanMessages.activeConversation.value; // 实际打开的会话。
+    if (activeView.value !== 'messages' || conversation?.peerDeviceId !== device.deviceId) { // 切页失败或目标变化不误发。
+      await desktop.releaseSources(items.map((item) => item.sourceToken)); // item 为未使用授权。
+      return; // 保持当前页面。
+    }
+    await lanTransfers.sendAuthorizedItems(conversation, items); // 统一确认收件人、名称和总长。
+  } catch {
+    showMessage('选择或授权文件失败，请重试', 'error'); // 不透传本机路径。
+  }
 }
 
 /** 供消息工作区调用的历史消息防抖检索回调（MSG-05）。 */
@@ -1374,8 +1381,7 @@ onBeforeUnmount(() => {
         @update-draft="lanMessages.setConversationDraft"
         @update-scroll="lanMessages.setConversationScrollTop"
         @send-message="lanMessages.sendMessage"
-        @send-files="lanTransfers.createTransfersWithConfirm"
-        @send-selected-files="lanTransfers.sendSelectedFiles"
+        @send-authorized-items="lanTransfers.sendAuthorizedItems"
         @transfer-accept="lanTransfers.acceptTransfer"
         @transfer-save-as="lanTransfers.saveAsTransfer"
         @transfer-action="lanTransfers.runTransferAction"

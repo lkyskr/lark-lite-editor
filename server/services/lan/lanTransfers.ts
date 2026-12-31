@@ -12,6 +12,8 @@ import type {
 } from '../../../src/types/lan'; // 引入共享传输类型。
 import { getLanSettings, LanValidationError } from './lanStore'; // 读取默认保存目录与校验异常。
 import { receivePeerMessage, sendConversationMessage } from './lanMessages'; // 同步在聊天中生成文件卡片消息（E2E-04）。
+import { FILE_PROTOCOL } from './lanTransferRuntime'; // 当前唯一文件协议。
+import type { AuthorizedSource } from './lanSources'; // 私有源快照只在服务端流转。
 
 /** 允许的传输状态集合。 */
 const VALID_STATUS_SET = new Set<LanTransferStatus>([
@@ -52,6 +54,25 @@ export function migrateLanTransferSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_lan_transfers_status ON lan_transfers (status, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_lan_transfers_peer ON lan_transfers (peer_device_id, status);
   `); // 创建表与索引。
+  const columnList = db.prepare('PRAGMA table_info(lan_transfers)').all(); // 现有表列，支持旧资料库。
+  const additions: Record<string, string> = { // 内部列均向后兼容，原路径不对外序列化。
+    file_proto: 'INTEGER NOT NULL DEFAULT 0', // 历史任务协议为零，新任务为当前协议。
+    source_json: "TEXT NOT NULL DEFAULT ''", // 仅发送端保存的原路径和身份快照。
+    remote_id: "TEXT NOT NULL DEFAULT ''", // 接收端关联的发送任务编号。
+    attempt: 'INTEGER NOT NULL DEFAULT 1', // 取消重试时增加，避免旧数据混入。
+    revision: 'INTEGER NOT NULL DEFAULT 0', // 发送端统一排序控制操作。
+    accepted: 'INTEGER NOT NULL DEFAULT 0', // 接收方已同意才允许读取字节。
+    part_path: "TEXT NOT NULL DEFAULT ''", // 受管同盘临时对象路径。
+    commit_target: "TEXT NOT NULL DEFAULT ''", // 提交中断时保留确定目标。
+    backup_path: "TEXT NOT NULL DEFAULT ''", // 文件夹覆盖的受管旧目标备份。
+    pending_action: "TEXT NOT NULL DEFAULT ''", // 接收端尚待权威端确认的操作。
+  };
+  for (const [name, definition] of Object.entries(additions)) { // name 为固定列名，definition 为固定 SQL 类型。
+    if (!columnList.some((column) => column.name === name)) { // column 为 SQLite 列信息。
+      db.exec('ALTER TABLE lan_transfers ADD COLUMN ' + name + ' ' + definition); // 仅增加缺失列。
+    }
+  }
+  db.prepare("UPDATE lan_transfers SET status='failed', error_message='旧版传输任务需要重新选择文件发送' WHERE file_proto=0 AND status NOT IN ('completed','rejected','cancelled','failed')").run(); // 旧任务不进入新引擎。
 }
 
 /**
@@ -98,6 +119,7 @@ function mapTransferRow(row: Record<string, unknown>): LanFileTransfer {
     manifest = []; // 兜底。
   }
   return { // 返回完整任务对象。
+    fileProto: Number(row.file_proto ?? 0), // 供界面禁止旧任务继续。
     id: String(row.id ?? ''), // 任务编号。
     conversationId: String(row.conversation_id ?? ''), // 会话编号。
     peerDeviceId: row.peer_device_id ? String(row.peer_device_id) : null, // 对端 ID。
@@ -144,7 +166,7 @@ export function getLanTransferById(id: string): LanFileTransfer | null {
  * @param incomingId 由接收端从发送设备和任务编号生成的幂等编号，仅供内部接收流程使用。
  * @returns 新建的文件传输任务对象。
  */
-export function createLanTransfer(params: CreateLanTransferReqParams, incomingId?: string): LanFileTransfer {
+export function createLanTransfer(params: CreateLanTransferReqParams, incomingId?: string, source?: AuthorizedSource): LanFileTransfer { // source 为可信本机授权快照，接收任务省略。
   const name = String(params.name ?? '').trim(); // 清洗名称。
   if (!name) { // 拦截空文件名。
     throw new LanValidationError('文件或文件夹名称不能为空'); // 抛出 400。
@@ -155,13 +177,14 @@ export function createLanTransfer(params: CreateLanTransferReqParams, incomingId
   const manifest: LanTransferManifestEntry[] = (params.manifest ?? []).map((entry) => ({ // 校验全部相对路径。
     relativePath: sanitizeTransferRelativePath(entry.relativePath), // 拦截越界路径。
     sizeBytes: Math.max(0, Math.floor(Number(entry.sizeBytes ?? 0))), // 规范大小。
+    isDirectory: entry.isDirectory === true, // 保留显式空目录。
   }));
 
   const settings = getLanSettings(); // 读取默认保存目录。
   const defaultSavePath = path.join(settings.saveDir, name); // 拼接默认保存位置。
   const id = incomingId ?? `xfer_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`; // 生成唯一任务 ID。
 
-  const created = runInTransaction((db) => { // 原子插入传输任务。
+  return runInTransaction((db) => { // db 为唯一外层事务，任务与卡片一起提交。
     let initialStatus: LanTransferStatus = direction === 'receive' ? 'pending_accept' : 'transferring'; // 接收端先待确认，发送端直接进入传输中。
     if (direction === 'send' && params.peerDeviceId) { // 检查对端是否离线。
       const peerRow = db.prepare('SELECT status FROM lan_devices WHERE device_id = ?').get(params.peerDeviceId) as { status?: string } | undefined;
@@ -191,30 +214,31 @@ export function createLanTransfer(params: CreateLanTransferReqParams, incomingId
       now,
       now,
     );
+    db.prepare('UPDATE lan_transfers SET file_proto=?, source_json=? WHERE id=?').run(FILE_PROTOCOL, source ? JSON.stringify(source) : '', id); // 私有路径不进入公共任务映射。
     const row = db.prepare('SELECT * FROM lan_transfers WHERE id = ?').get(id) as Record<string, unknown>; // 读取新建行。
-    return mapTransferRow(row); // 返回任务对象。
-  });
+    const created = mapTransferRow(row); // 当前事务内任务摘要。
 
-  // 在对应会话中写入关联同一 transferId 的文件卡片消息（E2E-04）。
-  if (direction === 'receive' && params.peerDeviceId) { // 收件卡必须由对方发出。
-    receivePeerMessage({ // 写入私聊并更新未读数。
-      id: 'card_' + id, // 卡片编号与任务一一对应。
-      conversationId: params.conversationId, // 收件人本机私聊。
-      senderDeviceId: params.peerDeviceId, // 从已发现设备获取身份。
-      senderName: created.peerName, // 使用本机通讯录名称。
-      kind: 'file', // 渲染文件卡片。
-      content: name, // 摘要展示文件名。
-      meta: { transferId: id }, // 关联本机接收队列。
-    });
-    return created; // 避免重复写入本人消息。
-  }
-  sendConversationMessage(params.conversationId, {
-    kind: 'file', // 文件卡片类型。
-    content: name, // 卡片展示文件名。
-    meta: { transferId: created.id }, // 双向绑定同一任务 ID。
-  });
+    // 在对应会话中写入关联同一 transferId 的文件卡片消息（E2E-04）。
+    if (direction === 'receive' && params.peerDeviceId) { // 收件卡必须由对方发出。
+      receivePeerMessage({ // 写入私聊并更新未读数。
+        id: 'card_' + id, // 卡片编号与任务一一对应。
+        conversationId: params.conversationId, // 收件人本机私聊。
+        senderDeviceId: params.peerDeviceId, // 从已发现设备获取身份。
+        senderName: created.peerName, // 使用本机通讯录名称。
+        kind: 'file', // 渲染文件卡片。
+        content: name, // 摘要展示文件名。
+        meta: { transferId: id }, // 关联本机接收队列。
+      }, db); // 接收卡与任务使用同一事务。
+      return created; // 避免重复写入本人消息。
+    }
+    sendConversationMessage(params.conversationId, {
+      kind: 'file', // 文件卡片类型。
+      content: name, // 卡片展示文件名。
+      meta: { transferId: created.id }, // 双向绑定同一任务 ID。
+    }, db); // 发送卡与任务使用同一事务。
 
-  return created; // 返回任务对象。
+    return created; // 返回任务对象。
+  }); // 任一步骤失败时回滚任务与聊天卡。
 }
 
 /**
@@ -226,7 +250,7 @@ export function createLanTransfer(params: CreateLanTransferReqParams, incomingId
  */
 export function applyTransferAction(
   id: string, // 任务 ID。
-  action: 'accept' | 'reject' | 'pause' | 'resume' | 'cancel' | 'retry' | 'progress' | 'fail' | 'toggle_favorite', // 状态机动作。
+  action: 'accept' | 'reject' | 'pause' | 'resume' | 'cancel' | 'retry' | 'progress' | 'complete' | 'fail' | 'toggle_favorite', // complete 仅服务内部可用。
   options?: { savePath?: string; transferredBytes?: number; errorMessage?: string }, // 可选动作参数。
 ): LanFileTransfer {
   return runInTransaction((db) => { // 原子状态跃迁。
@@ -242,6 +266,12 @@ export function applyTransferAction(
       db.prepare('UPDATE lan_transfers SET favorited = ?, updated_at = ? WHERE id = ?').run(nextFav ? 1 : 0, now, id); // 落库。
       return { ...task, favorited: nextFav, updatedAt: now }; // 返回更新结果。
     }
+    if (task.fileProto !== FILE_PROTOCOL) { // 历史记录只允许收藏和查看。
+      throw new LanValidationError('旧版传输任务需要重新选择文件发送'); // 不恢复旧断点。
+    }
+    if (['completed', 'rejected', 'cancelled'].includes(task.status) && (action === 'progress' || action === 'fail' || action === 'complete')) { // 旧回调不能反转终态。
+      return task; // 保持完成/取消结果。
+    }
 
     let nextStatus: LanTransferStatus = task.status; // 目标状态。
     let nextBytes = task.transferredBytes; // 目标已传字节。
@@ -249,7 +279,7 @@ export function applyTransferAction(
     let nextError = task.errorMessage; // 目标错误说明。
 
     if (action === 'accept') { // 接收或另存为（FILE-03）。
-      if (task.status !== 'pending_accept') { // 仅待接收状态可接收。
+      if (task.status !== 'pending_accept' && !(task.status === 'failed' && options?.savePath)) { // 允许冲突后重新选择目标。
         throw new LanValidationError('当前任务不处于待接收状态'); // 拦截非法跃迁。
       }
       if (options?.savePath?.trim()) { // 另存为路径优先于默认保存目录（SET-03 / FILE-03）。
@@ -300,15 +330,18 @@ export function applyTransferAction(
         : false;
       nextStatus = peerOffline ? 'waiting_online' : 'transferring'; // 恢复传输或等待上线。
       nextError = ''; // 清除失败原因。
-    } else if (action === 'progress') { // 推进传输进度（进度到顶自动转为已完成）。
+    } else if (action === 'progress') { // 只推进进度，正式落盘前不自动完成。
       if (task.status !== 'transferring') { // 仅传输中允许推进进度。
         return task; // 暂停/离线期间冻结进度不变。
       }
       const targetBytes = Math.min(task.totalBytes, Math.max(task.transferredBytes, Math.floor(Number(options?.transferredBytes ?? task.transferredBytes)))); // 单调不减且不超总大小。
       nextBytes = targetBytes; // 更新已传字节。
-      if (nextBytes >= task.totalBytes) { // 传输完成。
-        nextStatus = 'completed'; // 跃迁为已完成。
+    } else if (action === 'complete') { // 仅提交正式文件或有效完成回执后调用。
+      if (task.status !== 'transferring') { // 暂停/终态不被异步完成覆盖。
+        return task; // 等待用户继续后重新核对。
       }
+      nextBytes = task.totalBytes; // 确认已完整写入。
+      nextStatus = 'completed'; // 显式完成。
     } else if (action === 'fail') { // 记录传输故障（保留已传字节断点供重试 FILE-06）。
       nextStatus = 'failed'; // 标记失败。
       nextError = options?.errorMessage?.trim() || '网络连接中断，可点击重试从断点续传'; // 保存可读原因。
@@ -317,6 +350,15 @@ export function applyTransferAction(
     db.prepare( // 持久化状态变更。
       'UPDATE lan_transfers SET status = ?, transferred_bytes = ?, save_path = ?, error_message = ?, updated_at = ? WHERE id = ?',
     ).run(nextStatus, nextBytes, nextSavePath, nextError, now, id);
+    if (action === 'accept') { // 接收意图独立于传输状态保存。
+      db.prepare('UPDATE lan_transfers SET accepted=1 WHERE id=?').run(id); // 重启后无需再次接受。
+    }
+    if (action === 'retry' && task.status === 'cancelled') { // 取消后使用新尝试，不复用旧进度。
+      db.prepare('UPDATE lan_transfers SET attempt=attempt+1, accepted=0 WHERE id=?').run(id); // 再次发送须接收方重新确认。
+    }
+    if (!['progress', 'fail', 'complete'].includes(action)) { // 本机控制动作递增修订。
+      db.prepare('UPDATE lan_transfers SET revision=revision+1 WHERE id=?').run(id); // 防止旧控制覆盖最新操作。
+    }
 
     return { // 返回更新后的完整任务。
       ...task,
@@ -353,6 +395,7 @@ export function acceptAllPendingTransfers(): { acceptedCount: number; transfers:
         task.id,
       );
       acceptedCount += 1; // 递增计数。
+      db.prepare('UPDATE lan_transfers SET accepted=1 WHERE id=?').run(task.id); // 批量接收也保存接受意图。
     }
     return { acceptedCount, transfers: listLanTransfers() }; // 返回最新全量列表。
   });

@@ -4,6 +4,9 @@ import path from 'node:path'; // 解析桌面版前端构建目录。
 import type { Server } from 'node:http'; // 声明桌面宿主持有的服务句柄类型。
 import { initDatabase, closeDatabase, UPLOADS_DIR } from './db'; // 统一管理连接和静态图片目录。
 export { closeDatabase } from './db'; // 供桌面宿主在请求结束后复用原连接关闭入口。
+export { authorizeSource, releaseSources } from './services/lan/lanSources'; // 主进程内部调用，HTTP 不接收原路径。
+export { stopFileTransfers } from './services/lan/lanFileTransport'; // 关库前等待流退出。
+import { stopFileTransfers } from './services/lan/lanFileTransport'; // 命令行退出也须等待独立服务流关闭。
 import { log } from './logger'; // 记录启动和退出事件。
 import { startBackupSchedule } from './services/storage/backupSchedule'; // 监听成功后启动备份调度。
 import { healthRouter } from './routes/health'; // 健康检查。
@@ -72,7 +75,8 @@ export async function startServer(): Promise<Server> { // 无参数；初始化�
     clearInterval(timer); // 在数据库关闭前停止新任务。
     stopLanDiscovery(); // 关闭局域网 UDP 发现监听与定时器。
     log('info', `收到 ${signal}，正在关闭服务`); // 信号来自下方固定注册的系统事件。
-    server.close(() => { // 停止接收新请求并等待现有请求完成
+    server.close(async () => { // 停止管理请求后再等待独立文件流关闭。
+      await stopFileTransfers(); // 不让旧网络/磁盘回调访问已关闭数据库。
       closeDatabase(); // 关闭原生 SQLite 连接并清理 WAL 状态
       process.exit(0); // 正常退出
     }); // server.close 结束

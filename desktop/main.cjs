@@ -282,6 +282,39 @@ async function startDesktop() {
       await once(localServer, 'listening'); // 端口占用会拒绝等待，禁止连接其他进程的资料库。
     }
     const applicationOrigin = `http://127.0.0.1:${servicePortOrDefault()}`; // 唯一允许的应用页面来源。
+    /** event 为 IPC 来源；返回是否正式主 frame，无副作用。 */
+    function isFileSender(event) {
+      return event.senderFrame === mainWindow?.webContents.mainFrame && event.senderFrame?.url.startsWith(applicationOrigin + '/'); // 不接受其他页面。
+    }
+    /** event 为来源，mode 为 files/folder；返回安全授权摘要，取消为空数组。 */
+    ipcMain.handle('desktop:authorize-selection', async (event, mode) => {
+      if (!isFileSender(event) || !['files', 'folder'].includes(mode)) { // 不接受页面路径。
+        throw new Error('不允许的文件选择请求'); // 拒绝越权。
+      }
+      const result = await dialog.showOpenDialog(mainWindow, { properties: mode === 'folder' ? ['openDirectory'] : ['openFile', 'multiSelections'] }); // 原生选择授权。
+      try {
+        return await Promise.all(result.filePaths.map((selectedPath) => require('./server.cjs').authorizeSource(selectedPath))); // selectedPath 为系统返回路径。
+      } catch {
+        throw new Error('无法授权所选文件，请检查名称、权限和链接'); // 不泄露磁盘路径。
+      }
+    });
+    /** event 为来源，paths 为 preload 原生 drop 路径；返回授权摘要，错误不含路径。 */
+    ipcMain.handle('desktop:authorize-drop', async (event, paths) => {
+      if (!isFileSender(event) || !Array.isArray(paths) || paths.length > 200 || !paths.every((item) => typeof item === 'string' && path.isAbsolute(item))) { // item 为可信 preload 解析的路径。
+        throw new Error('不允许的拖入请求'); // 页面不暴露该 IPC。
+      }
+      try {
+        return await Promise.all(paths.map((selectedPath) => require('./server.cjs').authorizeSource(selectedPath))); // selectedPath 为真实 File 路径。
+      } catch {
+        throw new Error('无法授权拖入内容，请使用选择器重试'); // 安全提示。
+      }
+    });
+    /** event 为来源，tokens 为取消确认的令牌；无返回值，不删除任何文件。 */
+    ipcMain.handle('desktop:release-sources', (event, tokens) => {
+      if (isFileSender(event) && Array.isArray(tokens) && tokens.every((token) => typeof token === 'string')) { // token 为随机授权编号。
+        require('./server.cjs').releaseSources(tokens); // 仅释放未绑定令牌。
+      }
+    });
     mainWindow = new BrowserWindow({ // 创建原生编辑窗口。
       title: 'flyNote飞笺', // 初始原生窗口标题。
       width: 1280, // 初始宽度，单位为逻辑像素。
@@ -409,8 +442,9 @@ app.on('before-quit', (event) => {
   }
   event.preventDefault(); // 在数据库安全关闭前暂缓退出。
   /** 无参数；服务停止接收请求且在途请求结束后关闭连接并再次退出。 */
-  localServer.close(() => {
-    const { closeDatabase } = require('./server.cjs'); // 复用同一个打包模块中的数据库实例。
+  localServer.close(async () => {
+    const { closeDatabase, stopFileTransfers } = require('./server.cjs'); // 复用打包实例。
+    await stopFileTransfers(); // 关库前等待独立文件流关闭。
     closeDatabase(); // 正常关闭 SQLite 并完成 WAL 收尾。
     quitReady = true; // 下次退出直接放行。
     app.quit(); // 完成进程退出。

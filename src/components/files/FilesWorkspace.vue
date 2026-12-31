@@ -375,7 +375,9 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
 
           <!-- 按文件状态表精确展示的操作按钮组 -->
           <div class="lan-xfer-actions">
-            <template v-if="item.status === 'pending_accept'">
+            <!-- 历史任务只查看，不进入新引擎；完成记录仍可打开保存位置。 -->
+            <span v-if="item.fileProto !== 2 && item.status !== 'completed'">旧版任务，请重新选择文件发送</span>
+            <template v-else-if="item.status === 'pending_accept'">
               <ActionButton type="button" class="is-primary" @click="emit('accept', item.id)">接收</ActionButton>
               <ActionButton type="button" @click="emit('save-as', item)">另存为</ActionButton>
               <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'reject')">拒绝</ActionButton>
@@ -398,6 +400,8 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
               <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'cancel')">取消</ActionButton>
             </template>
             <template v-else-if="item.status === 'failed'">
+              <!-- 失败后可重新选目标，保留已经收齐的临时内容。 -->
+              <ActionButton v-if="item.direction === 'receive' || item.conversationId === 'assistant:self'" type="button" @click="emit('save-as', item)">另存为</ActionButton>
               <ActionButton type="button" class="is-primary" @click="emit('action', item.id, 'retry')">
                 <RotateCcw :size="13" />
                 <span>从断点重试</span>

@@ -2,7 +2,7 @@
 // 使用应用层统一的拖动与宽度保存逻辑。
 import SidebarResize from '@/components/layout/SidebarResize.vue';
 /** 局域网消息主工作区：覆盖私聊会话管理、分类过滤、独立草稿、输入法保护、快捷键切换、消息操作、历史检索定位与阅读位置记忆（阶段 C）。 */
-import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API。
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API。
 import {
   ArrowDown, // 回到最新消息按钮图标。
   AtSign, // @ 提及成员图标（IN-07）。
@@ -36,7 +36,6 @@ import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept }
 import type {
   BroadcastReqParams,
   CreateLanGroupReqParams,
-  CreateLanTransferReqParams,
   LanConversation,
   LanDevice,
   LanFileTransfer,
@@ -90,8 +89,7 @@ const emit = defineEmits<{
   (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
   (event: 'update-scroll', conversationId: string, top: number): void; // 记忆滚动位置。
   (event: 'send-message', params: SendLanMessageReqParams): void; // 发送消息。
-  (event: 'send-selected-files', conversation: LanConversation, files: File[]): void; // 发送时传递目标会话及真实文件快照。
-  (event: 'send-files', paramsList: CreateLanTransferReqParams[], sources: Blob[]): void; // 通过附件菜单发送文件或文件夹（IN-08 / FILE-01 / FILE-02）。
+  (event: 'send-authorized-items', conversation: LanConversation, items: DesktopAuthorizedItem[]): void; // 已授权文件统一确认。
   (event: 'transfer-accept', id: string): void; // 文件卡直接接收（E2E-04）。
   (event: 'transfer-save-as', transfer: LanFileTransfer): void; // 文件卡另存为（E2E-04）。
   (event: 'transfer-action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry'): void; // 文件卡状态操作（E2E-04）。
@@ -142,8 +140,6 @@ const messageListRef = ref<HTMLElement | null>(null); // 用于读取与恢复 s
 const composerTextareaRef = ref<HTMLTextAreaElement | null>(null); // 绑定 textarea。
 
 // 隐藏文件与文件夹选择输入控件（IN-08 / FILE-01 / FILE-02）。
-const attachFileInputRef = ref<HTMLInputElement | null>(null); // 单/多文件选择器。
-const attachFolderInputRef = ref<HTMLInputElement | null>(null); // 文件夹选择器。
 
 // 是否展开输入栏左侧「＋」附件菜单（IN-08，关闭不丢失草稿）。
 const attachMenuVisible = ref(false); // 附件菜单开关。
@@ -790,49 +786,41 @@ async function handleCopyMessageText(text: string): Promise<void> {
   }
 }
 
-/**
- * 附件菜单选择发送本地文件（IN-08 / FILE-01）。
- * @param event 原生文件选择事件。
- */
-function handleAttachFileChange(event: Event): void {
-  const input = event.target as HTMLInputElement; // 读取文件控件。
-  const conv = props.activeConversation; // 当前目标会话。
-  if (input.files?.length && conv) { // 为每个选中的文件建立独立传输参数。
-    emit('send-selected-files', conv, Array.from(input.files)); // 复用联系人名片的确认与发送流程。
+/** folder 为是否选目录；原生授权后向固定会话发送摘要，取消无副作用，错误统一提示。 */
+async function handleChooseAttachment(folder: boolean): Promise<void> {
+  attachMenuVisible.value = false; // 关闭菜单。
+  const conversation = props.activeConversation; // 选择前固定目标，不受异步切换影响。
+  const desktop = window.larkDesktop; // 仅桌面具备原路径授权。
+  if (!conversation || !desktop) { // 浏览器不再维护另一套上传引擎。
+    showMessage('请使用桌面客户端发送文件', 'info'); // 明确可用入口。
+    return; // 不创建任务。
   }
-  input.value = ''; // 清空允许重复选择。
+  try {
+    const items = await (folder ? desktop.chooseFolderForSend() : desktop.chooseFilesForSend()); // 原生选择并扫描授权。
+    emit('send-authorized-items', conversation, items); // Hook 执行发送确认。
+  } catch {
+    showMessage('文件授权失败，请检查权限、文件名和链接', 'error'); // 不透传磁盘路径。
+  }
 }
 
-/**
- * 附件菜单选择发送本地文件夹（IN-08 / FILE-02：一个文件夹对应一个任务并附相对路径明细）。
- * @param event 原生目录选择事件。
- */
-function handleAttachFolderChange(event: Event): void {
-  const input = event.target as HTMLInputElement; // 读取目录控件。
-  const conv = props.activeConversation; // 当前目标会话。
-  if (input.files?.length && conv) { // 聚合整个目录为一个传输任务。
-    const files = Array.from(input.files); // 文件数组。
-    const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath || files[0].name; // 读取根目录名。
-    const rootFolderName = firstRel.split('/')[0] || '发送的文件夹'; // 提取顶层目录名。
-    const manifest = files.map((file) => { // 构建相对路径明细。
-      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-      return { relativePath: rel, sizeBytes: file.size };
-    });
-    const totalBytes = manifest.reduce((sum, entry) => sum + entry.sizeBytes, 0); // 合计总大小。
-    emit('send-files', [{
-      conversationId: conv.id,
-      peerDeviceId: conv.peerDeviceId,
-      peerName: conv.title,
-      direction: 'send',
-      isFolder: true,
-      name: rootFolderName,
-      totalBytes,
-      manifest,
-    }], [new Blob(files)]); // 按相对路径清单的原始顺序传递字节。
-  }
-  input.value = ''; // 清空允许重选。
-}
-
+let releaseFileDrop: (() => void) | undefined; // 当前挂载的 preload 拖入监听清理函数。
+/** 无参数；组件挂载后订阅真实 File 拖入授权，无返回值。 */
+onMounted(() => {
+  releaseFileDrop = window.larkDesktop?.onFileDrop((items, error, conversationId) => { // items 为摘要，error 为提示，conversationId 为拖入时会话。
+    const conversation = props.activeConversation; // 拖入完成时当前可见会话。
+    if (error) { // 授权失败不创建卡片。
+      showMessage(error, 'error'); // 统一消息提示。
+    } else if (conversation && conversation.id === conversationId) { // 扫描完成后仍在同一会话才发送。
+      emit('send-authorized-items', conversation, items); // 复用发送确认。
+    } else {
+      void window.larkDesktop?.releaseSources(items.map((item) => item.sourceToken)); // item 为未使用授权，切页后释放。
+    }
+  });
+});
+/** 无参数；卸载只释放页面监听，后台文件传输继续。 */
+onUnmounted(() => {
+  releaseFileDrop?.(); // 防止跨页面重复监听。
+});
 
 /** 计算文件卡百分比进度（E2E-04）。 */
 function getCardPercent(transfer: LanFileTransfer): number {
@@ -939,7 +927,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 </script>
 
 <template>
-  <section class="lan-messages-page" aria-label="局域网消息工作区">
+  <!-- preload 按拖入时会话授权；浏览器下同样避开文档导入入口。 -->
+  <section :data-lan-drop="activeConversation?.id || ''" class="lan-messages-page" @dragover.prevent aria-label="局域网消息工作区">
     <!-- 左侧会话列表栏（不随文档/任务目录隐藏 NAV-02） -->
     <aside v-if="sidebarOpen" class="lan-conv-sidebar" aria-label="会话列表">
       <div class="lan-conv-top">
@@ -1233,7 +1222,9 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                     {{ transferMap[msg.meta.transferId].errorMessage }}
                   </div>
                   <div class="lan-file-card-actions">
-                    <template v-if="transferMap[msg.meta.transferId].status === 'pending_accept'">
+                    <!-- 旧任务禁止恢复到新文件引擎。 -->
+                    <span v-if="transferMap[msg.meta.transferId].fileProto !== 2 && transferMap[msg.meta.transferId].status !== 'completed'">旧版任务，请重新发送</span>
+                    <template v-else-if="transferMap[msg.meta.transferId].status === 'pending_accept'">
                       <button type="button" class="lan-tool-chip" @click="emit('transfer-accept', msg.meta.transferId)">接收</button>
                       <button type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
                       <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'reject')">拒绝</button>
@@ -1247,6 +1238,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                       <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
                     </template>
                     <template v-else-if="transferMap[msg.meta.transferId].status === 'failed' || transferMap[msg.meta.transferId].status === 'cancelled'">
+                      <!-- 冲突失败可保留临时内容并重新选择保存位置。 -->
+                      <button v-if="transferMap[msg.meta.transferId].status === 'failed' && transferMap[msg.meta.transferId].direction === 'receive'" type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
                       <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'retry')">重试</button>
                     </template>
                     <template v-else-if="transferMap[msg.meta.transferId].status === 'completed'">
@@ -1387,8 +1380,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           </div>
           <div class="lan-composer-toolbar">
             <div class="lan-composer-left-tools">
-              <input ref="attachFileInputRef" type="file" multiple hidden @change="handleAttachFileChange" />
-              <input ref="attachFolderInputRef" type="file" webkitdirectory directory multiple hidden @change="handleAttachFolderChange" />
               <input ref="attachImageInputRef" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="handleAttachImageChange" />
               <div class="lan-attach-wrap">
                 <button
@@ -1401,8 +1392,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   <span>附件</span>
                 </button>
                 <div v-if="attachMenuVisible" class="lan-attach-popover" role="menu">
-                  <button type="button" class="lan-attach-item" role="menuitem" @click="attachMenuVisible = false; attachFileInputRef?.click()">发送文件</button>
-                  <button type="button" class="lan-attach-item" role="menuitem" @click="attachMenuVisible = false; attachFolderInputRef?.click()">发送文件夹</button>
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleChooseAttachment(false)">发送文件</button>
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleChooseAttachment(true)">发送文件夹</button>
                   <button
                     type="button"
                     class="lan-attach-item"

@@ -118,6 +118,8 @@ export interface LanDevice {
   hostname: string; // 主机名。
   /** 对端应用版本号。 */
   appVersion: string; // 版本号。
+  /** 最近发现的文件协议；0 或省略表示未知，上线后重新核验。 */
+  fileProto?: number; // 支持离线发送预判。
   /** 对端最近可用 IPv4 地址。 */
   ip: string; // IP 地址。
   /** 对端局域网服务端口。 */
@@ -311,6 +313,8 @@ export type LanTransferStatus =
 
 /** 文件夹传输中的单条子文件相对路径明细（FILE-02）。 */
 export interface LanTransferManifestEntry {
+  /** 目录标记；省略或 false 表示普通文件，true 时大小为零。 */
+  isDirectory?: boolean; // 保留空目录。
   /** 标准化相对路径（禁止绝对路径与 .. 越界）。 */
   relativePath: string; // 相对路径。
   /** 单文件字节大小。 */
@@ -319,6 +323,8 @@ export interface LanTransferManifestEntry {
 
 /** 局域网文件/文件夹直传任务实体（聊天文件卡与文件中心共用同一 transferId）。 */
 export interface LanFileTransfer {
+  /** 文件协议版本；历史任务为 0，只能查看或重新选择发送。 */
+  fileProto?: number; // 禁止旧任务进入新引擎。
   /** 传输任务全局唯一编号。 */
   id: string; // 任务 ID。
   /** 关联的会话编号（同步文件卡与会话）。 */
@@ -355,6 +361,8 @@ export interface LanFileTransfer {
 
 /** 创建发送/接收文件任务的请求参数（FILE-01 / FILE-02）。 */
 export interface CreateLanTransferReqParams {
+  /** 桌面宿主授予的短期原文件令牌，HTTP 创建必须提供。 */
+  sourceToken?: string; // 不允许页面提交原路径。
   /** 目标会话编号。 */
   conversationId: string; // 所属会话。
   /** 可选对端设备编号。 */

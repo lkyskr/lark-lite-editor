@@ -22,6 +22,14 @@ interface DesktopFocusTaskPayload { // 点击通知定位任务载荷接口
  * Electron 预加载脚本通过 contextBridge 暴露的受限桌面能力接口
  */
 interface LarkDesktopBridge { // 桌面桥接接口
+  /** 无参数，返回文件授权摘要，取消为空数组。 */
+  chooseFilesForSend: () => Promise<DesktopAuthorizedItem[]>;
+  /** 无参数，返回目录授权摘要，取消为空数组。 */
+  chooseFolderForSend: () => Promise<DesktopAuthorizedItem[]>;
+  /** tokens 为未使用授权编号，返回释放 Promise。 */
+  releaseSources: (tokens: string[]) => Promise<void>;
+  /** listener 接收 drop 摘要和错误文本，返回解绑函数。 */
+  onFileDrop: (listener: (items: DesktopAuthorizedItem[], error: string, conversationId: string) => void) => () => void;
   /** 无参选择本机接收文件夹，返回绝对路径，取消返回空串，系统异常时拒绝。 */
   chooseFolder: () => Promise<string>;
   /** name 为下载文件名，仅定位本窗口已完成下载的文件，返回是否找到记录。 */
@@ -35,3 +43,11 @@ interface LarkDesktopBridge { // 桌面桥接接口
 interface Window { // 扩展全局 Window 接口
   larkDesktop?: LarkDesktopBridge; // 仅在 Electron 桌面端注入的桥接对象
 } // 全局扩展结束
+
+/** 主进程文件授权摘要，不包含本机绝对路径。 */
+interface DesktopAuthorizedItem {
+  sourceToken: string; // 十分钟有效的随机授权。
+  name: string; // 展示名称。
+  totalBytes: number; // 可信总字节数。
+  isFolder: boolean; // 是否目录。
+}

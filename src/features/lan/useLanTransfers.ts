@@ -68,12 +68,11 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
   /**
    * 经用户确认后发送一个或多个文件，或发送一个文件夹任务（FILE-01 / FILE-02）。
    * @param paramsList 创建参数列表。
-   * @param sources 与任务一一对应的本地文件内容。
+   * 每项 sourceToken 只能绑定一个任务，取消确认时释放。
    * @param skipConfirm 是否跳过确认弹窗（已在上层确认）。
    */
   async function createTransfersWithConfirm(
     paramsList: CreateLanTransferReqParams[], // 待发送任务参数列表。
-    sources: Blob[], // 用户选择的不可变文件快照。
     skipConfirm = false, // 是否跳过二次确认。
   ): Promise<LanFileTransfer[]> {
     if (paramsList.length === 0) { // 空列表忽略。
@@ -88,16 +87,17 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
       const peerLabel = paramsList[0].peerName || '目标会话'; // 收件人名称。
       const previewNames = paramsList.map((item) => item.name + ' · ' + formatByteSize(item.totalBytes)).join('\n'); // 展示前 3 项名称。
       const confirmed = await showConfirm(
-        `确认向「${peerLabel}」发送 ${paramsList.length} 项（共 ${formatByteSize(totalBytes)}）吗？\n${previewNames}`,
+        `原文件在传输完成前请勿移动、删除或修改。\n确认向「${peerLabel}」发送 ${paramsList.length} 项（共 ${formatByteSize(totalBytes)}）吗？\n${previewNames}`,
       );
       if (!confirmed) { // 取消不产生任何任务（FILE-01）。
+        await window.larkDesktop?.releaseSources(paramsList.map((item) => item.sourceToken || '')); // item 为本次确认授权，释放未使用令牌。
         return []; // 终止发送。
       }
     }
     const createdList: LanFileTransfer[] = []; // 收集成功创建的任务。
-    for (const [index, params] of paramsList.entries()) { // 逐项创建独立任务记录。
+    for (const params of paramsList) { // 逐项创建独立任务记录。
       try { // 调用后端落库并生成聊天文件卡。
-        const created = await createLanTransferApi(params, sources[index]); // 创建任务。
+        const created = await createLanTransferApi(params); // 创建任务。
         upsertLocalTransfer(created); // 写入队列。
         createdList.push(created); // 收集结果。
       } catch (err) { // 单项失败提示原因。
@@ -179,19 +179,18 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
     transfersLoading, // 加载态。
     pendingAcceptCount, // 待接收数。
     refreshTransfers, // 拉取列表。
-    /** conversation 为收件会话，files 为文件快照，返回已创建的任务，取消或失败按统一确认流程处理。 */
-    sendSelectedFiles(conversation: LanConversation, files: File[]): Promise<LanFileTransfer[]> {
-      // 每个 file 对应一个发送任务，参数和源文件保持同序。
-      const params = files.map((file): CreateLanTransferReqParams => ({
-        conversationId: conversation.id, // 归属会话。
-        peerDeviceId: conversation.peerDeviceId, // 对端设备编号。
-        peerName: conversation.title, // 确认框展示的收件人。
-        direction: 'send', // 本机发出。
-        isFolder: false, // 单个文件。
-        name: file.name, // 原始文件名。
-        totalBytes: file.size, // 实际字节数。
+    /** conversation 为固定收件会话，items 为主进程授权摘要；返回确认后创建的任务，取消不建卡。 */
+    sendAuthorizedItems(conversation: LanConversation, items: DesktopAuthorizedItem[]): Promise<LanFileTransfer[]> {
+      const paramsList = items.map((item): CreateLanTransferReqParams => ({ // item 为无路径授权摘要。
+        conversationId: conversation.id, // 固定收件会话。
+        peerDeviceId: conversation.peerDeviceId, // 本机记录的设备编号。
+        sourceToken: item.sourceToken, // 服务端只信任令牌关联的元数据。
+        name: item.name, // 仅用于确认展示。
+        totalBytes: item.totalBytes, // 仅用于确认展示。
+        isFolder: item.isFolder, // 区分文件夹展示。
+        peerName: conversation.title, // 确认时显示接收人。
       }));
-      return createTransfersWithConfirm(params, files); // 确认后提交源文件。
+      return createTransfersWithConfirm(paramsList); // 沿用统一确认与消息刷新。
     },
     createTransfersWithConfirm, // 确认后发送文件或文件夹。
     acceptTransfer, // 默认接收。

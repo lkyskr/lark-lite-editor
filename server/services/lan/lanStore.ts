@@ -100,6 +100,10 @@ export function migrateLanSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_lan_devices_ip ON lan_devices (ip);
     CREATE INDEX IF NOT EXISTS idx_lan_devices_status ON lan_devices (status, last_seen_at DESC);
   `); // 创建表与索引，已存在时幂等跳过。
+  const columns = db.prepare('PRAGMA table_info(lan_devices)').all(); // 旧库增量迁移设备能力。
+  if (!columns.some((column) => column.name === 'file_proto')) { // column 为已有列定义，重复启动不迁移。
+    db.exec('ALTER TABLE lan_devices ADD COLUMN file_proto INTEGER NOT NULL DEFAULT 0'); // 旧设备默认为未知。
+  }
 }
 
 /**
@@ -334,6 +338,7 @@ function mapLanDeviceRow(row: Record<string, unknown>): LanDevice {
     localGroup: String(row.local_group ?? ''), // 本机自定义分组。
     hostname: String(row.hostname ?? ''), // 主机名。
     appVersion: String(row.app_version ?? ''), // 应用版本。
+    fileProto: Number(row.file_proto ?? 0), // 最近发现的协议，缺失不推断为支持。
     ip: String(row.ip ?? ''), // IPv4 地址。
     port: Number(row.port ?? 3001), // 端口号。
     status, // 在线状态。
@@ -353,7 +358,7 @@ function mapLanDeviceRow(row: Record<string, unknown>): LanDevice {
 export function listLanDevices(): LanDevice[] {
   const db = getDb(); // 获取复用连接。
   const rows = db.prepare( // 查询全部设备并按星标、在线、活跃时间排序。
-    `SELECT device_id, display_name, remark, department, local_group, hostname, app_version, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at
+    `SELECT device_id, display_name, remark, department, local_group, hostname, app_version, file_proto, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at
      FROM lan_devices
      ORDER BY starred DESC, CASE WHEN status = 'offline' THEN 1 ELSE 0 END ASC, last_seen_at DESC`,
   ).all() as Array<Record<string, unknown>>; // 执行查询。
@@ -371,6 +376,7 @@ export function upsertDiscoveredDevice(input: {
   department?: string; // 对端部门。
   hostname?: string; // 对端主机名。
   appVersion?: string; // 对端版本。
+  fileProto?: number; // 本次发现的文件协议；缺失时必须清除原支持记录。
   ip: string; // 对端最新 IPv4 地址。
   port?: number; // 对端服务端口。
   status?: LanOnlineStatus; // 对端状态。
@@ -378,7 +384,7 @@ export function upsertDiscoveredDevice(input: {
   return runInTransaction((db) => { // 原子合并防止并发重复插入。
     const now = Date.now(); // 当前时间戳。
     const existingRow = db.prepare( // 先按稳定 deviceId 查询已有记录。
-      'SELECT device_id, display_name, remark, department, local_group, hostname, app_version, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE device_id = ?',
+      'SELECT device_id, display_name, remark, department, local_group, hostname, app_version, file_proto, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE device_id = ?',
     ).get(input.deviceId) as Record<string, unknown> | undefined;
 
     if (existingRow) { // 已存在同一设备：仅更新远端名片和最新地址，保留本地备注/分组/星标/屏蔽。
@@ -389,6 +395,8 @@ export function upsertDiscoveredDevice(input: {
       const nextHost = input.hostname?.trim() || existing.hostname; // 更新主机名。
       const nextVer = input.appVersion?.trim() || existing.appVersion; // 更新版本。
       const nextPort = input.port ?? existing.port; // 更新端口。
+      const fileProto = Number.isSafeInteger(input.fileProto) && Number(input.fileProto) > 0 ? Number(input.fileProto) : 0; // 缺失或非法归零。
+      db.prepare('UPDATE lan_devices SET file_proto=? WHERE device_id=?').run(fileProto, input.deviceId); // 同一事务内刷新能力。
       db.prepare( // 执行远端字段更新（不动 remark/local_group/starred/blocked）。
         `UPDATE lan_devices
          SET display_name = ?, department = ?, hostname = ?, app_version = ?, ip = ?, port = ?, status = ?, last_seen_at = ?, updated_at = ?
@@ -400,6 +408,7 @@ export function upsertDiscoveredDevice(input: {
         department: nextDept, // 新部门。
         hostname: nextHost, // 新主机名。
         appVersion: nextVer, // 新版本。
+        fileProto, // 新报文的协议能力。
         ip: input.ip, // 最新可用 IP。
         port: nextPort, // 最新端口。
         status: nextStatus, // 最新状态。
@@ -409,7 +418,7 @@ export function upsertDiscoveredDevice(input: {
     }
 
     const manualRow = db.prepare( // 若此前通过 IP 手动添加过占位设备，首次收到真实身份报文时合并其本地维护信息。
-      "SELECT device_id, display_name, remark, department, local_group, hostname, app_version, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE ip = ? AND is_manual = 1 AND device_id LIKE 'manual_%' LIMIT 1",
+      "SELECT device_id, display_name, remark, department, local_group, hostname, app_version, file_proto, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE ip = ? AND is_manual = 1 AND device_id LIKE 'manual_%' LIMIT 1",
     ).get(input.ip) as Record<string, unknown> | undefined;
     const inherited = manualRow ? mapLanDeviceRow(manualRow) : null; // 映射旧手动占位记录以继承备注与分组。
     if (inherited) { // 清除旧占位行，避免同一跨网段 IP 在通讯录中重复出现。
@@ -456,6 +465,8 @@ export function upsertDiscoveredDevice(input: {
       created.createdAt,
       created.updatedAt,
     );
+    created.fileProto = Number.isSafeInteger(input.fileProto) && Number(input.fileProto) > 0 ? Number(input.fileProto) : 0; // 首次发现也登记版本。
+    db.prepare('UPDATE lan_devices SET file_proto=? WHERE device_id=?').run(created.fileProto, input.deviceId); // 保持数据库与返回值一致。
     return created; // 返回新建设备。
   });
 }
@@ -537,7 +548,7 @@ export function addManualDevice(input: AddManualDeviceReqParams, localIps: Reado
 export function updateLocalDeviceMeta(deviceId: string, patch: UpdateLanDeviceMetaReqParams): LanDevice | null {
   const db = getDb(); // 获取连接。
   const row = db.prepare( // 查询原记录。
-    'SELECT device_id, display_name, remark, department, local_group, hostname, app_version, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE device_id = ?',
+    'SELECT device_id, display_name, remark, department, local_group, hostname, app_version, file_proto, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE device_id = ?',
   ).get(deviceId) as Record<string, unknown> | undefined;
   if (!row) { // 未找到设备。
     return null; // 返回空。

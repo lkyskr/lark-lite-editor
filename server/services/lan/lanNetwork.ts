@@ -1,4 +1,5 @@
 import { peerPort, startPeerService, stopPeerService } from './lanPeer'; // 独立接收服务与发现服务共享生命周期。
+import { FILE_PROTOCOL, notifyTransfers } from './lanTransferRuntime'; // 文件版本独立于设备发现版本。
 /** 局域网网卡枚举与基于 node:dgram 的 UDP 设备发现引擎（SET-02 / LAN-05）。 */
 import dgram, { type Socket } from 'node:dgram'; // 引入原生 UDP 套接字实现局域网广播与单播响应。
 import os from 'node:os'; // 引入系统网卡与主机信息读取工具。
@@ -19,6 +20,7 @@ const DEVICE_OFFLINE_TIMEOUT_MS = 60_000; // 连续 60 秒无响应转为离线�
 
 /** UDP 发现报文数据结构。 */
 interface DiscoveryPacket {
+  fileProto?: number; // 文件拉流协议，旧报文缺失时归零。
   /** 协议版本号。 */
   v: number; // 固定版本号。
   /** 报文类型：discover（主动探测）或 announce（单播/广播响应）。 */
@@ -125,6 +127,7 @@ let udpBound = false; // 供网络诊断面板展示。
 function buildDiscoveryPacket(type: 'discover' | 'announce'): Buffer {
   const settings = getLanSettings(); // 读取最新本机身份配置。
   const payload: DiscoveryPacket = { // 组装最小必要字段报文。
+    fileProto: FILE_PROTOCOL, // 允许曾发现的对端离线发起等待任务。
     v: DISCOVERY_PROTOCOL_VERSION, // 协议版本。
     type, // 报文类型。
     deviceId: settings.deviceId, // 稳定设备编号。
@@ -212,12 +215,14 @@ export function startLanDiscovery(): void {
         department: packet.department, // 部门。
         hostname: packet.hostname, // 主机名。
         appVersion: packet.appVersion, // 版本。
+        fileProto: packet.fileProto, // 传递缺失值，防止沿用旧支持记录。
         ip: rinfo.address, // 使用真实来源 IPv4 地址。
         port: packet.port, // 端口。
         status: packet.status === 'busy' ? 'busy' : 'online', // 状态归一化。
       });
       flushWaitingMessagesForDevice(packet.deviceId); // 设备上线后解除其私聊中等待上线消息标记（LAN-05）。
       resumeTransfersForOnlinePeer(packet.deviceId); // 设备上线后自动续传等待上线的文件任务，不触碰手动暂停项（FILE-07）。
+      notifyTransfers(); // 状态落库后立即唤醒队列。
       if (packet.type === 'discover' && self.status !== 'invisible') { // 收到探测请求且本机未隐身时单播回复。
         const reply = buildDiscoveryPacket('announce'); // 构造单播响应报文。
         socket.send(reply, rinfo.port, rinfo.address); // 单播返回给请求方。
@@ -268,6 +273,11 @@ export function stopLanDiscovery(): void {
     udpSocket = null; // 置空句柄。
   }
   udpBound = false; // 重置绑定标记。
+}
+
+/** 无参数；返回发现服务是否已启动，供整库恢复仅重启原先活动的服务。 */
+export function isLanDiscoveryRunning(): boolean {
+  return udpSocket !== null; // 不因测试初始化数据库而新启网络监听。
 }
 
 /**

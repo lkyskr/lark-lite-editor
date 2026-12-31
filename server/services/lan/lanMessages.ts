@@ -322,8 +322,9 @@ export function listConversationMessages(conversationId: string): LanMessage[] {
 export function sendConversationMessage(
   conversationId: string, // 目标会话编号。
   input: SendLanMessageReqParams, // 发送参数。
+  connection?: DatabaseSync, // 文件任务创建时复用外层事务，省略时独立提交。
 ): { message: LanMessage; conversation: LanConversation } {
-  return runInTransaction((db) => { // 同一事务内落库消息并更新会话摘要。
+  return withMessageTransaction(connection, (db) => { // db 为当前事务连接，消息与卡片一起提交。
     ensureAssistantConversation(db); // 确保助手存在。
     const convRow = db.prepare('SELECT * FROM lan_conversations WHERE id = ?').get(conversationId) as Record<string, unknown> | undefined; // 查询会话。
     if (!convRow) { // 会话不存在拦截。
@@ -397,8 +398,8 @@ export function receivePeerMessage(input: {
   content: string; // 正文。
   meta?: LanMessageMeta; // 元数据。
   createdAt?: number; // 发送时间。
-}): { message: LanMessage; duplicate: boolean } {
-  return runInTransaction((db) => { // 幂等去重落库。
+}, connection?: DatabaseSync): { message: LanMessage; duplicate: boolean } { // connection 为可选外层事务连接。
+  return withMessageTransaction(connection, (db) => { // db 为当前事务连接，幂等写入接收卡。
     const existingRow = db.prepare( // 按消息编号与发送方查重。
       'SELECT * FROM lan_messages WHERE id = ? AND sender_device_id = ?',
     ).get(input.id, input.senderDeviceId) as Record<string, unknown> | undefined;
@@ -586,4 +587,9 @@ export function acknowledgeDirectMessage(id: string): void {
 /** id 为遭遇永久投递失败的消息号，仅将排队中记录标记为失败以放行同会话后续消息。 */
 export function failDirectMessage(id: string): void {
   getDb().prepare("UPDATE lan_messages SET status='failed' WHERE id=? AND status='pending'").run(id); // 保留已撤回或已送达的终态。
+}
+
+/** connection 为外层事务连接，work 为同步数据库过程；返回过程结果，异常交外层回滚或本方法事务处理。 */
+function withMessageTransaction<T>(connection: DatabaseSync | undefined, work: (db: DatabaseSync) => T): T {
+  return connection ? work(connection) : runInTransaction(work); // 只有无外层事务时才开启新事务。
 }

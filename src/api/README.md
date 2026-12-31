@@ -7,3 +7,6 @@
 - [taskApi.ts](taskApi.ts) · 任务清单、任务项与提醒接口
 
 [返回上级目录](../README.md)
+# 桌面文件 API
+
+`lanApi.createLanTransferApi` 使用现有 request/readJson 传输层提交包含 sourceToken 的 JSON，不再调用 `/source`。内部 progress、fail 和 complete 均不对前端 action 开放；窗口生命周期不控制后台传输引擎。

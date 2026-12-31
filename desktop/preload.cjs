@@ -1,5 +1,5 @@
 /** Electron 预加载桥接脚本：在 contextIsolation 与 sandbox 开启下仅暴露受限的系统通知、文件夹操作与窗口唤醒接口。 */
-const { contextBridge, ipcRenderer } = require('electron'); // 引入上下文桥接与受限 IPC 通道。
+const { contextBridge, ipcRenderer, webUtils } = require('electron'); // File 留在 preload 内解析，不跨桥传递原路径。
 
 const CHANNEL_NOTIFY_TASK = 'desktop:notify-task'; // 渲染进程请求主进程发送 Windows 系统通知的通道名。
 const CHANNEL_FOCUS_WINDOW = 'desktop:focus-window'; // 渲染进程请求主进程唤醒并置顶窗口的通道名。
@@ -31,6 +31,34 @@ function sanitizeNotificationPayload(payload) {
  * 向主世界注入只读的桌面能力桥接对象 window.larkDesktop。
  */
 contextBridge.exposeInMainWorld('larkDesktop', Object.freeze({ // 冻结导出对象防止页面脚本篡改。
+  /** 无参数，返回所选文件授权摘要，取消为空数组。 */
+  chooseFilesForSend() {
+    return ipcRenderer.invoke('desktop:authorize-selection', 'files'); // 原生选择文件。
+  },
+  /** 无参数，返回所选目录授权摘要，支持空目录。 */
+  chooseFolderForSend() {
+    return ipcRenderer.invoke('desktop:authorize-selection', 'folder'); // 原生选择目录。
+  },
+  /** tokens 为取消确认的授权编号，返回释放 Promise。 */
+  releaseSources(tokens) {
+    return ipcRenderer.invoke('desktop:release-sources', tokens); // 页面不提交路径。
+  },
+  /** listener 接收摘要数组和错误文本；返回解绑函数，原生 File 不跨 contextBridge。 */
+  onFileDrop(listener) {
+    /** event 为真实 DOM 拖入；只在消息页面截获文件，不影响文档导入。 */
+    function handleDrop(event) {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-lan-drop]') || !event.dataTransfer?.files.length) { // 限定业务入口。
+        return; // 放行其他模块。
+      }
+      event.preventDefault(); // 防止文件导航。
+      event.stopImmediatePropagation(); // 避免文档导入重复触发。
+      const conversationId = event.target.closest('[data-lan-drop]').getAttribute('data-lan-drop'); // 固定拖入时的会话，扫描期间切换不能误发。
+      const paths = Array.from(event.dataTransfer.files, (file) => webUtils.getPathForFile(file)); // file 为 preload 真实事件中的 File。
+      void ipcRenderer.invoke('desktop:authorize-drop', paths).then((items) => listener(items, '', conversationId), () => listener([], '拖入授权失败，请使用文件选择器', conversationId)); // items 为无路径摘要。
+    }
+    window.addEventListener('drop', handleDrop, true); // 捕获原生拖入。
+    return () => window.removeEventListener('drop', handleDrop, true); // 无参数清理回调。
+  },
   /** 请求原生目录选择，无参数，返回路径或取消时的空串，异常交由页面显示。 */
   chooseFolder() {
     return ipcRenderer.invoke('desktop:choose-folder'); // 不允许页面传入任意起始路径。

@@ -148,6 +148,9 @@ export function useDocumentImport(options: DocumentImportOptions) {
 
   /** event 为窗口拖拽事件；只认外部 Files，纯图片交还编辑器现有行为。 */
   function isDocumentDrag(event: DragEvent): boolean {
+    if (event.target instanceof Element && event.target.closest('[data-lan-drop]')) { // 消息附件由桌面文件引擎处理，不再同时导入云文档。
+      return false; // 保留文档模块原来的其他拖入路径。
+    }
     const transfer = event.dataTransfer; // 受保护模式下只能读取类型，不能提前读取内容。
     if (!transfer || !Array.from(transfer.types).includes('Files')) {
       return false; // 应用内目录、文本及块移动没有外部文件，不拦截。

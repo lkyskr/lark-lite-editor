@@ -17,3 +17,11 @@
 配置说明：`tsconfig.server.json` 排除 `tests/**/*.browser.ts`，这些使用 DOM 的夹具改由 `tsconfig.json` 与前端代码一起检查；服务端检查保留 Node 测试及共用运行器。`package.json` 的显式测试列表新增 K15 入口；配置文件不支持注释，故在这里记录变更含义。
 
 [返回上级目录](../README.md)
+
+## 局域网原路径直传
+
+- `lan-stream.test.ts`：授权伪造/幂等、进度与完成分离、源变化、UDP 能力更新/失效、离线等待，以及两个独立进程的真实 HTTP 传输、双方暂停继续、接收端重启续传、完成回执、取消清理、空文件和空目录。
+- `lan-stream-worker.ts`：仅由该集成测试 fork 的隔离服务端；不加入默认测试入口，不连接真实资料库。
+- `lan-peer-storage.test.ts`：同名 rename/overwrite/ask 和空文件回归改为新原路径存储入口，普通消息测试保持原行为。
+
+`package.json` 的 `scripts.test` 显式追加 `tests/lan-stream.test.ts`，不增加第三方依赖。限速业务单位为十进制 MB/s，1 表示每秒 1,000,000 字节；测试允许首块突发及计时误差，不把回环测试作为真实局域网性能证明。

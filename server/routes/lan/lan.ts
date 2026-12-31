@@ -1,3 +1,5 @@
+import { notifyTransfers } from '../../services/lan/lanTransferRuntime'; // 隐身/屏蔽立即应用到已有文件流。
+import { stopFileTransfers } from '../../services/lan/lanFileTransport'; // 重建网卡前等待旧流关闭。
 import { execFile } from 'node:child_process'; // 仅运行固定的 Windows 文件夹选择器，不拼接用户输入。
 /** 局域网工作台设置、网卡诊断与设备通讯录 HTTP 路由（SET-01~06 / LAN-01~05）。 */
 import { Router, type Request, type Response } from 'express'; // 引入独立路由容器与请求响应类型。
@@ -63,13 +65,15 @@ lanRouter.get('/api/lan/settings', (_req: Request, res: Response) => {
 });
 
 /** PUT /api/lan/settings：局部更新局域网配置并执行空姓名与数值边界校验（SET-01 / SET-06）。 */
-lanRouter.put('/api/lan/settings', (req: Request, res: Response) => {
+lanRouter.put('/api/lan/settings', async (req: Request, res: Response) => {
   try { // 校验并持久化配置。
     const patch = (req.body ?? {}) as UpdateLanSettingsReqParams; // 读取请求体补丁。
     const previous = getLanSettings(); // 保留保存前的监听参数。
     const settings = updateLanSettings(patch); // 校验不通过抛出 LanValidationError。
+    notifyTransfers(); // 隐身和限速变更不等待半秒轮询。
     if (previous.selectedInterface !== settings.selectedInterface || previous.scanIntervalSec !== settings.scanIntervalSec || previous.autoDiscover !== settings.autoDiscover) { // 仅网络参数变化时重建监听。
       stopLanDiscovery(); // 关闭原网卡和定时器。
+      await stopFileTransfers(); // 旧文件句柄关闭后再启动新网卡。
       startLanDiscovery(); // 按已保存配置启动发现与接收服务。
     }
     res.json({ settings }); // 返回保存后的完整配置。
@@ -147,6 +151,7 @@ lanRouter.put('/api/lan/devices/:id', (req: Request, res: Response) => {
     const deviceId = String(req.params.id); // 读取目标设备编号。
     const patch = (req.body ?? {}) as UpdateLanDeviceMetaReqParams; // 读取更新字段。
     const updated = updateLocalDeviceMeta(deviceId, patch); // 提交更新。
+    notifyTransfers(); // 屏蔽已有连接时立即中止文件流。
     if (!updated) { // 目标不存在返回 404。
       res.status(404).json({ error: '目标设备不存在' }); // 返回 404。
       return; // 终止处理。
