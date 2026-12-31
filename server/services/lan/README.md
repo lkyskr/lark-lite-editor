@@ -5,7 +5,7 @@
 - `lanStore.ts`：SQLite 表迁移、配置读写校验、设备去重合并与本地备注保护。
 - `lanNetwork.ts`：IPv4 网卡枚举、UDP 发现套接字与实时网络诊断。
 - `lanSources.ts`：主进程原路径授权、十分钟 sourceToken、逐文件私有身份快照和目录清单校验。HTTP 不接收原路径。
-- `lanTransfers.ts`：文件状态机与聊天卡片事务；进度不等于完成，正式落盘或有效完成回执后才完成。
+- `lanTransfers.ts`：文件状态机与聊天卡片事务；进度不等于完成，正式落盘或有效完成回执后才完成。`getCompletedTransferLocation` 只供宿主查询完成任务的本机位置，发送侧读取私有源快照，接收侧读取最终保存位置，不提供 HTTP 路径接口。
 - `lanFileTransport.ts`：文件协议 2、Offer 与共享暂停控制、HTTP Range 连续拉流和最多三任务调度。发送端统一排序控制修订，断开连接后先核对远端状态，避免暂停被当成失败。
 - `lanPullStorage.ts`：同目录完整任务名 `.part`、真实文件长度续传、每方向共享 MB/s 限速及受保护的同名提交。无法使用硬链接时，普通文件以独占复制发布，接受额外 IO 以避免误覆盖。
 - `lanTransferRuntime.ts`：进程内调度通知和文件协议版本常量，不依赖网络实现。

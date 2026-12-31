@@ -12,7 +12,7 @@ import { initDatabase, closeDatabase, getDb } from '../server/db'; // 单元场�
 import { authorizeSource, getAuthorizedSource, openSource, validateManifest } from '../server/services/lan/lanSources'; // 授权安全边界。
 import { createAuthorizedTransfer } from '../server/services/lan/lanFileTransport'; // HTTP 使用的真实创建入口。
 import { getLanSettings, listLanDevices, upsertDiscoveredDevice } from '../server/services/lan/lanStore'; // 能力持久化。
-import { applyTransferAction, listLanTransfers } from '../server/services/lan/lanTransfers'; // 完成状态边界。
+import { applyTransferAction, getCompletedTransferLocation, listLanTransfers } from '../server/services/lan/lanTransfers'; // 完成状态与本机定位边界。
 import { ensureDmConversation } from '../server/services/lan/lanMessages'; // 离线发送必须关联真实私聊。
 import type { LanFileTransfer } from '../src/types/lan'; // 安全任务类型。
 /** 双端 IPC 包装。 */
@@ -22,6 +22,33 @@ interface TestPeer {
   port: number; // 测试服务独立端口。
   call: (op: string, value?: Record<string, string | number>) => Promise<unknown>; // 调用固定测试操作。
 }
+
+/** 无参数测试回调；隔离库验证系统目录定位只返回本机已完成文件，结束后关闭连接并删除合成资料。 */
+test('目录定位区分发送源和接收保存位置，拒绝未完成及未知任务', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lan-location-')); // 当前用例独占的临时目录。
+  try { // 全部数据库和文件只在临时根内创建。
+    await initDatabase(path.join(root, 'test.sqlite')); // 初始化隔离库。
+    const file = path.join(root, 'source.txt'); // 合成发送原文件路径。
+    fs.writeFileSync(file, 'location-test'); // 创建本次授权来源。
+    const item = await authorizeSource(file); // 通过生产授权入口登记源快照。
+    const task = createAuthorizedTransfer({ // 走真实任务创建入口，不伪造源记录。
+      sourceToken: item.sourceToken, // 本次原文件授权。
+      conversationId: 'assistant:self', // 本机助手不需要真实网络设备。
+    });
+    assert.equal(getCompletedTransferLocation('missing'), ''); // 未知编号不得提供路径。
+    assert.equal(getCompletedTransferLocation(task.id), ''); // 未完成任务不允许定位临时内容。
+    const destination = path.join(root, 'received.txt'); // 模拟接收端最终落盘位置。
+    getDb().prepare("UPDATE lan_transfers SET status='completed', save_path=? WHERE id=?").run(destination, task.id); // 测试夹具构造完成态和不同目标路径。
+    assert.equal(getCompletedTransferLocation(task.id), file); // 发送端必须定位原文件，不能定位接收端目标。
+    getDb().prepare("UPDATE lan_transfers SET direction='receive' WHERE id=?").run(task.id); // 同一合成记录切换为接收侧夹具。
+    assert.equal(getCompletedTransferLocation(task.id), destination); // 接收侧定位真实保存位置。
+    getDb().prepare("UPDATE lan_transfers SET direction='send', source_json='' WHERE id=?").run(task.id); // 模拟缺少原文件来源的旧发送记录。
+    assert.equal(getCompletedTransferLocation(task.id), ''); // 不将历史对端路径误当成本机来源。
+  } finally { // 成败都回收本次独占资源。
+    closeDatabase(); // 先关闭 SQLite 文件句柄。
+    fs.rmSync(root, { recursive: true, force: true }); // 仅移除 mkdtemp 创建的合成目录。
+  }
+});
 /** 无参数；返回临时空闲回环端口，失败拒绝 Promise，结束时释放监听。 */
 async function unusedPort(): Promise<number> {
   const server = createServer(); // 仅用于分配端口。

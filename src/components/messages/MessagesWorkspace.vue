@@ -32,7 +32,7 @@ import {
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
-import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept } from '@/features/lan/transferHelpers'; // 复用统一中文传输状态与语义色。
+import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept, openTransferDirectory } from '@/features/lan/transferHelpers'; // 复用传输展示和真实目录定位。
 import type {
   BroadcastReqParams,
   CreateLanGroupReqParams,
@@ -1249,7 +1249,12 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                       <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'retry')">重试</button>
                     </template>
                     <template v-else-if="transferMap[msg.meta.transferId].status === 'completed'">
-                      <button type="button" class="lan-tool-chip" @click="showMessage(`保存位置：${transferMap[msg.meta.transferId].savePath}`, 'info')">打开目录</button>
+                      <!-- 只传任务编号，实际路径由桌面宿主查询并交给系统定位。 -->
+                      <button
+                        type="button"
+                        class="lan-tool-chip"
+                        @click="openTransferDirectory(msg.meta.transferId)"
+                      >打开目录</button>
                     </template>
                   </div>
                 </div>

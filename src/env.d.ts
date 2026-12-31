@@ -34,6 +34,8 @@ interface LarkDesktopBridge { // 桌面桥接接口
   chooseFolder: () => Promise<string>;
   /** name 为下载文件名，仅定位本窗口已完成下载的文件，返回是否找到记录。 */
   revealDownload: (name: string) => Promise<boolean>;
+  /** id 为本机已完成传输编号；返回是否已向系统发起文件定位，失败可拒绝 Promise。 */
+  revealTransfer: (id: string) => Promise<boolean>;
   readonly isDesktop: true; // 桌面宿主标识常量
   showTaskNotification: (payload: DesktopTaskNotificationPayload) => Promise<boolean>; // 派发 Windows 系统通知
   focusWindow: () => Promise<void>; // 唤醒并置顶主窗口

@@ -1,5 +1,7 @@
 # Windows 桌面端
 
+文件传输完成后的“打开目录”通过受限 `revealTransfer(id)` 桥调用主进程。宿主只接受当前主页面的任务编号，查询本机已完成记录和文件存在性，再调用 `shell.showItemInFolder`；发送端定位原文件，接收端定位保存文件，不执行文件内容。未完成、未知编号、无来源历史发送记录或已移动文件均返回失败。
+
 `main.cjs` 管理 Electron 窗口、系统托盘常驻、Windows 系统级任务通知（便携版优先走不依赖开始菜单 AUMID 快捷方式的托盘系统通知通道）、单实例唤醒与内置 Express 服务，`preload.cjs` 通过 `contextBridge` 仅向前端暴露受限的系统通知与点击定位任务接口，`icon.png` 通过内存缓冲加载作为窗口、托盘与通知复用图标，`icon.ico` 作为 Windows 多分辨率打包图标，`portablePaths.cjs` 解析并初始化 T02 独立数据目录布局，`builder.cjs` 定义 Windows x64 纯程序目录白名单打包（产物名 `flyNote`，对应flyNote飞笺）。
 
 点击窗口关闭按钮默认隐藏至右下角系统托盘以保持任务到期提醒持续运行（开启 `backgroundThrottling: false` 防止渲染进程轮询被挂起），无论前台还是后台到点均会弹出 Windows 系统通知，点击通知自动唤醒置顶主窗口并定位到对应任务；升级或迁移前请在托盘图标右键选择「彻底退出」。

@@ -67,6 +67,10 @@ contextBridge.exposeInMainWorld('larkDesktop', Object.freeze({ // 冻结导出�
   revealDownload(name) {
     return ipcRenderer.invoke('desktop:reveal-download', name); // 只按主进程登记的文件名查找。
   },
+  /** id 为本机已完成传输编号；返回是否已在文件管理器定位，宿主异常时拒绝 Promise。 */
+  revealTransfer(id) {
+    return ipcRenderer.invoke('desktop:reveal-transfer', id); // 只传任务编号，禁止页面向系统传入任意路径。
+  },
   isDesktop: true, // 显式标识当前运行于 Electron 桌面宿主内。
 
   /**

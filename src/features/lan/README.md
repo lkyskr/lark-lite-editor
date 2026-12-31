@@ -4,6 +4,8 @@
 
 `useLanTransfers` 在内存按实际字节增量和单调时间计算字节/秒，聊天卡片与文件中心共享 `transferSpeedMap`。首次采样、重试回退显示零，暂停、离线和终态清除样本，不修改数据库模型。
 
+`transferHelpers.openTransferDirectory` 只向桌面桥提交任务编号；宿主查询已完成任务并调用系统文件管理器，错误统一提示。
+
 局域网工作台前端领域 Hook 与纯函数辅助逻辑。
 
 - `useLanWorkbench.ts`：统一管理本机身份设置、实时网卡、诊断摘要与通讯录设备列表。

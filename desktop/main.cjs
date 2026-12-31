@@ -388,6 +388,19 @@ async function startDesktop() {
       shell.showItemInFolder(saved); // 使用资源管理器选中本次下载。
       return true; // 通知页面已发起定位。
     });
+    /** event 为调用来源，id 为本机已完成传输编号；返回是否定位成功，不执行文件，异常交由页面提示。 */
+    ipcMain.handle('desktop:reveal-transfer', (event, id) => {
+      if (!isFileSender(event) || typeof id !== 'string' || !id || id.length > 200) { // 仅允许当前可信主页面提交任务编号。
+        return false; // 不接受页面传来的路径或其它来源请求。
+      }
+      const service = require('./server.cjs'); // 复用本机服务及同一数据库连接。
+      const target = service.getCompletedTransferLocation(id); // 重新读取真实完成记录，发送端原文件与接收端保存文件分开处理。
+      if (typeof target !== 'string' || !path.isAbsolute(target) || !fs.existsSync(target)) { // 文件移走、删除或历史记录无路径时拒绝。
+        return false; // 页面给出可理解的失败提示。
+      }
+      shell.showItemInFolder(target); // 真正唤起系统文件管理器并选中目标，不运行可执行文件。
+      return true; // 表示已向系统发起定位。
+    });
     setupSystemTray(); // 初始化系统托盘图标与右键退出菜单。
 
     /** event 为窗口关闭事件；非主动退出时隐藏到系统托盘以保持任务提醒持续运行，无返回值。 */

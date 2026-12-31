@@ -44,6 +44,12 @@ async function connectPage(config) {
   const waiters = new Map(); // 当前 CDP 在途命令与超时资源。
   let sequence = 0; // 关联命令和响应的递增编号。
   await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-file-card-speed"))'), (visible) => !visible, '完成后隐藏实时速度'); // 终态不保留旧速率。
+  assert.equal(await clientB.evaluate('window.larkDesktop.revealTransfer("nonexistent-transfer")'), false); // 受限桥必须拒绝无效任务编号。
+  const receivedTask = (await api(second, '/api/lan/transfers')).transfers.find((task) => task.name === 'dual-instance-synthetic.bin'); // 查找本次合成文件的真实完成记录。
+  assert.ok(receivedTask, '缺少合成接收记录'); // 禁止对未知任务宣称定位成功。
+  assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), true); // 实际调用宿主 shell，唤起资源管理器定位合成文件，不运行文件内容。
+  await fs.unlink(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')); // 只删除本次已经核对过的合成文件，模拟用户移走文件。
+  assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), false); // 已移动文件不得显示假成功。
   await new Promise((resolve, reject) => { // resolve/reject 对应调试连接成功或失败。
     socket.addEventListener('open', resolve, { once: true }); // 连接后才能发送操作。
     socket.addEventListener('error', reject, { once: true }); // 传播实际连接错误。

@@ -160,6 +160,24 @@ export function getLanTransferById(id: string): LanFileTransfer | null {
   return row ? mapTransferRow(row) : null; // 映射返回。
 }
 
+/** id 为本机任务编号；返回已完成任务的本机文件位置或空串，无写入；损坏的私有快照可能抛错，由宿主调用方处理。 */
+export function getCompletedTransferLocation(id: string): string {
+  const task = getLanTransferById(id); // 复用真实任务读取，禁止页面伪造完成状态。
+  if (!task || task.status !== 'completed') { // 只允许定位已完成内容。
+    return ''; // 临时文件或无效编号不提供路径。
+  }
+  if (task.direction === 'send') { // 发送端保存的是对方目标，必须优先读取自己的授权来源。
+    const row = getDb().prepare('SELECT source_json FROM lan_transfers WHERE id = ?').get(id); // 仅在宿主内部读取私有源。
+    const sourceJson = String(row?.source_json ?? ''); // 历史任务可能没有原文件快照。
+    if (sourceJson) { // 新协议任务能定位实际原文件。
+      const source = JSON.parse(sourceJson) as AuthorizedSource; // 本机写入的可信授权快照。
+      return source.sourcePath; // 返回本机原文件或原目录，绝不使用对端保存路径。
+    }
+    return ''; // 历史发送记录无法确认来源，不定位可能属于远端的路径。
+  }
+  return task.savePath; // 接收端定位最终落盘位置，存在性由宿主再次核对。
+}
+
 /**
  * 创建一个文件或文件夹传输任务，并同步在对应会话中插入共享同一 transferId 的文件消息卡片（FILE-01 / FILE-02 / E2E-04）。
  * @param params 创建参数。

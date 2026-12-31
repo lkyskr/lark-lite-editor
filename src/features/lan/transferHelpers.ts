@@ -1,5 +1,22 @@
 /** 局域网文件传输状态展示与语义配色辅助工具（供消息文件卡与文件中心复用）。 */
 import type { LanFileTransfer, LanTransferStatus } from '@/types/lan'; // 引入传输任务与状态类型。
+import { showMessage } from '@/utils/ui/message'; // 两处打开目录入口共用失败提示。
+
+/** id 为已完成传输编号；调用受限桌面桥定位文件，无返回值，异常显示提示，不执行文件。 */
+export async function openTransferDirectory(id: string): Promise<void> {
+  try { // 宿主检查真实任务和磁盘文件，界面不传路径。
+    if (!window.larkDesktop) { // 普通网页没有系统文件管理器能力。
+      showMessage('请在桌面客户端中打开目录', 'info'); // 明确说明需要桌面宿主。
+      return; // 不显示假成功。
+    }
+    const opened = await window.larkDesktop.revealTransfer(id); // 请求系统资源管理器定位文件。
+    if (!opened) { // 任务无效或文件已移动、删除。
+      showMessage('文件不存在或已移动，无法打开目录', 'error'); // 提示真实失败原因。
+    }
+  } catch { // IPC 或系统定位异常不影响聊天。
+    showMessage('打开目录失败，请检查文件是否存在', 'error'); // 使用统一错误提示。
+  }
+}
 
 /** 传输状态语义配色枚举。 */
 export type TransferStatusTone = 'info' | 'warning' | 'success' | 'danger' | 'muted'; // 品牌蓝 / 琥珀 / 绿 / 红 / 中性灰。

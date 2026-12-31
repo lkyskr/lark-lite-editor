@@ -24,7 +24,7 @@ import {
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共操作按钮。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
-import { formatTransferStatusLabel, isWaitingPeerAccept } from '@/features/lan/transferHelpers'; // 复用统一中文状态与等待接收判定。
+import { formatTransferStatusLabel, isWaitingPeerAccept, openTransferDirectory } from '@/features/lan/transferHelpers'; // 复用传输展示与系统目录定位。
 import type { CreateLanShareReqParams, LanFileShare, LanFileTransfer, LanShareScope } from '@/types/lan'; // 引入传输与共享类型。
 import { showMessage } from '@/utils/ui/message'; // 引入提示胶囊。
 
@@ -142,11 +142,11 @@ function handleToggleManifest(id: string): void {
 }
 
 /**
- * 已完成任务点击“打开目录”时展示保存位置（FILE-03）。
+ * 已完成任务点击“打开目录”时调用系统文件管理器定位文件（FILE-03）。
  * @param item 已完成任务。
  */
 function handleShowSaveLocation(item: LanFileTransfer): void {
-  showMessage(`保存位置：${item.savePath}`, 'info'); // 明确提示文件路径。
+  void openTransferDirectory(item.id); // 复用受限宿主桥，失败由业务方法统一提示。
 }
 </script>
 
