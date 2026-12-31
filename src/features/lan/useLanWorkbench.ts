@@ -186,6 +186,16 @@ export function useLanWorkbench() {
     scanLoading, // 扫描加载态。
     activeLocalIp, // 当前生效本机 IP。
     onlineDeviceCount, // 在线设备数。
+    // 无参异步同步广播后陆续到达的设备，保留并发修改，失败时沿用上次结果。
+    async refreshDevices(): Promise<void> {
+      const before = deviceList.value; // 记录本轮开始时的设备快照。
+      try { // 网络暂不可用时交给下一轮重试。
+        const next = await fetchLanDevicesApi(); // 仅读取本机设备缓存，不广播。
+        if (before === deviceList.value) setDeviceList(next); // 避免覆盖手动添加或编辑结果。
+      } catch { // 后台轮询失败无需连续弹窗。
+        return; // 保留当前设备。
+      }
+    },
     setDeviceList, // 显式更新设备列表方法。
     initLanWorkbench, // 初始化加载方法。
     saveLanSettings, // 保存设置方法。

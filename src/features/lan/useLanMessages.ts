@@ -366,7 +366,34 @@ export function useLanMessages() {
     draftSaveTimers.clear(); // 清空字典。
   }
 
+  /** 无参同步当前聊天，返回完成信号。请求过期时不覆盖新会话，短暂失联时保留原内容。 */
+  async function refreshActiveMessages(): Promise<void> {
+    const id = activeConversationId.value; // 记录发起请求时的会话。
+    if (!id || messagesLoading.value) { // 首次打开由选择逻辑负责。
+      return; // 避免重复加载。
+    }
+    const current = currentMessageList.value; // 捕获消息快照，防止吞掉并发发送。
+    const conversation = activeConversation.value; // 使用最近一次同步的会话摘要。
+    const last = current[current.length - 1]; // 按序取当前可见的末条消息。
+    // 检查消息 item 是否仍需读取对端回执，避免反复传输全部历史图片。
+    const waiting = current.some((item) => item.isSelf && ['pending', 'sending', 'waiting_online'].includes(item.status));
+    if (!waiting && !conversation?.unreadCount && (conversation?.lastMessageAt ?? 0) <= (last?.createdAt ?? 0)) return; // 没有新增消息或回执时跳过。
+    try {
+      const next = await fetchConversationMessagesApi(id); // 从本机读取已落库的对端消息。
+      if (id !== activeConversationId.value || current !== currentMessageList.value) { // 切换或本机正在编辑。
+        return; // 下一轮再同步。
+      }
+      currentMessageList.value = next; // 按稳定消息编号更新现有气泡。
+      if (activeConversation.value?.unreadCount) { // 仅可见会话消除未读。
+        await patchConversation(id, { unreadCount: 0 }); // 复用已有未读同步。
+      }
+    } catch { // 保留上次成功加载的聊天内容。
+      return; // 下次定时刷新重试。
+    }
+  }
+
   return {
+    refreshActiveMessages, // 由工作区按可见性调用。
     conversationList, // 会话列表。
     activeConversationId, // 当前会话 ID。
     activeConversation, // 当前会话对象。

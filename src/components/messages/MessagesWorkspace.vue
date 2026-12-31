@@ -89,7 +89,8 @@ const emit = defineEmits<{
   (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
   (event: 'update-scroll', conversationId: string, top: number): void; // 记忆滚动位置。
   (event: 'send-message', params: SendLanMessageReqParams): void; // 发送消息。
-  (event: 'send-files', paramsList: CreateLanTransferReqParams[]): void; // 通过附件菜单发送文件或文件夹（IN-08 / FILE-01 / FILE-02）。
+  (event: 'send-selected-files', conversation: LanConversation, files: File[]): void; // 发送时传递目标会话及真实文件快照。
+  (event: 'send-files', paramsList: CreateLanTransferReqParams[], sources: Blob[]): void; // 通过附件菜单发送文件或文件夹（IN-08 / FILE-01 / FILE-02）。
   (event: 'transfer-accept', id: string): void; // 文件卡直接接收（E2E-04）。
   (event: 'transfer-save-as', transfer: LanFileTransfer): void; // 文件卡另存为（E2E-04）。
   (event: 'transfer-action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry'): void; // 文件卡状态操作（E2E-04）。
@@ -257,7 +258,12 @@ function handleAttachImageChange(event: Event): void {
   const file = input.files?.[0];
   if (file && /^image\/(png|jpeg|webp)$/i.test(file.type)) {
     const reader = new FileReader();
+    const recipient = props.activeConversation?.id; // 固定选择图片时的会话编号。
+    // 文件读取完成后只对原会话显示预览，无参数与返回值。
     reader.onload = () => {
+      if (recipient !== props.activeConversation?.id) { // 用户已切换收件人。
+        return; // 丢弃过期回调。
+      }
       pendingImagePreview.value = { dataUrl: String(reader.result ?? ''), caption: '' };
     };
     reader.readAsDataURL(file);
@@ -267,14 +273,15 @@ function handleAttachImageChange(event: Event): void {
   input.value = '';
 }
 
-/** 生成内置设备列表截图样例供预览与标注发送（IN-09，不读取真实屏幕）。 */
-function handleGenerateSampleScreenshot(): void {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160"><rect width="320" height="160" fill="#eef3ff"/><text x="20" y="42" font-size="16" fill="#1f2329">局域网设备列表截图样例</text><text x="20" y="78" font-size="13" fill="#646a73">本机 IP：${props.localIp}</text><text x="20" y="108" font-size="13" fill="#3370ff">在线设备数：${onlineDeviceList.value.length} 台</text></svg>`;
-  pendingImagePreview.value = {
-    dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
-    caption: '局域网设备状态截图',
-  };
-}
+// 监听选中会话编号，切换时释放上个会话尚未发出的附件、引用和选择，避免误发。
+watch(() => props.activeConversation?.id, () => {
+  pendingImagePreview.value = null; // 清除旧收件人的图片。
+  replyingTo.value = null; // 引用不能跨会话。
+  multiSelectMode.value = false; // 恢复正常聊天操作。
+  selectedMessageIds.value = []; // 释放旧选区。
+  mentionVisible.value = false; // 收起旧成员列表。
+  emojiPanelVisible.value = false; // 收起旧输入浮层。
+});
 
 /** 确认发送预览图片与标注（IN-09）。 */
 function handleConfirmSendImage(): void {
@@ -358,6 +365,10 @@ function handleSaveSelectedToDoc(): void {
 
 /** 发起单条消息转发（MSG-08）。 */
 function handleStartSingleForward(msg: LanMessage): void {
+  if (msg.kind === 'file') { // 原会话的传输编号不能代表给新收件人的文件内容。
+    showMessage('请在目标会话选择本地文件重新发送', 'info'); // 不创建无源文件卡片。
+    return; // 保留原传输记录。
+  }
   forwardModalPayload.value = {
     kind: msg.kind,
     content: msg.content,
@@ -409,7 +420,12 @@ function handleComposerPaste(event: ClipboardEvent): void {
       if (file) {
         event.preventDefault();
         const reader = new FileReader();
+        const recipient = props.activeConversation?.id; // 固定选择图片时的会话编号。
+        // 文件读取完成后只对原会话显示预览，无参数与返回值。
         reader.onload = () => {
+          if (recipient !== props.activeConversation?.id) { // 用户已切换收件人。
+            return; // 丢弃过期回调。
+          }
           pendingImagePreview.value = { dataUrl: String(reader.result ?? ''), caption: '' };
         };
         reader.readAsDataURL(file);
@@ -708,11 +724,6 @@ function handleSubmitMessage(): void {
  * @param event 原生键盘事件。
  */
 function handleComposerKeydown(event: KeyboardEvent): void {
-  if (event.code === 'AltRight') { // IN-10: 输入框聚焦按右 Alt 显示语音演示提示，不申请麦克风权限。
-    event.preventDefault();
-    showMessage('语音输入演示入口已触发（当前版本不申请麦克风权限、不生成真实录音）', 'info');
-    return;
-  }
   if (event.key === 'Escape' && emojiPanelVisible.value) { // IN-06: Esc 关闭表情面板。
     event.preventDefault();
     emojiPanelVisible.value = false;
@@ -786,16 +797,7 @@ function handleAttachFileChange(event: Event): void {
   const input = event.target as HTMLInputElement; // 读取文件控件。
   const conv = props.activeConversation; // 当前目标会话。
   if (input.files?.length && conv) { // 为每个选中的文件建立独立传输参数。
-    const paramsList: CreateLanTransferReqParams[] = Array.from(input.files).map((file) => ({
-      conversationId: conv.id, // 目标会话。
-      peerDeviceId: conv.peerDeviceId, // 对端 ID。
-      peerName: conv.title, // 收件人名称。
-      direction: 'send', // 发送方向。
-      isFolder: false, // 单文件。
-      name: file.name, // 文件名。
-      totalBytes: file.size, // 文件字节大小。
-    }));
-    emit('send-files', paramsList); // 交由 Hook 确认并创建。
+    emit('send-selected-files', conv, Array.from(input.files)); // 复用联系人名片的确认与发送流程。
   }
   input.value = ''; // 清空允许重复选择。
 }
@@ -825,30 +827,11 @@ function handleAttachFolderChange(event: Event): void {
       name: rootFolderName,
       totalBytes,
       manifest,
-    }]);
+    }], [new Blob(files)]); // 按相对路径清单的原始顺序传递字节。
   }
   input.value = ''; // 清空允许重选。
 }
 
-/**
- * 附件菜单发送示例文件（IN-08 / FILE-05 快捷验证入口）。
- */
-function handleSendSampleFile(): void {
-  attachMenuVisible.value = false; // 关闭菜单且保留草稿。
-  const conv = props.activeConversation; // 目标会话。
-  if (!conv) { // 无激活会话退出。
-    return;
-  }
-  emit('send-files', [{
-    conversationId: conv.id,
-    peerDeviceId: conv.peerDeviceId,
-    peerName: conv.title,
-    direction: 'send',
-    isFolder: false,
-    name: `示例资料_${new Date().toISOString().slice(11, 19).replace(/:/g, '')}.zip`,
-    totalBytes: 18 * 1024 * 1024,
-  }]);
-}
 
 /** 计算文件卡百分比进度（E2E-04）。 */
 function getCardPercent(transfer: LanFileTransfer): number {
@@ -1095,9 +1078,11 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           <div class="lan-chat-title-group">
             <h3 class="lan-chat-title">{{ activeConversation.title }}</h3>
             <span v-if="activeConversation.kind === 'assistant'" class="lan-chat-sub">本机专属备忘与文件传输助手</span>
+            <!-- 群消息尚未跨设备分发，明确本地范围。 -->
+            <span v-else-if="activeConversation.kind === 'group'" class="lan-chat-sub">群消息仅保存在本机，其他设备不可见</span>
             <span v-else-if="activeConversation.peerDeviceId && deviceMap.get(activeConversation.peerDeviceId)" class="lan-chat-sub">
               {{ deviceMap.get(activeConversation.peerDeviceId)?.ip }} ·
-              {{ deviceMap.get(activeConversation.peerDeviceId)?.status === 'offline' ? '离线（发送后等待上线）' : '在线直连' }}
+              {{ deviceMap.get(activeConversation.peerDeviceId)?.status === 'offline' ? '离线（发送后等待上线）' : '已发现' }}
             </span>
           </div>
           <div class="lan-chat-header-actions">
@@ -1198,6 +1183,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               <div class="lan-msg-meta">
                 <span>{{ msg.senderName }}</span>
                 <span>{{ formatMsgTime(msg.createdAt) }}</span>
+                <span v-if="msg.status === 'pending'" class="lan-waiting-tag">等待对方确认</span>
                 <span v-if="msg.status === 'waiting_online'" class="lan-waiting-tag">等待上线</span>
               </div>
               <div class="lan-bubble">
@@ -1375,7 +1361,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 <button
                   type="button"
                   class="lan-tool-chip"
-                  title="发送文件、文件夹、云文档或示例文件"
+                  title="发送文件、文件夹或云文档"
                   @click="attachMenuVisible = !attachMenuVisible"
                 >
                   <Plus :size="13" />
@@ -1392,7 +1378,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   >
                     分享云文档
                   </button>
-                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleSendSampleFile">发送示例文件</button>
                 </div>
               </div>
               <button type="button" class="lan-tool-chip" title="开关 Aa 格式栏" @click="formatBarVisible = !formatBarVisible">
@@ -1427,9 +1412,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               </div>
               <button type="button" class="lan-tool-chip" title="发送图片" @click="attachImageInputRef?.click()">
                 <ImageIcon :size="13" />
-              </button>
-              <button type="button" class="lan-tool-chip" title="生成设备截图样例" @click="handleGenerateSampleScreenshot">
-                截图
               </button>
               <div class="lan-attach-wrap">
                 <button
@@ -1480,7 +1462,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               ref="composerTextareaRef"
               v-model="currentDraft"
               class="lan-composer-textarea"
-              :rows="composerExpanded ? 7 : 2"
+              :rows="composerExpanded ? 7 : 1"
               :placeholder="`发送给 ${activeConversation.title}…`"
               @keydown="handleComposerKeydown"
               @paste="handleComposerPaste"
@@ -2283,6 +2265,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   font-size: 13.5px;
   line-height: 1.5;
   resize: none;
+  field-sizing: content; /* 随长文本自动增长，高度达到上限后滚动。 */
   max-height: 220px;
   overflow-y: auto;
   outline: none;

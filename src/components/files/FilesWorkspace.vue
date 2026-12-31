@@ -45,7 +45,6 @@ const emit = defineEmits<{
   (event: 'save-as', transfer: LanFileTransfer): void; // 另存为接收。
   (event: 'accept-all'): void; // 全部接收待接收项。
   (event: 'action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry' | 'toggle_favorite'): void; // 拒绝/暂停/继续/取消/重试/收藏。
-  (event: 'complete-now', id: string, totalBytes: number): void; // 推进完成。
   (event: 'create-share', params: CreateLanShareReqParams): void; // 发布局域网共享（FILE-09）。
   (event: 'revoke-share', shareId: string): void; // 撤销本人共享（FILE-09）。
   (event: 'download-share', shareId: string): void; // 下载他人共享转接收任务（FILE-10 / E2E-05）。
@@ -402,9 +401,6 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
               <ActionButton type="button" @click="emit('action', item.id, 'pause')">
                 <Pause :size="13" />
                 <span>暂停</span>
-              </ActionButton>
-              <ActionButton type="button" @click="emit('complete-now', item.id, item.totalBytes)">
-                完成传输
               </ActionButton>
               <ActionButton type="button" class="is-danger" @click="emit('action', item.id, 'cancel')">
                 <X :size="13" />

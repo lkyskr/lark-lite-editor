@@ -308,7 +308,7 @@ async function handleForwardToConversation(targetConvId: string, params: SendLan
   try {
     await sendConversationMessageApi(targetConvId, params);
     await lanMessages.refreshConversations();
-    showMessage('已转发到目标会话', 'success');
+    showMessage('已写入目标会话，跨设备送达以回执为准', 'info'); // 本机保存不能证明对端收到。
   } catch (err) {
     showMessage(err instanceof Error ? err.message : '转发失败', 'error');
   }
@@ -326,6 +326,23 @@ async function handleStartChatWithDevice(device: LanDevice): Promise<void> {
     return; // 留在原页。
   }
   await lanMessages.openDmWithDevice(device.deviceId); // 打开或恢复私聊会话。
+}
+
+/** 点击名片时立即打开文件选择器。device 为目标联系人，取消无副作用，确认后仅向对应私聊发文件。 */
+function chooseContactFiles(device: LanDevice): void {
+  const picker = document.createElement('input'); // 临时控件仅保留本次点击的收件人。
+  picker.type = 'file'; // 使用系统文件选择器。
+  picker.multiple = true; // 支持批量发送。
+  // 无参回调读取确认结果，复用私聊与传输错误提示，打开失败时终止。
+  picker.onchange = async () => {
+    const files = Array.from(picker.files ?? []); // 固定此次选择的文件快照。
+    if (!files.length) return; // 取消时不创建会话。
+    await handleStartChatWithDevice(device); // 复用私聊定位。
+    const conversation = lanMessages.activeConversation.value; // 读取实际打开的会话。
+    if (activeView.value !== 'messages' || conversation?.peerDeviceId !== device.deviceId) return; // 拦截切页或目标变化。
+    await lanTransfers.sendSelectedFiles(conversation, files); // 统一确认收件人与总大小。
+  };
+  picker.click(); // 保留名片点击的用户激活状态。
 }
 
 /** 供消息工作区调用的历史消息防抖检索回调（MSG-05）。 */
@@ -553,6 +570,7 @@ const globalSearchVisible = ref(false); // 全局搜索文档弹窗开关。
 const docRefModalVisible = ref(false); // 插入文档与章节引用弹窗开关。
 
 // 工作区级任务定时器与提醒调度器句柄。
+let lanTimer: number | undefined; // 轮询本机接收状态的句柄，卸载时清除。
 let taskClockTimer: number | null = null; // 30 秒刷新任务截止基准时刻的定时器。
 let taskReminderScheduler: TaskReminderScheduler | null = null; // 跨页面持续运行的任务提醒调度器。
 
@@ -1137,6 +1155,15 @@ onMounted(async () => {
     void lanMessages.refreshConversations(); // 异步拉取会话列表与未读角标。
     void lanTransfers.refreshTransfers(); // 异步拉取文件直传任务队列。
     void refreshLanShares(); // 异步拉取局域网有效共享列表。
+    // 无参定时同步对端已提交的消息与文件，不触发重新选择、清空草稿或强制滚动。
+    lanTimer = window.setInterval(() => {
+      void lanWorkbench.refreshDevices(); // 接收异步发现结果与离线变化。
+      void lanMessages.refreshConversations(); // 保持应用栏未读数同步。
+      void lanTransfers.refreshTransfers(); // 更新两处共享的任务状态。
+      if (activeView.value === 'messages') { // 只在可见私聊拉取消息，避免后台误标已读。
+        void lanMessages.refreshActiveMessages(); // 同步真实回执和新消息。
+      }
+    }, 2000); // 两秒轮询一次本机数据库。
     taskClockTimer = window.setInterval(() => { // 定时刷新任务时间基准。
       taskNowMs.value = Date.now(); // 跨截止时刻自动刷新列表与仪表盘。
     }, TASK_CLOCK_INTERVAL_MS);
@@ -1168,6 +1195,7 @@ onBeforeUnmount(() => {
     window.clearInterval(taskClockTimer); // 清除定时器防止泄漏。
   }
   taskReminderScheduler?.dispose(); // 停止工作区级提醒调度器。
+  window.clearInterval(lanTimer); // 停止后台同步。
   lanMessages.dispose(); // 清理消息草稿防抖定时器。
   saveManager.dispose(); // 清理防抖保存队列定时器。
 });
@@ -1322,7 +1350,7 @@ onBeforeUnmount(() => {
         @add-manual="handleAddManualLanDevice"
         @update-meta="updateLanDeviceMeta"
         @start-chat="handleStartChatWithDevice"
-        @send-file="handleSwitchAppModule('files')"
+        @send-file="chooseContactFiles"
         @view-shares="handleViewDeviceShares"
       />
 
@@ -1347,6 +1375,7 @@ onBeforeUnmount(() => {
         @update-scroll="lanMessages.setConversationScrollTop"
         @send-message="lanMessages.sendMessage"
         @send-files="lanTransfers.createTransfersWithConfirm"
+        @send-selected-files="lanTransfers.sendSelectedFiles"
         @transfer-accept="lanTransfers.acceptTransfer"
         @transfer-save-as="lanTransfers.saveAsTransfer"
         @transfer-action="lanTransfers.runTransferAction"
@@ -1380,7 +1409,6 @@ onBeforeUnmount(() => {
         @save-as="lanTransfers.saveAsTransfer"
         @accept-all="lanTransfers.acceptAllPending"
         @action="lanTransfers.runTransferAction"
-        @complete-now="lanTransfers.reportTransferProgress"
         @create-share="handleCreateLanShare"
         @revoke-share="handleRevokeLanShare"
         @download-share="handleDownloadLanShare"

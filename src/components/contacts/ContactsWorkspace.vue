@@ -85,7 +85,8 @@ const selectedDevice = computed<LanDevice | null>(() => {
 });
 
 // 切换选中设备时同步备注与本地分组表单。
-watch(selectedDevice, (device) => {
+watch(selectedDevice, (device, previous) => { // 比较新旧名片，仅在切换联系人时重置表单。
+  if (device?.deviceId === previous?.deviceId) return; // 保留轮询期间尚未提交的备注。
   metaFormData.value = { // 同步回显本地维护字段。
     remark: device?.remark ?? '', // 回显备注。
     localGroup: device?.localGroup ?? '', // 回显自定义分组。

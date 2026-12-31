@@ -1,3 +1,4 @@
+import { chooseLocalFolderApi } from '@/api/lanApi'; // 与设置页共用系统文件夹选择器。
 /** 局域网文件直传队列管理 Hook：与聊天文件卡片共用 transferId，统一处理发送、接收、暂停、取消、重试与收藏（阶段 D）。 */
 import { computed, ref } from 'vue'; // 引入响应式与计算属性工具。
 import {
@@ -6,8 +7,8 @@ import {
   createLanTransferApi,
   fetchLanTransfersApi,
 } from '@/api/lanApi'; // 引入文件传输领域 API。
-import type { CreateLanTransferReqParams, LanFileTransfer } from '@/types/lan'; // 引入传输模型。
-import { showConfirm, showPrompt } from '@/utils/ui/dialog'; // 引入统一样式确认与输入框。
+import type { CreateLanTransferReqParams, LanConversation, LanFileTransfer } from '@/types/lan'; // 引入传输模型。
+import { showConfirm } from '@/utils/ui/dialog'; // 引入统一样式确认与输入框。
 import { showMessage } from '@/utils/ui/message'; // 引入轻量提示胶囊。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件大小格式化工具。
 
@@ -66,31 +67,37 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
 
   /**
    * 经用户确认后发送一个或多个文件，或发送一个文件夹任务（FILE-01 / FILE-02）。
-   * @param params 创建参数列表。
-   * @param skipConfirm 是否跳过确认弹窗（如快捷示例）。
+   * @param paramsList 创建参数列表。
+   * @param sources 与任务一一对应的本地文件内容。
+   * @param skipConfirm 是否跳过确认弹窗（已在上层确认）。
    */
   async function createTransfersWithConfirm(
     paramsList: CreateLanTransferReqParams[], // 待发送任务参数列表。
+    sources: Blob[], // 用户选择的不可变文件快照。
     skipConfirm = false, // 是否跳过二次确认。
   ): Promise<LanFileTransfer[]> {
     if (paramsList.length === 0) { // 空列表忽略。
       return []; // 返回空。
     }
+    if (paramsList.some((item) => !item.peerDeviceId && item.conversationId !== 'assistant:self')) { // item 为待确认任务，禁止向没有接收地址的群生成虚假记录。
+      showMessage('请在私聊中选择接收人，或发送到文件传输助手', 'info'); // 提示可用范围。
+      return []; // 不创建无源任务。
+    }
     if (!skipConfirm) { // 发送前确认显示接收人、项目数、名称与总大小（FILE-01）。
       const totalBytes = paramsList.reduce((sum, item) => sum + item.totalBytes, 0); // 合计大小。
       const peerLabel = paramsList[0].peerName || '目标会话'; // 收件人名称。
-      const previewNames = paramsList.slice(0, 3).map((item) => item.name).join('、'); // 展示前 3 项名称。
+      const previewNames = paramsList.map((item) => item.name + ' · ' + formatByteSize(item.totalBytes)).join('\n'); // 展示前 3 项名称。
       const confirmed = await showConfirm(
-        `确认向「${peerLabel}」发送 ${paramsList.length} 项（共 ${formatByteSize(totalBytes)}）吗？\n${previewNames}${paramsList.length > 3 ? ' 等' : ''}`,
+        `确认向「${peerLabel}」发送 ${paramsList.length} 项（共 ${formatByteSize(totalBytes)}）吗？\n${previewNames}`,
       );
       if (!confirmed) { // 取消不产生任何任务（FILE-01）。
         return []; // 终止发送。
       }
     }
     const createdList: LanFileTransfer[] = []; // 收集成功创建的任务。
-    for (const params of paramsList) { // 逐项创建独立任务记录。
+    for (const [index, params] of paramsList.entries()) { // 逐项创建独立任务记录。
       try { // 调用后端落库并生成聊天文件卡。
-        const created = await createLanTransferApi(params); // 创建任务。
+        const created = await createLanTransferApi(params, sources[index]); // 创建任务。
         upsertLocalTransfer(created); // 写入队列。
         createdList.push(created); // 收集结果。
       } catch (err) { // 单项失败提示原因。
@@ -123,16 +130,10 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
    * @param transfer 目标任务对象。
    */
   async function saveAsTransfer(transfer: LanFileTransfer): Promise<void> {
-    const customPath = await showPrompt('请输入另存为完整路径：', transfer.savePath); // 弹窗指定目标路径。
-    if (customPath === null) { // 取消不改状态。
-      return; // 终止。
-    }
-    const trimmed = customPath.trim(); // 清洗路径。
-    if (!trimmed) { // 拦截空白路径。
-      showMessage('保存路径不能为空', 'error'); // 提示。
-      return; // 终止。
-    }
-    try { // 提交自定义路径接收。
+    try { // 选取保存目录，沿用发送方的文件名。
+      const folder = await chooseLocalFolderApi(); // 仅接受系统选择器返回的真实目录。
+      if (!folder) return; // 取消时保持待接收。
+      const trimmed = folder.replace(/[\\/]$/, '') + '/' + transfer.name; // 服务端按本机路径规则处理分隔符。
       const updated = await applyLanTransferActionApi(transfer.id, 'accept', { savePath: trimmed }); // 应用另存为路径。
       upsertLocalTransfer(updated); // 同步状态。
       showMessage(`已按指定路径开始接收：${updated.savePath}`, 'success'); // 成功提示。
@@ -171,19 +172,6 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
     }
   }
 
-  /**
-   * 推进一条处于 transferring 状态的任务进度（供模拟直传或真实流式分片回调调用）。
-   * @param transferId 任务编号。
-   * @param nextBytes 最新已确认字节数。
-   */
-  async function reportTransferProgress(transferId: string, nextBytes: number): Promise<void> {
-    try { // 持久化断点进度。
-      const updated = await applyLanTransferActionApi(transferId, 'progress', { transferredBytes: nextBytes }); // 更新断点。
-      upsertLocalTransfer(updated); // 同步队列与聊天卡片。
-    } catch { // 忽略偶发竞态。
-      // 静默忽略。
-    }
-  }
 
   return {
     transferList, // 全量任务列表。
@@ -191,11 +179,24 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
     transfersLoading, // 加载态。
     pendingAcceptCount, // 待接收数。
     refreshTransfers, // 拉取列表。
+    /** conversation 为收件会话，files 为文件快照，返回已创建的任务，取消或失败按统一确认流程处理。 */
+    sendSelectedFiles(conversation: LanConversation, files: File[]): Promise<LanFileTransfer[]> {
+      // 每个 file 对应一个发送任务，参数和源文件保持同序。
+      const params = files.map((file): CreateLanTransferReqParams => ({
+        conversationId: conversation.id, // 归属会话。
+        peerDeviceId: conversation.peerDeviceId, // 对端设备编号。
+        peerName: conversation.title, // 确认框展示的收件人。
+        direction: 'send', // 本机发出。
+        isFolder: false, // 单个文件。
+        name: file.name, // 原始文件名。
+        totalBytes: file.size, // 实际字节数。
+      }));
+      return createTransfersWithConfirm(params, files); // 确认后提交源文件。
+    },
     createTransfersWithConfirm, // 确认后发送文件或文件夹。
     acceptTransfer, // 默认接收。
     saveAsTransfer, // 另存为接收。
     runTransferAction, // 拒绝/暂停/继续/取消/重试/收藏。
     acceptAllPending, // 批量接收。
-    reportTransferProgress, // 推进断点进度。
   };
 }
