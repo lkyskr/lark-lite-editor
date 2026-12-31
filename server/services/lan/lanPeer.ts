@@ -85,7 +85,9 @@ export function startPeerService(address: string): void {
 
 /** peer 为目标，body 为消息或分片。返回经对端确认的结果，网络异常由队列稍后重试，4xx 明确拒绝则抛出永久失败。 */
 async function deliver(peer: LanDevice, body: object) {
-  if (!isIPv4(peer.ip) || peer.port !== peerPort) { // 只使用本应用的专用协议端口。
+  const localTest = process.env.LARK_LAN_LOCAL_TEST === '1' && ['A', 'B'].includes(process.env.LARK_LAN_TEST_INSTANCE ?? ''); // 仅显式 A/B 模式允许不同的对端端口。
+  const targetPort = localTest ? Number(process.env.LARK_LAN_TEST_PEER_TCP_PORT) : peerPort; // 正式版保持原来的专用端口约束。
+  if (!isIPv4(peer.ip) || peer.port !== targetPort || (localTest && peer.ip !== '127.0.0.1')) { // 本机测试消息不能投递到真实设备。
     throw new PermanentDeliveryError('对方端口不是局域网接收服务端口'); // 避免永久死循环重试。
   }
   const response = await fetch('http://' + peer.ip + ':' + peer.port + '/deliver', { // 目标只能来自发现列表。

@@ -27,6 +27,9 @@ export interface AssemblePortableResult {
  */
 export function buildLauncherScript(exeName?: string): string;
 
+/** exeName 为程序名，返回仅启用显式 A/B 模式的 CRLF 批处理内容，无文件副作用。 */
+export function buildDualLauncherScript(exeName?: string): string;
+
 /**
  * 生成便携版根目录使用与迁移说明文本。
  * @param version 当前构建版本号。

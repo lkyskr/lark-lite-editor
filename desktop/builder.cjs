@@ -11,6 +11,7 @@ module.exports = { // 导出供 electron-builder CLI 读取的构建配置。
     'preload.cjs', // Electron 受限预加载桥接脚本。
     'icon.png', // 窗口、系统托盘与 Windows 通知复用的应用图标。
     'portablePaths.cjs', // 便携目录布局解析模块。
+    'localLanTest.cjs', // 显式本机双实例配置，不包含任何测试资料。
     'server.cjs', // 打包后的内置 Express 后端。
     'client/**/*', // 离线前端静态资源。
     'package.json', // 精简版分发元数据清单。

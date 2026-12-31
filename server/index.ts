@@ -3,6 +3,8 @@ import express from 'express'; // 创建本地 HTTP 服务。
 import path from 'node:path'; // 解析桌面版前端构建目录。
 import type { Server } from 'node:http'; // 声明桌面宿主持有的服务句柄类型。
 import { initDatabase, closeDatabase, UPLOADS_DIR } from './db'; // 统一管理连接和静态图片目录。
+import { getActiveDbPaths } from './db/connection'; // 本机测试的接收目录始终与隔离库同属一个槽位。
+import { updateLanSettings } from './services/lan/lanStore'; // 复用设置服务初始化显式测试实例的名称与保存位置。
 export { closeDatabase } from './db'; // 供桌面宿主在请求结束后复用原连接关闭入口。
 export { authorizeSource, releaseSources } from './services/lan/lanSources'; // 主进程内部调用，HTTP 不接收原路径。
 export { stopFileTransfers } from './services/lan/lanFileTransport'; // 关库前等待流退出。
@@ -51,6 +53,14 @@ if (process.env.LARK_CLIENT_DIR) { // 仅桌面宿主显式指定时提供同源
  */
 export async function startServer(): Promise<Server> { // 无参数；初始化并返回监听句柄，数据库初始化失败时拒绝 Promise。
   await initDatabase(); // 加载并初始化原生 SQLite 3 数据库与表结构
+  if (process.env.LARK_LAN_LOCAL_TEST === '1' && ['A', 'B'].includes(process.env.LARK_LAN_TEST_INSTANCE ?? '')) { // 正式启动不修改现有设置。
+    updateLanSettings({ // 在发现开始前确保两端可辨认且默认保存到隔离目录。
+      displayName: `本机测试 ${process.env.LARK_LAN_TEST_INSTANCE}`, // 通讯录中的 A/B 姓名。
+      saveDir: path.resolve(getActiveDbPaths().dataDir, '..', 'received'), // 不使用用户的正式接收目录。
+      status: 'online', // 每次开始测试先恢复在线，之后仍可手工测试隐身。
+      autoDiscover: true, // 两端通过定向发现自动建立通讯录。
+    });
+  }
   let timer: ReturnType<typeof setInterval> | undefined; // 仅启用定时备份时持有计时器，停服前释放。
   const server = app.listen(PORT, '127.0.0.1', () => { // 仅监听本机回环地址保障单人本地隐私安全
     log('info', `服务已启动 http://127.0.0.1:${PORT}`); // 仅输出本地监听地址。

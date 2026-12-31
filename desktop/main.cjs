@@ -1,5 +1,5 @@
 /** Electron 主进程：按 T02 独立数据目录布局启动内置服务、提供系统托盘后台常驻、Windows 原生任务通知与点击唤醒；不依赖系统 Node.js。 */
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, shell, ipcMain, nativeImage } = require('electron'); // 引入 Electron 主进程核心模块。
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, shell, ipcMain, nativeImage, screen } = require('electron'); // screen 仅用于将本机测试 A/B 窗口并排显示。
 const fs = require('node:fs'); // 检测内置图标文件是否存在。
 const path = require('node:path'); // 根据可执行文件位置解析资源与数据路径。
 const { once } = require('node:events'); // 等待服务真正完成监听后再打开窗口。
@@ -9,7 +9,14 @@ const {
   applyPortableEnv, // 将独立目录路径注入内置服务端环境变量。
 } = require('./portablePaths.cjs'); // 引入便携路径解析模块。
 
-const SERVICE_PORT = '43187'; // 固定本机端口保证 localStorage 草稿与偏好在重启及迁移后保持同一源。
+const { resolveLocalLanTest, applyLocalLanTest } = require('./localLanTest.cjs'); // 复用独立、可测试的 A/B 配置解析与注入。
+const localLanTest = resolveLocalLanTest(process.argv, app.getPath('exe'), process.env); // 只有显式 --lan-test=A/B 才开启隔离模式。
+if (localLanTest) { // 在解析便携路径及请求单实例锁之前完成隔离。
+  applyLocalLanTest(localLanTest, process.env); // 忽略继承的真实库、配置与备份路径。
+} else {
+  delete process.env.LARK_LAN_LOCAL_TEST; // 普通启动不因继承的标记误入回环测试模式。
+}
+const SERVICE_PORT = localLanTest ? String(localLanTest.apiPort) : '43187'; // 正式端口不变；A/B 各自使用稳定的隔离页面源。
 const CHANNEL_NOTIFY_TASK = 'desktop:notify-task'; // 渲染进程请求发送系统通知的 IPC 通道名。
 const CHANNEL_FOCUS_WINDOW = 'desktop:focus-window'; // 渲染进程请求唤醒窗口的 IPC 通道名。
 const CHANNEL_FOCUS_TASK = 'desktop:focus-task'; // 主进程回传点击通知定位任务的 IPC 通道名。
@@ -208,7 +215,7 @@ function setupSystemTray() {
     return; // 保持单托盘图标。
   }
   appTray = new Tray(appIcon || loadAppIcon()); // 使用应用图标初始化系统托盘。
-  appTray.setToolTip('flyNote飞笺（后台运行中）'); // 设置悬停提示文案。
+  appTray.setToolTip(localLanTest ? `flyNote飞笺 · 本机测试 ${localLanTest.slot}` : 'flyNote飞笺（后台运行中）'); // 测试托盘标明槽位，正式文案不变。
 
   const trayMenu = Menu.buildFromTemplate([ // 构造托盘右键菜单。
     {
@@ -266,7 +273,10 @@ function registerDesktopIpcHandlers() {
 /** 无参数；在 Electron 就绪后启动服务、系统托盘和窗口，失败时提示并退出，不返回业务值。 */
 async function startDesktop() {
   if (layoutInitError) { // 便携数据目录初始化失败时立即提示并安全退出。
-    dialog.showErrorBox('启动失败', '无法创建或写入本地数据目录，请检查便携目录写入权限。'); // 展示可采取行动的原因。
+    if (!localLanTest?.hidden) { // 隐藏验证由启动器报告失败，不阻塞于系统弹窗。
+      dialog.showErrorBox('启动失败', '无法创建或写入本地数据目录，请检查便携目录写入权限。'); // 展示可采取行动的原因。
+    }
+    process.exitCode = 1; // 让启动器识别目录权限失败。
     isQuitting = true; // 标记允许直接退出。
     app.quit(); // 退出进程，不尝试写入系统默认目录。
     return; // 终止启动流程。
@@ -316,7 +326,8 @@ async function startDesktop() {
       }
     });
     mainWindow = new BrowserWindow({ // 创建原生编辑窗口。
-      title: 'flyNote飞笺', // 初始原生窗口标题。
+      title: localLanTest ? `flyNote飞笺 · 本机测试 ${localLanTest.slot}` : 'flyNote飞笺', // 标明 A/B，避免选错发送端。
+      show: !localLanTest?.hidden, // 人工测试默认显示；自动化只在显式测试模式下隐藏窗口。
       width: 1280, // 初始宽度，单位为逻辑像素。
       height: 840, // 初始高度，单位为逻辑像素。
       icon: appIcon && !appIcon.isEmpty() ? appIcon : undefined, // 设置窗口任务栏图标。
@@ -329,6 +340,21 @@ async function startDesktop() {
       },
     });
     mainWindow.setMenuBarVisibility(false); // 隐藏默认开发菜单。
+    if (localLanTest) { // 仅测试实例需要并排布局和明确的标题。
+      const area = screen.getPrimaryDisplay().workArea; // 主显示器可用区域，保留系统任务栏。
+      const width = Math.floor(area.width / 2); // 每个窗口占可用区域的一半。
+      mainWindow.setBounds({ // 两个实例使用相邻、不重叠的位置。
+        x: area.x + (localLanTest.slot === 'A' ? 0 : width), // A 在左侧，B 在右侧。
+        y: area.y, // 两端顶部对齐。
+        width, // 固定为半屏宽度。
+        height: area.height, // 不覆盖系统任务栏。
+      });
+      /** event 为网页标题事件，title 为页面原始标题；保留 A/B 前缀，无返回值。 */
+      mainWindow.on('page-title-updated', (event, title) => {
+        event.preventDefault(); // 防止页面标题覆盖测试槽位。
+        mainWindow?.setTitle(`[本机测试 ${localLanTest.slot}] ${title}`); // 切换页面后仍能辨认 A/B。
+      });
+    }
 
     // completedDownloads 将当前窗口下载名称映射到系统最终保存位置，仅本次运行有效。
     const completedDownloads = new Map();
@@ -366,6 +392,9 @@ async function startDesktop() {
 
     /** event 为窗口关闭事件；非主动退出时隐藏到系统托盘以保持任务提醒持续运行，无返回值。 */
     mainWindow.on('close', (event) => {
+      if (localLanTest) { // 测试时关窗表示退出该端，便于手工测试离线/重连。
+        isQuitting = true; // 触发统一退出流程，不隐藏至托盘。
+      }
       if (isQuitting) { // 托盘选择“彻底退出”或系统关机时正常放行关闭。
         return; // 允许窗口销毁。
       }
@@ -403,8 +432,18 @@ async function startDesktop() {
       }
     });
     await mainWindow.loadURL(applicationOrigin); // 加载本地完整离线界面。
+    if (localLanTest && process.send) { // 启动器通过专用子进程 IPC 等待实际页面就绪。
+      process.send({ // 仅发送测试生命周期信息，不提供远程管理接口。
+        type: 'lan-test:ready', // A/B 页面和本机服务均已启动。
+        slot: localLanTest.slot, // 对应的测试槽位。
+        apiPort: localLanTest.apiPort, // 启动器可在回环地址核对服务。
+      });
+    }
   } catch { // 启动失败时不泄露用户路径或正文。
-    dialog.showErrorBox('启动失败', '无法启动本地服务，请检查目录写入权限或端口 43187 是否被占用。'); // 展示可采取行动的原因。
+    if (!localLanTest?.hidden) { // 隐藏自动验证不得被系统对话框阻塞。
+      dialog.showErrorBox('启动失败', `无法启动本地服务，请检查目录写入权限或端口 ${SERVICE_PORT} 是否被占用。`); // 显示当前实例实际端口。
+    }
+    process.exitCode = 1; // 启动器能识别失败并清理另一测试窗口。
     isQuitting = true; // 启动失败时允许直接退出。
     app.quit(); // 交给统一退出处理关闭已创建的服务。
   }
@@ -412,10 +451,10 @@ async function startDesktop() {
 
 /**
  * 返回桌面端内置服务的监听端口字符串。
- * @returns {string} 固定服务端口号。
+ * @returns {string} 正式版固定端口，或显式测试实例对应的隔离端口。
  */
 function servicePortOrDefault() {
-  return SERVICE_PORT; // 固定返回 43187。
+  return SERVICE_PORT; // 页面地址、IPC 来源校验与实际监听端口保持一致。
 }
 
 /** 无参数；仅在主动退出时结束应用，常规关窗后由系统托盘保持后台常驻。 */
@@ -452,7 +491,16 @@ app.on('before-quit', (event) => {
   localServer.closeIdleConnections(); // 释放空闲 keep-alive 连接，避免等待浏览器连接超时。
 });
 
-if (app.requestSingleInstanceLock()) { // 同一便携程序只允许一个主进程管理资料库。
+if (localLanTest) { // 子进程 IPC 仅在显式测试模式下接收启动器退出请求。
+  /** message 为启动器消息；只识别固定退出指令，无返回值，不执行任意操作。 */
+  process.on('message', (message) => {
+    if (message === 'lan-test:quit') { // 拒绝其他 IPC 内容。
+      app.quit(); // 复用等待文件流关闭的退出流程。
+    }
+  });
+}
+
+if (app.requestSingleInstanceLock()) { // A/B 的 userData 已隔离，同一槽位仍禁止重复打开；正式单实例规则不变。
   void app.whenReady().then(startDesktop); // 等待 Electron 初始化后启动内置应用。
 } else { // 已有实例时不启动第二个数据库连接。
   app.quit(); // 退出重复启动的进程。

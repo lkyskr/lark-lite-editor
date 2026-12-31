@@ -14,9 +14,11 @@ const DISCOVERY_PROTOCOL_VERSION = 1; // 协议版本，用于兼容升级。
 
 /** 默认 UDP 发现监听端口。 */
 const DEFAULT_UDP_PORT = Number(process.env.LARK_LAN_UDP_PORT || 41234); // 可通过环境变量覆盖端口。
+const LOCAL_LAN_TEST = process.env.LARK_LAN_LOCAL_TEST === '1' && ['A', 'B'].includes(process.env.LARK_LAN_TEST_INSTANCE ?? ''); // 仅主进程显式 A/B 测试使用回环发现。
+const TEST_PEER_UDP_PORT = Number(process.env.LARK_LAN_TEST_PEER_UDP_PORT || 0); // 另一槽位的固定发现端口，正式模式不使用。
 
 /** 设备心跳离线超时阈值（单位：毫秒）。 */
-const DEVICE_OFFLINE_TIMEOUT_MS = 60_000; // 连续 60 秒无响应转为离线。
+const DEVICE_OFFLINE_TIMEOUT_MS = LOCAL_LAN_TEST ? 5_000 : 60_000; // 测试端五秒无心跳即离线，正式端仍为六十秒。
 
 /** UDP 发现报文数据结构。 */
 interface DiscoveryPacket {
@@ -99,6 +101,15 @@ export function listIpv4Interfaces(): LanNetworkInterface[] {
  * @returns 匹配到的网卡或默认首张可用网卡。
  */
 export function resolveActiveInterface(selectedName: string): LanNetworkInterface {
+  if (LOCAL_LAN_TEST) { // 测试配置不能通过设置页误切到真实局域网。
+    return { // 仅供 A/B 定向发现和文件监听。
+      name: '本机双实例测试', // 网络诊断中可辨认的名称。
+      address: '127.0.0.1', // 接收服务只监听回环。
+      netmask: '255.0.0.0', // 回环网段掩码。
+      broadcast: '127.0.0.1', // 实际为另一端的定向单播目标。
+      internal: true, // 不向真实网卡发送广播。
+    };
+  }
   const list = listIpv4Interfaces(); // 读取实时网卡列表。
   const matched = selectedName ? list.find((item) => item.name === selectedName) : undefined; // 优先匹配用户指定网卡。
   return matched ?? list[0] ?? { // 未命中时回退首张网卡或回环兜底。
@@ -153,12 +164,12 @@ export function triggerLanScan(): { totalDevices: number; onlineDevices: number 
     const activeIf = resolveActiveInterface(settings.selectedInterface); // 解析目标网卡。
     const packet = buildDiscoveryPacket('discover'); // 构造探测报文。
     try { // 发送定向广播报文。
-      udpSocket.send(packet, DEFAULT_UDP_PORT, activeIf.broadcast); // 仅在选定网段广播。
+      udpSocket.send(packet, LOCAL_LAN_TEST ? TEST_PEER_UDP_PORT : DEFAULT_UDP_PORT, activeIf.broadcast); // 测试模式仅定向探测另一槽位，正式广播不变。
     } catch (err) { // 发送失败记录脱敏日志，不中断服务。
       log('warn', '局域网发现广播发送失败', err); // 记录脱敏告警。
     }
     for (const device of devices) { // 对跨网段手动添加且未屏蔽的设备发送单播探测，帮助其自动上线并同步真实设备编号。
-      if (!device.isManual || device.blocked) { // 仅针对跨网段手动设备。
+      if (LOCAL_LAN_TEST || !device.isManual || device.blocked) { // 本机测试不探测手工添加的真实设备，正式模式规则不变。
         continue; // 同网段设备已由广播覆盖。
       }
       try { // 单播探测失败不影响其余设备扫描。
@@ -197,6 +208,9 @@ export function startLanDiscovery(): void {
   });
 
   socket.on('message', (msg, rinfo) => { // 收到局域网发现报文时去重合并设备。
+    if (LOCAL_LAN_TEST && (rinfo.address !== '127.0.0.1' || rinfo.port !== TEST_PEER_UDP_PORT)) { // 测试通讯录只允许另一测试槽位报文进入。
+      return; // 不混入正式设备或其他本机服务。
+    }
     try { // 容错解析外部 UDP 数据包。
       const packet = JSON.parse(msg.toString('utf8')) as Partial<DiscoveryPacket>; // 解析 JSON。
       if (packet.v !== DISCOVERY_PROTOCOL_VERSION || !packet.deviceId || !packet.displayName) { // 忽略协议不符报文。
@@ -232,7 +246,10 @@ export function startLanDiscovery(): void {
     }
   });
 
-  socket.bind(DEFAULT_UDP_PORT, () => { // 绑定 UDP 发现端口。
+  socket.bind({ // 测试端只在回环接收，正式端仍使用系统通配地址。
+    port: DEFAULT_UDP_PORT, // 当前实例独立的 UDP 发现端口。
+    address: LOCAL_LAN_TEST ? '127.0.0.1' : '0.0.0.0', // 防止双实例测试向局域网暴露发现服务。
+  }, () => { // 无参数回调；绑定后首次扫描并启动原有心跳生命周期。
     udpBound = true; // 标记绑定成功。
     try { // 开启套接字广播权限。
       socket.setBroadcast(true); // 允许向定向广播地址发包。
@@ -243,7 +260,7 @@ export function startLanDiscovery(): void {
     if (settings.autoDiscover) { // 开启自动发现时立即执行首轮扫描。
       triggerLanScan(); // 触发首次扫描。
     }
-    const intervalMs = Math.max(5, settings.scanIntervalSec) * 1000; // 计算定时刷新周期（毫秒）。
+    const intervalMs = LOCAL_LAN_TEST ? 1000 : Math.max(5, settings.scanIntervalSec) * 1000; // 本机一秒定向探测，正式设置不变。
     scanTimer = setInterval(() => { // 定期刷新发现与离线状态。
       const latest = getLanSettings(); // 动态读取最新开关。
       if (latest.autoDiscover) { // 仅开启自动发现时定期扫描。

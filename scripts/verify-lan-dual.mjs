@@ -1,0 +1,168 @@
+/** 用两个真实隐藏桌面窗口验证 A/B 隔离、UDP 自动发现、消息及原生拖入文件互传；不接触正式资料。 */
+import assert from 'node:assert/strict'; // 核对真实运行结果。
+import fs from 'node:fs/promises'; // 生成合成来源并核对接收文件。
+import os from 'node:os'; // 临时测试资料根。
+import path from 'node:path'; // 构造当前测试的明确路径。
+import net from 'node:net'; // 退出后核对端口确实释放。
+import { setTimeout as delay } from 'node:timers/promises'; // 异步短轮询，不阻塞 UI。
+import { startLanPair } from './start-lan-dual.mjs'; // 与人工启动复用同一真实主进程入口。
+
+/** read 为异步观察方法，accept 为条件，label 为失败说明；返回满足条件的结果，二十秒超时抛错。 */
+async function waitFor(read, accept, label) {
+  const end = Date.now() + 20000; // 当前观察最长等待二十秒。
+  while (Date.now() < end) { // 只轮询真实可观察结果，不篡改业务状态。
+    const value = await read(); // 读取当前 UI 或服务结果。
+    if (accept(value)) { // 满足验收条件后立即返回。
+      return value; // 交后续断言使用。
+    }
+    await delay(50); // 给异步发现、Vue 挂载和文件流让出事件循环。
+  }
+  throw new Error(label + '超时'); // 不把无结果视为通过。
+}
+
+/** config 为当前槽位，route 为本机 API 路径，body 为可选 JSON，method 为请求方法；返回真实响应，失败抛错。 */
+async function api(config, route, body, method = body === undefined ? 'GET' : 'POST') {
+  const response = await fetch(`http://127.0.0.1:${config.apiPort}${route}`, { // 仅访问当前隔离实例的回环管理服务。
+    method, // 默认沿用查询或提交，设置修改显式使用 PUT。
+    headers: { 'Content-Type': 'application/json' }, // 与业务 API 契约一致。
+    body: body === undefined ? undefined : JSON.stringify(body), // 不传文件路径授权后门。
+    signal: AbortSignal.timeout(5000), // 测试服务故障时明确失败。
+  });
+  assert.equal(response.ok, true, `测试 API 失败：${route} ${response.status}`); // 不隐藏 HTTP 错误。
+  return response.json(); // 保留真实状态供断言。
+}
+
+/** config 为当前实例；连接随机回环 CDP 页面，返回 command/evaluate/close，仅用于本次自动验证。 */
+async function connectPage(config) {
+  const portFile = path.join(config.profileRoot, 'userData', 'DevToolsActivePort'); // Electron 在独立 profile 内记录随机调试端口。
+  const portText = await waitFor(() => fs.readFile(portFile, 'utf8').catch(() => ''), Boolean, 'Electron 随机调试端口'); // 首次启动时等待 Chrome 写入当前 profile 的端口记录。
+  const port = Number(portText.split('\n')[0]); // 不使用其他浏览器或固定调试端口。
+  const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); // 只查询该测试进程的页面。
+  const page = pages.find((item) => item.url.startsWith(`http://127.0.0.1:${config.apiPort}`)); // item 必须为当前真实应用页面。
+  assert.ok(page, '没有找到本次测试的真实页面'); // 不连接用户其他标签。
+  const socket = new WebSocket(page.webSocketDebuggerUrl); // 对应单个隐藏测试窗口。
+  const waiters = new Map(); // 当前 CDP 在途命令与超时资源。
+  let sequence = 0; // 关联命令和响应的递增编号。
+  await new Promise((resolve, reject) => { // resolve/reject 对应调试连接成功或失败。
+    socket.addEventListener('open', resolve, { once: true }); // 连接后才能发送操作。
+    socket.addEventListener('error', reject, { once: true }); // 传播实际连接错误。
+  });
+  socket.addEventListener('message', (event) => { // event 为当前窗口的 CDP 响应。
+    const message = JSON.parse(String(event.data)); // 仅解析该回环调试连接的数据。
+    const waiter = waiters.get(message.id); // 找到对应命令的完成回调。
+    if (!waiter) { // 忽略非本脚本命令的生命周期事件。
+      return; // 不误解析其他页面事件。
+    }
+    waiters.delete(message.id); // 响应到达即可释放关联记录。
+    clearTimeout(waiter.timer); // 不保留已经完成的超时。
+    if (message.error) { // 真实 CDP 操作失败。
+      waiter.reject(new Error(JSON.stringify(message.error))); // 将诊断交验收失败处理。
+    } else {
+      waiter.resolve(message.result); // 返回原始调试响应。
+    }
+  });
+  /** method 为 CDP 操作，params 为该操作参数；返回响应，十五秒超时拒绝。 */
+  function command(method, params = {}) {
+    return new Promise((resolve, reject) => { // resolve/reject 为单条命令的完成回调。
+      const id = ++sequence; // 当前命令唯一编号。
+      const timer = setTimeout(() => { // 无参数超时回调，避免页面卡住时无限等待。
+        waiters.delete(id); // 释放超时命令。
+        reject(new Error(`测试窗口命令超时：${method}`)); // 提供明确定位信息。
+      }, 15000);
+      waiters.set(id, { resolve, reject, timer }); // 当前命令持有的三个生命周期资源。
+      socket.send(JSON.stringify({ id, method, params })); // 只向当前测试窗口发送固定验证操作。
+    });
+  }
+  return { // 验证专用操作，不进入产品 API。
+    command, // 真实 Chromium 文件拖入使用 Input.dispatchDragEvent。
+    evaluate: async (expression) => { // expression 为本脚本固定 UI 操作或观察表达式。
+      const result = await command('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); // 不接入 Node 或关闭沙箱。
+      assert.equal(Boolean(result.exceptionDetails), false, '测试页面表达式执行失败'); // 不吞掉 UI 异常。
+      return result.result?.value; // 仅返回可序列化的观察值。
+    },
+    close: () => socket.close(), // 无参数，释放该隐藏窗口的调试连接。
+  };
+}
+
+/** config 为当前实例，expectedConversation 为真实私聊 ID；点击实际消息导航和会话项，返回就绪 Promise。 */
+async function openConversation(client, expectedConversation, peerName) {
+  await client.evaluate('document.querySelector(\'button[title="消息"]\')?.click(); true;'); // 点击实际侧栏，不直接操纵 Vue 状态。
+  await waitFor(() => client.evaluate(`Array.from(document.querySelectorAll('.lan-conv-row')).some((item) => item.textContent.includes(${JSON.stringify(peerName)}))`), Boolean, '私聊会话显示'); // item 为真实会话按钮，等待刷新后再点击。
+  await client.evaluate(`Array.from(document.querySelectorAll('.lan-conv-row')).find((item) => item.textContent.includes(${JSON.stringify(peerName)}))?.click(); true;`); // 固定对应测试同事。
+  await waitFor(() => client.evaluate('document.querySelector("[data-lan-drop]")?.getAttribute("data-lan-drop")'), (id) => id === expectedConversation, '选择私聊'); // id 必须与准备的对端匹配。
+}
+
+const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lark-dual-desktop-')); // 全部验证资料只在本次临时根下。
+let pair; // 真实 A/B 生命周期资源，失败时仍需清理。
+let restarted; // 单独重开的 A 实例，验证资料和身份沿用后也需要回收。
+const clients = []; // 当前两个 CDP 连接，退出前逐项关闭。
+try {
+  pair = await startLanPair({ root, hidden: true, debugging: true }); // 与人工启动完全相同的应用，只有可见性和随机调试开关不同。
+  const [first, second] = pair.configList; // first 为 A，second 为 B，各自有独立库和 profile。
+  const firstSettings = (await api(first, '/api/lan/settings')).settings; // 读取 A 的真实本机身份。
+  const secondSettings = (await api(second, '/api/lan/settings')).settings; // 读取 B 的真实本机身份。
+  assert.notEqual(firstSettings.deviceId, secondSettings.deviceId); // 两端不是共享资料库的两个页面。
+  assert.equal(firstSettings.displayName, '本机测试 A'); // 通讯录可明确辨认 A。
+  assert.equal(secondSettings.displayName, '本机测试 B'); // 通讯录可明确辨认 B。
+  for (const [current, other] of [[first, secondSettings], [second, firstSettings]]) { // current 为被观察端，other 为另一端身份。
+    const devices = await waitFor(async () => (await api(current, '/api/lan/devices')).devices, (list) => list.some((device) => device.deviceId === other.deviceId && device.status === 'online'), 'UDP 自动发现'); // 不手动插入通讯录。
+    assert.equal(devices.length, 1); // 回环测试不能混入真实局域网设备。
+    assert.equal(devices[0].ip, '127.0.0.1'); // 实际发现来源必须为回环地址。
+    assert.equal(devices[0].fileProto, 2); // 原有协议能力仍经真实 UDP 公布。
+  }
+  const conversationA = (await api(first, '/api/lan/conversations/dm', { peerDeviceId: secondSettings.deviceId })).conversation; // 用真实 API 建立 A 的私聊。
+  const conversationB = (await api(second, '/api/lan/conversations/dm', { peerDeviceId: firstSettings.deviceId })).conversation; // 建立 B 的对应私聊。
+  await api(first, `/api/lan/conversations/${conversationA.id}/messages`, { content: '本机双实例消息验证', kind: 'text' }); // 也验证不同 TCP 端口的普通消息兼容。
+  await waitFor(async () => (await api(second, `/api/lan/conversations/${conversationB.id}/messages`)).messages, (list) => list.some((message) => message.content === '本机双实例消息验证'), '真实消息送达'); // 不通过文件控制接口伪造消息。
+  const clientA = await connectPage(first); // A 的真实应用 UI。
+  const clientB = await connectPage(second); // B 的真实应用 UI。
+  clients.push(clientA, clientB); // 登记调试连接，失败同样释放。
+  await openConversation(clientA, conversationA.id, secondSettings.displayName); // 与手工选择收件人同一路径。
+  await openConversation(clientB, conversationB.id, firstSettings.displayName); // B 能看到对应接收卡片。
+  const sourcePath = path.join(root, 'dual-instance-synthetic.bin'); // 只生成本次验证合成来源。
+  const content = Buffer.alloc(131072, 83); // 一百二十八 KiB 固定合成字节。
+  await fs.writeFile(sourcePath, content); // 不读取用户文件。
+  const point = await clientA.evaluate('(() => { const rect = document.querySelector("[data-lan-drop]").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + 30 }; })()'); // 坐标来自实际消息区域，避免依赖显示器分辨率。
+  const drag = { items: [], files: [sourcePath], dragOperationsMask: 1 }; // Chromium 真正提供 File，preload 保持沙箱解析。
+  for (const type of ['dragEnter', 'dragOver', 'drop']) { // type 为原生拖入的三个阶段。
+    await clientA.command('Input.dispatchDragEvent', { type, x: point.x, y: point.y, data: drag }); // 走真实 preload 与主进程授权，不能由 HTTP 直接提交路径。
+  }
+  await waitFor(() => clientA.evaluate('Boolean(document.querySelector("dialog.app-dialog[open]"))'), Boolean, '发送确认弹窗'); // 确认 UI 真实出现。
+  await clientA.evaluate('document.querySelector(\'dialog.app-dialog button[value="confirm"]\')?.click(); true;'); // 按实际确认按钮发起发送。
+  await waitFor(() => clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).some((button) => button.textContent.trim() === "接收")'), Boolean, '文件接收卡'); // B 的 UI 展示实际待接收任务。
+  await clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).find((button) => button.textContent.trim() === "接收")?.click(); true;'); // 实际点击 B 的接收按钮。
+  await waitFor(async () => (await api(second, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.name === 'dual-instance-synthetic.bin' && task.status === 'completed'), '接收完成'); // 真实落盘后才能成功。
+  await waitFor(async () => (await api(first, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.status === 'completed'), '发送完成回执'); // 确认双方状态收敛。
+  assert.deepEqual(await fs.readFile(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')), content); // 接收目录和字节内容均正确。
+  await new Promise((resolve, reject) => { // resolve 在 A 完全退出后完成，reject 接收专用 IPC 错误。
+    pair.childList[0].once('exit', resolve); // 先订阅退出，避免漏掉快速关闭。
+    pair.childList[0].send('lan-test:quit', (error) => { // error 为当前测试子进程通道错误。
+      if (error) { // 异常关闭不能默认为成功。
+        reject(error); // 交验证清理流程。
+      }
+    });
+  });
+  await waitFor(async () => (await api(second, '/api/lan/devices')).devices, (list) => list.some((device) => device.deviceId === firstSettings.deviceId && device.status === 'offline'), '关闭 A 后离线'); // B 继续运行，依靠真实心跳超时离线。
+  restarted = await startLanPair({ root, instance: 'A', hidden: true }); // 只重开 A，B 的端口和状态保持运行。
+  assert.equal((await api(restarted.configList[0], '/api/lan/settings')).settings.deviceId, firstSettings.deviceId); // 沿用 A 的同一个隔离资料库身份。
+  await waitFor(async () => (await api(second, '/api/lan/devices')).devices, (list) => list.some((device) => device.deviceId === firstSettings.deviceId && device.status === 'online'), '重开 A 后上线'); // 自动重新发现，不手工插入联系人。
+  console.log('双实例验证通过：真实桌面隔离、UDP 发现、消息送达、原生拖入及字节核对、单端退出重连。'); // 只输出当前批次实际覆盖范围。
+} finally {
+  for (const client of clients) { // client 为当前验证拥有的调试连接。
+    client.close(); // 不操作用户其他浏览器或窗口。
+  }
+  await restarted?.stop(); // 先回收单独重开的 A，避免保留第二个启动器持有的进程。
+  await pair?.stop(); // 确认文件句柄与两个真实进程全部退出。
+  if (pair) { // 启动成功时才检查已用过的端口。
+    for (const config of pair.configList) { // config 为 A/B 已退出实例。
+      for (const port of [config.apiPort, config.tcpPort]) { // port 为本端管理和文件服务端口。
+        const server = net.createServer(); // 只用于断言无残留监听。
+        await new Promise((resolve, reject) => { // resolve/reject 对应端口释放成功或失败。
+          server.once('error', reject); // 占用就明确失败。
+          server.listen(port, '127.0.0.1', () => server.close(resolve)); // 无参数绑定回调，检查后立即释放。
+        });
+      }
+    }
+  }
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // 只清理当前 mkdtemp 创建的合成资料。
+}

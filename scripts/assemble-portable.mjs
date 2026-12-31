@@ -8,8 +8,9 @@ import { promisify } from 'node:util'; // 将 execFile 包装为异步 Promise �
 const execFileAsync = promisify(execFile); // 异步执行外部进程，便于统一错误处理。
 const DEFAULT_EXE_NAME = 'flyNote.exe'; // Windows 主程序可执行文件名（flyNote飞笺）。
 const LAUNCHER_FILE_NAME = 'flyNote.cmd'; // 便携根目录快捷启动脚本文件名。
+const DUAL_LAUNCHER_FILE_NAME = 'flyNote-双实例测试.cmd'; // 显式本机测试入口，不替换正式启动器。
 const README_FILE_NAME = 'README-便携版说明.txt'; // 便携根目录简明使用与迁移说明文件名。
-const FORBIDDEN_APP_DATA_DIRS = ['data', 'backups', 'userData']; // 严禁混入程序源目录的用户数据目录名列表。
+const FORBIDDEN_APP_DATA_DIRS = ['data', 'backups', 'userData', 'lan-test']; // 正式及双实例测试资料均不能混入程序目录或被重复组装清空。
 
 /**
  * 检查目标路径是否存在。
@@ -40,6 +41,19 @@ export function buildLauncherScript(exeName = DEFAULT_EXE_NAME) {
   return `${lines.join('\r\n')}\r\n`; // Windows 批处理统一使用 CRLF 换行。
 }
 
+/** exeName 为程序名；返回 CRLF 的显式 A/B 启动脚本，仅打开隔离测试实例，不改正式启动器。 */
+export function buildDualLauncherScript(exeName = DEFAULT_EXE_NAME) {
+  const lines = [ // 批处理每个操作单独一行，支持便携目录包含空格。
+    '@echo off', // 不回显路径与环境。
+    'rem 本机双实例测试：资料在便携根目录 lan-test 的 A/B 子目录内，关窗即退出该端。', // 双击时不依赖 Node.js。
+    'setlocal', // 变量不影响其他终端或正式程序。
+    'set "PORTABLE_ROOT=%~dp0"', // 仅定位当前便携程序。
+    `start "" "%PORTABLE_ROOT%app\\${exeName}" --lan-test=A`, // A 使用独立目录、端口和单实例锁。
+    `start "" "%PORTABLE_ROOT%app\\${exeName}" --lan-test=B`, // B 与 A 通过回环 UDP 自动发现。
+  ];
+  return `${lines.join('\r\n')}\r\n`; // Windows 批处理统一换行。
+}
+
 /**
  * 生成便携版根目录使用说明，明确目录归属、升级只换 app/ 及整目录跨机迁移步骤。
  * @param {string} version 当前构建版本号。
@@ -57,6 +71,8 @@ export function buildPortableReadme(version, exeName = DEFAULT_EXE_NAME) {
     '- userData\\     软件界面偏好、主题配置与未提交本地草稿。', // 配置草稿目录说明。
     '', // 空行分隔。
     '使用与迁移：', // 常用操作说明。
+    '- 双实例文件测试：双击 flyNote-双实例测试.cmd，在 A/B 的通讯录中选择另一端后发送文件。', // 测试入口不替代正式使用方式。
+    '- 测试资料保存在 lan-test/A 与 lan-test/B，接收文件在各自 received 目录；关窗即退出，正式 data 不受影响。', // 说明隔离位置和退出语义。
     `1. 双击根目录的 "${LAUNCHER_FILE_NAME}"，或进入 app\\ 目录双击 "${exeName}" 启动。`, // 启动方式。
     '2. 点击窗口关闭按钮默认最小化到右下角系统托盘以持续接收任务到期提醒；如需完全退出，请右键托盘图标选择「彻底退出」。', // 托盘常驻与退出说明。
     '3. 迁移到另一台电脑：先右键托盘图标彻底退出程序，再将整个便携文件夹完整复制过去即可，文档、图片、备份、配置与草稿均会保留。', // 迁移方式。
@@ -132,6 +148,7 @@ export async function assemblePortableBundle(options) {
   const backupsDir = path.join(outputDir, 'backups'); // 同级备份目录路径。
   const userDataDir = path.join(outputDir, 'userData'); // 同级配置与草稿目录路径。
   const launcherPath = path.join(outputDir, LAUNCHER_FILE_NAME); // 根目录快捷启动脚本路径。
+  const dualLauncherPath = path.join(outputDir, DUAL_LAUNCHER_FILE_NAME); // 根目录本机双实例测试脚本，不要求安装 Node。
   const readmePath = path.join(outputDir, README_FILE_NAME); // 根目录说明文档路径。
 
   await mkdir(outputDir, { recursive: true }); // 创建便携根目录。
@@ -140,6 +157,7 @@ export async function assemblePortableBundle(options) {
   await mkdir(backupsDir, { recursive: true }); // 创建空 backups/ 目录。
   await mkdir(userDataDir, { recursive: true }); // 创建空 userData/ 目录。
   await writeFile(launcherPath, buildLauncherScript(exeName), 'utf8'); // 写入根目录启动脚本。
+  await writeFile(dualLauncherPath, buildDualLauncherScript(exeName), 'utf8'); // 分发显式测试入口，原启动器保持不变。
   await writeFile(readmePath, buildPortableReadme(version, exeName), 'utf8'); // 写入便携使用说明。
 
   return { // 返回完整路径清单供调用方或测试断言。

@@ -4,6 +4,10 @@ dist/
 .desktop-build/
 release/
 userData/
+# 源码双实例的持久测试资料，不纳入版本管理。
+.lan-test/
+# 便携双实例的 A/B 数据、接收文件和浏览器配置。
+lan-test/
 *.tsbuildinfo
 
 # AI / Agent 协作配置与内部规划文档（不提交到 GitHub）
