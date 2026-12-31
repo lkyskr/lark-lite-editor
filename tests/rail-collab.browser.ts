@@ -20,16 +20,21 @@ async function run(): Promise<void> {
   const activeModule = ref<AppModuleKey>('settings'); // 从非消息模块进入，验证请求跨挂载传递。
   const pendingAction = ref<LanCollabAction | null>(null); // 与产品装配相同的一次性请求。
   const compact = ref(false); // 验证普通侧栏和紧凑侧栏。
+  const resizing = ref(false); // 普通拖动应跟手，形态切换才启用吸附动画。
+  const expandedWidth = ref(180); // 模拟应用层合法的展开宽度，单位逻辑像素。
   const actionList: LanCollabAction[] = []; // 捕获真实菜单派发的动作。
   const app = createApp({ // 只装配导航和消息工作区，不加载其他业务模块。
     /** 无参数渲染回调；返回真实组件并以最小隔离状态绑定事件。 */
-    render: () => h('div', { style: 'display:flex;height:800px' }, [
+    render: () => h('div', {
+      style: { display: 'flex', height: '800px', '--rail-width': `${expandedWidth.value}px` }, // 与应用层使用相同的宽度变量。
+    }, [
       h(AppRail, {
         theme: 'light', // 初始浅色，沿用真实主题变量。
         activeModule: activeModule.value, // 响应用户导航。
         activeDocId: '', // 无打开文档。
         isTaskStatsActive: false, // 不进入任务统计。
         compact: compact.value, // 测试中可切换窄栏。
+        resizing: resizing.value, // 将真实拖动状态传给生产导航组件。
         openedDocs: [], // 不引用用户文档历史。
         profileName: '测试用户姓名', // 姓名可用于头像提示，但不能作为可见标签出现。
         profileStatus: 'online', // 头像在线指示点。
@@ -80,9 +85,15 @@ async function run(): Promise<void> {
   /** 无参数打开菜单；模拟真实 mousedown 再 click，以覆盖公共菜单捕获关闭行为。 */
   async function toggle(): Promise<void> {
     const button = trigger(); // 每轮读取仍在页面中的按钮。
+    button.focus(); // 与真实鼠标按下后的按钮焦点一致。
     button.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); // 外点监听位于捕获阶段。
-    button.click(); // 触发导航自身的菜单开关。
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); // 明确模拟鼠标来源，不能用零计数伪装键盘触发。
     await nextTick(); // 等待 Teleport 菜单挂载或移除。
+  }
+  /** milliseconds 为等待的真实毫秒数；用于观察浏览器实际过渡中间帧，不修改组件状态。 */
+  async function pause(milliseconds: number): Promise<void> {
+    /** resolve 为计时完成回调；交还主线程让浏览器执行布局和动画。 */
+    await new Promise((resolve) => setTimeout(resolve, milliseconds)); // 不以假定帧数冒充实际动画。
   }
   try { // 断言失败也卸载浮层及其全局事件监听。
     app.mount(root); // 初始为设置模块，消息尚未挂载。
@@ -90,10 +101,13 @@ async function run(): Promise<void> {
     verify(!root.querySelector('.rail-profile-name'), '仍存在用户姓名标签'); // 只保留头像。
     verify(!root.querySelector('.rail-profile-header')!.textContent!.includes('测试用户姓名'), '头像区域仍显示全名'); // title 提示允许保留。
     const avatarRect = root.querySelector('.rail-profile-avatar')!.getBoundingClientRect(); // 实际头像布局矩形。
+    verify(avatarRect.width === 30 && avatarRect.height === 30, '头像没有采用参考的三十像素比例'); // 避免重新放大头像。
     verify(trigger().getBoundingClientRect().left >= avatarRect.right, '加号没有放在头像右侧'); // 确认普通栏左右布局。
     await toggle(); // 初次打开菜单。
     const labels = Array.from(document.querySelectorAll('.context-menu-label')).map((item) => item.textContent); // item 为真实公共菜单标签。
     verify(JSON.stringify(labels) === JSON.stringify(['创建群组', '群发', '广播']), '菜单加入了额外功能或遗漏原入口'); // 三项且仅三项。
+    verify(!document.activeElement?.classList.contains('context-menu-item'), '鼠标打开菜单不应自动给首项添加键盘焦点框'); // 与参考菜单的默认外观一致。
+    verify(document.querySelector('.is-rail-menu')!.getBoundingClientRect().width === 156, '导航菜单仍沿用过宽的右键菜单尺寸'); // 专用比例不影响其他菜单。
     await toggle(); // 重复点击同一加号必须关闭。
     verify(!document.querySelector('.lark-context-menu'), '重复点击加号没有关闭菜单'); // 防止捕获阶段关闭后立即重开。
     await toggle(); // 再打开，验证 Escape。
@@ -125,11 +139,32 @@ async function run(): Promise<void> {
     activeModule.value = 'messages'; // 不带请求单纯重新进入消息页。
     await nextTick(); // 挂载新的消息组件。
     verify(!root.querySelector('.lark-modal-backdrop'), '返回消息页面重播旧弹窗'); // 一次性动作不留残影。
-    compact.value = true; // 验证用户折叠菜单后的布局。
-    await nextTick(); // 应用实际紧凑模式样式。
+    resizing.value = true; // 普通拖动先验证不滞后。
+    expandedWidth.value = 170; // 只调宽度，不切换形态。
+    await nextTick(); // 提交真实宽度变化。
+    verify(root.querySelector('.lark-app-rail')!.getBoundingClientRect().width === 170, '普通拖动出现不必要的动画滞后'); // 普通拖动应立即跟手。
+    await pause(25); // 让上一轮无过渡的拖动布局先提交到浏览器渲染帧。
+    compact.value = true; // 模拟拖过收起阈值。
+    await nextTick(); // 浏览器开始执行真实收起过渡。
+    await pause(55); // 在过渡尚未结束时测量。
+    const shrinkingWidth = root.querySelector('.lark-app-rail')!.getBoundingClientRect().width; // 当前真实中间帧宽度。
+    const motionReduced = matchMedia('(prefers-reduced-motion: reduce)').matches; // 系统减少动画时终态立即生效属于正确行为。
+    verify(motionReduced || (shrinkingWidth > 68 && shrinkingWidth < 170), `收起没有真实中间帧：${shrinkingWidth}，${root.querySelector('.lark-app-rail')!.className}，${getComputedStyle(root.querySelector('.lark-app-rail')!).transitionDuration}`); // 输出实际帧及生产过渡状态便于定位。
+    await pause(240); // 等待吸附完成后核对最终布局。
     const railRect = root.querySelector('.lark-app-rail')!.getBoundingClientRect(); // 测量窄栏实际边界。
     const plusRect = trigger().getBoundingClientRect(); // 测量缩窄后的加号位置。
+    const compactAvatarRect = root.querySelector('.rail-profile-avatar')!.getBoundingClientRect(); // 折叠后头像位置。
+    verify(railRect.width === 68 && compactAvatarRect.width === 30, '收起宽度或头像比例错误'); // 头像不随收起压缩变形。
+    verify(plusRect.top > compactAvatarRect.bottom, '收起时加号仍挤在头像右侧'); // 与实机一致，收起后上下排列。
     verify(plusRect.right <= railRect.right && plusRect.left > railRect.left, '窄栏加号溢出或不可见'); // 头像与加号均应可用。
+    resizing.value = false; // 接下来验证手动展开也有相同动画。
+    compact.value = false; // 点击展开按钮后的目标状态。
+    await nextTick(); // 启动反向过渡。
+    await pause(55); // 测量展开中间帧。
+    const growingWidth = root.querySelector('.lark-app-rail')!.getBoundingClientRect().width; // 真实展开过程中的宽度。
+    verify(motionReduced || (growingWidth > 68 && growingWidth < 170), '展开没有真实中间帧'); // 常规偏好下两个方向均必须平滑。
+    await pause(240); // 等待最终展开状态。
+    verify(root.querySelector('.lark-app-rail')!.getBoundingClientRect().width === 170, '展开没有恢复拖动前宽度'); // 不能展开时重置用户宽度。
   } finally { // 清理测试挂载及公共菜单监听。
     app.unmount(); // 卸载两组件，释放浮层和拖放监听。
     root.remove(); // 不保留测试 DOM。

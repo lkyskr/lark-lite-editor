@@ -26,6 +26,8 @@ const props = defineProps<{ // 声明组件接收的属性
   items: ContextMenuEntry[]; // 菜单条目数组
   returnFocus?: HTMLElement; // 键盘打开菜单时的触发元素，鼠标和编辑器菜单默认不转移焦点。
   toggleTrigger?: boolean; // 仅加号菜单将来源按钮交给调用方切换，默认不改变其他菜单外点关闭。
+  variant?: 'default' | 'rail'; // 仅导航加号菜单使用窄版比例，原有上下文菜单尺寸保持不变。
+  focusOnOpen?: boolean; // 默认沿用键盘首项聚焦；加号菜单由鼠标打开时不额外给首项画焦点框。
 }>(); // Props 结束
 
 const emit = defineEmits<{ // 声明关闭事件
@@ -67,7 +69,8 @@ function handleKeyDown(event: KeyboardEvent): void {
     return; // 不再处理方向键。
   }
   const menu = menuRef.value; // 读取当前挂载的菜单容器。
-  if (!props.returnFocus || !menu || !menu.contains(document.activeElement)) { // 保留编辑器和其他鼠标菜单的按键行为。
+  if (!props.returnFocus || !menu || (!menu.contains(document.activeElement)
+    && !(props.toggleTrigger && document.activeElement === props.returnFocus))) { // 鼠标打开加号菜单后仍可从来源按钮用方向键进入。
     return; // 焦点在外部时不拦截导航。
   }
   if (event.key === 'Tab') { // 退出传送到页面末尾的菜单，恢复原目录的 Tab 顺序。
@@ -82,7 +85,8 @@ function handleKeyDown(event: KeyboardEvent): void {
   const currentIndex = buttonList.indexOf(document.activeElement as HTMLButtonElement); // 当前操作在可用菜单项中的位置。
   const offset = event.key === 'ArrowDown' ? 1 : -1; // 根据方向键选择下一项或上一项。
   event.preventDefault(); // 防止上下键同时滚动背景页面。
-  const nextIndex = (currentIndex + offset + buttonList.length) % buttonList.length; // 加上列表长度，避免从首项向上时产生负下标。
+  const nextIndex = currentIndex < 0 ? (offset > 0 ? 0 : buttonList.length - 1)
+    : (currentIndex + offset + buttonList.length) % buttonList.length; // 从来源按钮进入时选择首项或末项，其余情况沿用循环导航。
   buttonList[nextIndex]?.focus(); // 在首尾间循环，并让浏览器滚动到当前按钮。
 } // 键盘监听结束
 
@@ -98,7 +102,7 @@ watch(() => [props.x, props.y, props.items], () => { void adjustPosition(); }, {
 
 /** 挂载回调无参数和返回值，初始化键盘焦点并注册卸载时会移除的监听器。 */
 onMounted(() => {
-  if (props.returnFocus) { // 仅键盘打开时改变焦点，避免干扰编辑器选区。
+  if (props.returnFocus && props.focusOnOpen !== false) { // 鼠标打开时保留按钮焦点，不额外高亮菜单首项。
     menuRef.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true }); // 聚焦首个可用按钮。
   }
   document.addEventListener('mousedown', handlePointerDown, true); // 捕获阶段监听点击
@@ -130,7 +134,7 @@ function handleItemClick(entry: Extract<ContextMenuEntry, { type?: 'item' }>): v
     <div
       v-if="items.length > 0"
       ref="menuRef"
-      class="lark-context-menu"
+      :class="['lark-context-menu', { 'is-rail-menu': variant === 'rail' }]"
       :style="{ left: `${pos.left}px`, top: `${pos.top}px` }"
       @contextmenu.prevent
       @mousedown.prevent

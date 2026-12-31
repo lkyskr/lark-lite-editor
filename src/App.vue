@@ -69,9 +69,9 @@ const NARROW_VIEWPORT_MEDIA_QUERY = '(max-width: 1024px)'; // 两侧面板同时
 const RAIL_COMPACT_INIT_WIDTH = 1100; // 初始窗口窄于此值时默认窄栏展示。
 const RAIL_WIDTH_STORAGE_KEY = 'lark_lite_rail_width_v1'; // 本地存储一级应用栏宽度的键名。
 const SIDEBAR_WIDTH_STORAGE_KEY = 'lark_lite_sidebar_width_v1'; // 本地存储二级目录侧栏宽度的键名。
-const RAIL_MIN_WIDTH = 112; // 一级应用栏展开态最小宽度（像素）。
+const RAIL_MIN_WIDTH = 160; // 展开栏最小逻辑宽度，避免头像和导航内容被挤成狭窄一列。
 const RAIL_MAX_WIDTH = 280; // 一级应用栏最大宽度（像素）。
-const RAIL_COMPACT_DRAG_THRESHOLD = 104; // 向左拖过此阈值自动折叠为 68px 窄栏。
+const RAIL_COMPACT_DRAG_THRESHOLD = 148; // 拖窄至此逻辑宽度后吸附到 68px，和展开阈值错开以防临界抖动。
 const SIDEBAR_MIN_WIDTH = 196; // 二级目录侧栏最小宽度（像素）。
 const SIDEBAR_MAX_WIDTH = 480; // 二级目录侧栏最大宽度（像素）。
 
@@ -452,7 +452,7 @@ function loadSavedPaneWidth(storageKey: string, fallback: number, min: number, m
 }
 
 // 一级应用栏宽度与二级目录侧栏宽度（单位：像素，支持拖拽调宽与刷新记忆）。
-const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 112, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 一级应用栏宽度。
+const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 180, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 默认与参考侧栏接近，旧的过窄宽度回退为 180px。
 const sidebarWidth = ref(loadSavedPaneWidth(SIDEBAR_WIDTH_STORAGE_KEY, 284, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)); // 六个模块共用的二级侧栏宽度。
 const resizingPane = ref<'rail' | 'sidebar' | null>(null); // 当前正在拖动的边界标识，用于高亮蓝线。
 // 将拖动状态共享给所有分隔条，高亮随鼠标释放自动结束。
@@ -481,11 +481,13 @@ function handlePaneResizeMove(event: MouseEvent): void {
   const deltaX = event.clientX - resizeStartX; // 计算水平拖动位移。
   const nextWidth = resizeStartWidth + deltaX; // 推算目标宽度。
   if (target === 'rail') { // 调节最左侧一级应用栏。
-    if (nextWidth < RAIL_COMPACT_DRAG_THRESHOLD) { // 拖窄过阈值自动切入 68px 窄栏。
+    if (!railCompact.value && nextWidth < RAIL_COMPACT_DRAG_THRESHOLD) { // 展开时低于收起阈值才切入窄栏。
       railCompact.value = true; // 切换窄栏。
-    } else { // 拖宽过阈值自动展开宽栏并跟随宽度。
+    } else if (nextWidth >= RAIL_MIN_WIDTH) { // 收起后必须拖到展开最小宽度才展开，避免阈值附近反复切换。
       railCompact.value = false; // 恢复宽栏。
       railWidth.value = Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, Math.round(nextWidth))); // 钳制有效范围。
+    } else if (!railCompact.value) { // 已展开且鼠标位于吸附缓冲区时保持最小可读宽度。
+      railWidth.value = RAIL_MIN_WIDTH; // 先守住最小宽度，继续向左才收起。
     }
     return; // 结束本次更新。
   }
@@ -1345,6 +1347,7 @@ onBeforeUnmount(() => {
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
       :is-task-stats-active="activeView === 'tasks' && taskSubTab === 'dashboard' && taskScope === 'mine'"
       :compact="narrowEditor || railCompact"
+      :resizing="resizingPane === 'rail'"
       :opened-docs="openedDocs.railOpenedDocList.value"
       :unread-message-count="lanMessages.totalUnreadCount.value"
       :profile-name="lanSettings?.displayName"

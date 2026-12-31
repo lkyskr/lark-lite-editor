@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'; // 管理仅属于导航栏的入口显示状态，并跟随统计访问恢复历史项。
+import { onBeforeUnmount, ref, watch } from 'vue'; // 导航组件拥有折叠动画计时器，卸载时清理。
 import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键上下文菜单组件。
 import {
@@ -16,6 +16,7 @@ import {
   X, // 悬浮关闭单条文档记录图标
   ArrowDown, // 批量关闭历史栏图标
   CirclePlus, // 头像右侧圆圈加号入口。
+  Plus, // 收起后使用独立圆形按钮内的简洁加号。
   Send, // 既有群发操作图标。
   Megaphone, // 既有广播操作图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库
@@ -36,6 +37,7 @@ const props = defineProps<{ // 声明一级应用栏接收的属性
   activeDocId: string; // 当前正在编辑的文档 ID（用于高亮对应历史项）
   isTaskStatsActive: boolean; // 当前是否正处于“我的任务统计”仪表盘
   compact: boolean; // 是否处于 68px 紧凑模式
+  resizing?: boolean; // 普通拖动直接跟手，仅跨折叠阈值时启动吸附动画。
   openedDocs: RailOpenedDoc[]; // 所有已打开过的文档列表
   unreadMessageCount?: number; // 消息模块未读总数角标（可选）
   profileName?: string; // 本机用户展示名称（SET-01）
@@ -56,7 +58,31 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
 const TASK_STATS_HISTORY_KEY = 'lark_lite_task_stats_history_v1'; // 统计历史入口的本地显示偏好键，不涉及任务数据。
 const taskStatsHistoryVisible = ref(loadTaskStatsHistoryVisible()); // 访问统计后才显示快捷历史。
 const historyContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 一级栏历史项右键菜单状态。
-const createMenu = ref<{ x: number; y: number; trigger: HTMLElement } | null>(null); // 当前加号菜单锚点与关闭后焦点来源。
+const railTransitionLoading = ref(false); // 仅用于区分阈值吸附动画和普通拖动，不改变业务导航状态。
+const RAIL_TRANSITION_MS = 220; // 宽度、头像与导航文字共用的过渡时间，单位毫秒。
+let railTransitionTimer: ReturnType<typeof setTimeout> | undefined; // 组件拥有的唯一动画结束计时器。
+
+/** 无参数状态回调；折叠形态变化时开启短暂吸附动画，快速反向操作会覆盖上一计时器。 */
+watch(() => props.compact, () => {
+  clearTimeout(railTransitionTimer); // 反向拖动时不让旧计时器提前关闭新动画。
+  railTransitionLoading.value = true; // 同一轮渲染前启用宽度和元素位置过渡。
+  createMenu.value = null; // 头像锚点会移动，收起旧菜单以避免悬浮位置脱节。
+  /** 无参数计时回调；吸附结束恢复普通拖动的即时响应，无返回值。 */
+  railTransitionTimer = setTimeout(() => {
+    railTransitionLoading.value = false; // 只结束视觉动画，保留当前折叠状态。
+  }, RAIL_TRANSITION_MS); // 与侧栏样式的过渡时长保持一致。
+});
+
+/** 无参数卸载回调；释放动画计时器，不修改保存的侧栏宽度。 */
+onBeforeUnmount(() => {
+  clearTimeout(railTransitionTimer); // 不在已经销毁的组件上更新动画状态。
+});
+const createMenu = ref<{
+  x: number; // 菜单左侧锚点的视口横坐标，单位逻辑像素。
+  y: number; // 菜单顶部锚点的视口纵坐标，单位逻辑像素。
+  trigger: HTMLElement; // 关闭菜单后返回焦点的加号按钮。
+  keyboard: boolean; // 是否由键盘触发，决定首次打开时是否聚焦首项。
+} | null>(null); // 当前加号菜单锚点与交互来源。
 const createMenuItemList: ContextMenuEntry[] = [ // 只迁移用户指定的三个既有功能。
   {
     id: 'create-group', // 建群入口稳定编号。
@@ -95,7 +121,12 @@ function handleToggleCreateMenu(event: MouseEvent): void {
   }
   const trigger = event.currentTarget as HTMLElement; // 当前原生加号按钮，用于定位及返回焦点。
   const rect = trigger.getBoundingClientRect(); // 在紧凑模式和宽栏模式下均按真实按钮定位。
-  createMenu.value = { x: rect.right + 8, y: rect.top, trigger }; // 向按钮右侧展开，接近屏幕边界时由公共菜单修正。
+  createMenu.value = {
+    x: rect.right + 4, // 菜单紧靠小号加号右侧展开。
+    y: rect.top + 3, // 与参考菜单略向下对齐。
+    trigger, // 保留来源按钮，支持 Escape 后回焦。
+    keyboard: event.detail === 0, // 键盘触发的 click 没有鼠标点击计数。
+  }; // 保留原公共菜单的屏幕防溢出定位。
 }
 
 /** 读取统计历史入口偏好；浏览器存储不可用时沿用默认显示行为。 */
@@ -176,7 +207,11 @@ watch(() => props.isTaskStatsActive, (active) => {
 </script>
 
 <template>
-  <nav :class="['lark-app-rail', { 'is-compact': compact }]" aria-label="应用导航">
+  <nav
+    :class="['lark-app-rail', { 'is-compact': compact, 'is-resizing': resizing, 'is-transitioning': railTransitionLoading }]"
+    :style="{ '--rail-transition-duration': `${RAIL_TRANSITION_MS}ms` }"
+    aria-label="应用导航"
+  >
     <div v-if="profileName" class="rail-profile-header">
       <button
         type="button"
@@ -198,7 +233,7 @@ watch(() => props.isTaskStatsActive, (active) => {
         :aria-expanded="Boolean(createMenu)"
         @click="handleToggleCreateMenu"
       >
-        <CirclePlus :size="22" />
+        <component :is="compact ? Plus : CirclePlus" :size="18" />
       </button>
     </div>
 
@@ -387,6 +422,8 @@ watch(() => props.isTaskStatsActive, (active) => {
       :items="createMenuItemList"
       :return-focus="createMenu.trigger"
       :toggle-trigger="true"
+      :focus-on-open="createMenu.keyboard"
+      variant="rail"
       @close="createMenu = null"
     />
     <ContextMenu
