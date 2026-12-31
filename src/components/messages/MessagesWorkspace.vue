@@ -27,10 +27,13 @@ import {
   Users, // 建群与群管理图标（LAN-07/08）。
   Vibrate, // 窗口震动图标（MSG-13）。
   X, // 取消引用图标。
+  Bold, Strikethrough, Italic, Underline as UnderlineIcon, ListOrdered, List, Quote, Link as LinkIcon, Braces, // 输入框格式栏按截图排列的九个图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
 import EmojiPicker from '@/components/messages/EmojiPicker.vue'; // 独立表情面板拥有滚动分类和短期 DOM 监听。
-import EmojiText from '@/components/messages/EmojiText.vue'; // 正文只渲染本机白名单图案，不插入 HTML。
+import ChatMessageText from '@/components/messages/ChatMessageText'; // 正文按白名单节点渲染组合格式与表情，不插入 HTML。
+import ChatRichEditor from '@/components/messages/ChatRichEditor.vue'; // 输入内容以富文本直接编辑，草稿仍使用可读文本协议。
+import { isChatLink } from '@/features/lan/chatRichText'; // 链接输入边界统一校验允许的协议。
 import type { LanEmojiItem } from '@/types/emoji'; // 表情选择只接收随包元数据。
 import { formatEmojiPreview, getEmojiToken, loadCommonEmojiIds, recordEmojiUse } from '@/features/lan/emojiCatalog'; // 复用会话预览格式、本地标记和本机常用统计。
 import FileSendDialog from '@/components/messages/FileSendDialog.vue'; // 文件与目录发送前的收件人确认卡片。
@@ -51,12 +54,9 @@ import type {
   UpdateLanGroupReqParams,
 } from '@/types/lan'; // 引入共享消息与设备类型。
 import { extractPinyinInitials } from '@/features/lan/contactHelpers'; // 复用拼音首字母过滤（IN-07）。
-import {
-  parseSafeInlineSegments,
-} from '@/features/lan/messageFormatting'; // 引入安全格式渲染与表情工具（IN-05 / IN-06）。
 import type { DocItem } from '@/types/document'; // 云文档实体类型（E2E-03）。
 import type { TaskItem } from '@/types/task'; // 任务实体类型（E2E-01）。
-import { showConfirm } from '@/utils/ui/dialog'; // 退群确认弹窗。
+import { showConfirm, showPrompt } from '@/utils/ui/dialog'; // 复用退群确认与设置链接输入弹窗。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
 import { isImeKey } from '@/utils/ui/keyboard'; // 输入法选词保护工具（IN-02）。
 import { showMessage } from '@/utils/ui/message'; // 轻量消息提示。
@@ -149,8 +149,19 @@ const contextMenu = ref<{
 // 消息滚动容器引用（MSG-11）。
 const messageListRef = ref<HTMLElement | null>(null); // 用于读取与恢复 scrollTop。
 
-// 输入框 DOM 引用（用于自适应增高与聚焦）。
-const composerTextareaRef = ref<HTMLTextAreaElement | null>(null); // 绑定 textarea。
+// 富文本编辑器公开行为引用，用于插入表情、切换格式和恢复选区。
+const composerTextareaRef = ref<InstanceType<typeof ChatRichEditor> | null>(null); // 保留原有聚焦调用入口，避免业务流程依赖编辑器内部 DOM。
+const composerFormatTools = [ // 每项包含格式命令名、中文可访问标签及对应图标，顺序与截图一致。
+  { name: 'bold', label: '粗体', icon: Bold },
+  { name: 'strike', label: '删除线', icon: Strikethrough },
+  { name: 'italic', label: '斜体', icon: Italic },
+  { name: 'underline', label: '下划线', icon: UnderlineIcon },
+  { name: 'orderedList', label: '有序列表', icon: ListOrdered },
+  { name: 'bulletList', label: '无序列表', icon: List },
+  { name: 'blockquote', label: '引用', icon: Quote },
+  { name: 'link', label: '链接', icon: LinkIcon },
+  { name: 'codeBlock', label: '代码块', icon: Braces },
+];
 
 // 隐藏文件与文件夹选择输入控件（IN-08 / FILE-01 / FILE-02）。
 
@@ -236,39 +247,30 @@ const filteredMessageList = computed<LanMessage[]>(() => {
   });
 });
 
-/** 在输入框选中范围或光标处插入格式化标记（IN-05）。 */
-function applyComposerFormat(prefix: string, suffix = '', placeholder = '文本'): void {
-  const el = composerTextareaRef.value;
-  const draft = currentDraft.value;
-  if (!el) {
-    currentDraft.value = `${draft}${prefix}${placeholder}${suffix}`;
+/** name 为工具栏格式名；普通格式直接切换，链接通过统一弹窗获取地址，不再插入占位文本。 */
+async function applyComposerFormat(name: string): Promise<void> {
+  const input = composerTextareaRef.value; // 固定当前编辑器，异步弹窗后检查是否已切换会话。
+  const conversationId = props.activeConversation?.id; // 固定操作所属会话，防止把链接插入另一位联系人草稿。
+  if (!input) return; // 尚未挂载时无编辑选区可操作。
+  if (name !== 'link' || input.isActive('link')) {
+    input.toggleFormat(name); // 已有链接点击即可移除，其余格式更新当前选区及后续输入。
     return;
   }
-  const start = el.selectionStart ?? draft.length;
-  const end = el.selectionEnd ?? draft.length;
-  const selected = draft.slice(start, end) || placeholder;
-  currentDraft.value = `${draft.slice(0, start)}${prefix}${selected}${suffix}${draft.slice(end)}`;
-  el.focus();
+  const href = await showPrompt('请输入链接地址（https://、http:// 或 mailto:）', 'https://'); // 使用应用统一模态框，不调用浏览器原生 prompt。
+  if (href === null || composerTextareaRef.value !== input || props.activeConversation?.id !== conversationId) return; // 取消、离页或切换会话后丢弃结果。
+  if (!isChatLink(href.trim())) {
+    showMessage('请输入有效的网页或邮件链接', 'info'); // 不接受危险协议或空地址。
+    return;
+  }
+  input.setLink(href.trim()); // 为原选区附加链接，空选区则插入地址文字。
 }
 
 /** emoji 为面板选择的本机图案；在当前选区插入可读标记并更新常用统计，发送仍走既有纯文本协议。 */
 function handleInsertEmoji(emoji: LanEmojiItem): void {
-  const el = composerTextareaRef.value; // 固定本次操作的原输入元素。
-  const draft = currentDraft.value; // 读取父级维护的当前会话草稿。
-  const start = el?.selectionStart ?? draft.length; // 点击表情前保存的光标或选区起点。
-  const end = el?.selectionEnd ?? start; // 有选区时替换选中内容，不重复保留原文本。
   const token = getEmojiToken(emoji); // 标记保存名称，不保存 URL、图片字节或外部 HTML。
-  const caret = start + token.length; // 插入完成后应恢复的光标位置。
-  currentDraft.value = `${draft.slice(0, start)}${token}${draft.slice(end)}`; // 复用原草稿更新与发送路径。
+  composerTextareaRef.value?.insertText(token); // 在编辑器保留的选区插入表情，不破坏组合格式或撤销记录。
   commonEmojiIds.value = recordEmojiUse(emoji.id); // 本地统计更新后供下次打开面板使用。
   emojiPanelVisible.value = false; // 选择后收起面板，继续输入原会话。
-  /** 无参数 DOM 更新回调；父级草稿回显后恢复光标，输入元素已更换时不抢焦点。 */
-  void nextTick(() => {
-    if (el && composerTextareaRef.value === el) { // 切换会话或卸载后不操作旧输入。
-      el.focus(); // 继续在原输入条中编辑。
-      el.setSelectionRange(caret, caret); // 光标停在刚插入图案标记之后。
-    }
-  });
 }
 
 /** 选择或粘贴本地图片进入预览框，确认前可输入标注或取消（IN-09）。 */
@@ -634,13 +636,7 @@ async function handleLeaveActiveGroup(): Promise<void> {
 
 /** 选中 @ 提及候选人并确保只插入一个 @（IN-07）。 */
 function handleSelectMention(label: string): void {
-  const draft = currentDraft.value;
-  const cleaned = draft.endsWith('@' + mentionFilter.value)
-    ? draft.slice(0, draft.length - mentionFilter.value.length - 1)
-    : draft.endsWith('@')
-      ? draft.slice(0, -1)
-      : draft;
-  currentDraft.value = `${cleaned}@${label} `; // 插入唯一 @ 标记与空格。
+  composerTextareaRef.value?.insertMention(label, mentionFilter.value); // 在保留的真实选区插入唯一提及，不通过序列化字符串猜测光标。
   mentionVisible.value = false;
   mentionFilter.value = '';
   mentionActiveIndex.value = 0;
@@ -1499,22 +1495,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   <div v-else class="lan-bubble-text">
                     <span v-if="msg.meta.forwarded" class="lan-mini-badge" style="margin-right: 4px">转发</span>
                     <span v-if="msg.kind === 'broadcast'" class="lan-mini-badge" style="margin-right: 4px">广播</span>
-                    <template v-for="(seg, idx) in parseSafeInlineSegments(msg.content)" :key="idx">
-                      <strong v-if="seg.type === 'bold'">
-                        <EmojiText :text="seg.text" />
-                      </strong>
-                      <em v-else-if="seg.type === 'italic'">
-                        <EmojiText :text="seg.text" />
-                      </em>
-                      <del v-else-if="seg.type === 'strike'">
-                        <EmojiText :text="seg.text" />
-                      </del>
-                      <u v-else-if="seg.type === 'underline'">
-                        <EmojiText :text="seg.text" />
-                      </u>
-                      <code v-else-if="seg.type === 'code'" class="lan-inline-code">{{ seg.text }}</code>
-                      <EmojiText v-else :text="seg.text" />
-                    </template>
+                    <!-- 发送后的正文使用与输入框相同的格式规则，列表与代码围栏不会退回字面标记。 -->
+                    <ChatMessageText :text="msg.content" />
                   </div>
                   <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
                     <span v-if="msg.liked" class="lan-mini-badge">👍 已赞</span>
@@ -1592,17 +1574,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             <ActionButton type="button" class="is-primary" @click="handleConfirmSendImage">发送图片</ActionButton>
             <ActionButton type="button" @click="pendingImagePreview = null">取消</ActionButton>
           </div>
-          <!-- Aa 行内格式工具栏（IN-05） -->
-          <div v-if="formatBarVisible" class="lan-format-bar">
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('**', '**', '粗体')"><strong>B</strong></button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('*', '*', '斜体')"><em>I</em></button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('~~', '~~', '删除线')"><del>S</del></button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('__', '__', '下划线')"><u>U</u></button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('`', '`', '代码')">&lt;/&gt;</button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('- ', '', '列表项')">列表</button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('> ', '', '引用文本')">引用</button>
-            <button type="button" class="lan-tool-chip" @click="applyComposerFormat('[链接](', ')', 'https://example.com')">链接</button>
-          </div>
           <div v-if="replyingTo" class="lan-reply-bar">
             <!-- 输入区引用预览与会话摘要使用相同的无前缀格式。 -->
             <span class="lan-reply-bar-text">回复 {{ replyingTo.senderName }}：{{ formatEmojiPreview(replyingTo.preview) }}</span>
@@ -1610,19 +1581,35 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               <X :size="13" />
             </button>
           </div>
-          <!-- 默认单行：左侧直接输入，右侧仅显示已实现的操作；不添加语音或截图占位功能。 -->
-          <div class="lan-composer-toolbar">
-            <textarea
+          <!-- 富文本模式中正文占上方整行，格式工具靠左、发送工具靠右；收起 Aa 时沿用紧凑输入布局。 -->
+          <div :class="['lan-composer-toolbar', { 'has-format': formatBarVisible, 'has-content': Boolean(currentDraft.trim()) }]">
+            <ChatRichEditor
               ref="composerTextareaRef"
               v-model="currentDraft"
-              class="lan-composer-textarea lan-chat-draft"
-              :rows="composerExpanded ? 7 : 1"
+              :key="activeConversation.id"
+              class="lan-chat-draft"
               :placeholder="`发送给 ${activeConversation.title}`"
               :title="hotkeyHintText"
-              aria-label="消息内容"
               @keydown="handleComposerKeydown"
               @paste="handleComposerPaste"
             />
+            <!-- mousedown 阻止工具按钮抢走正文选区；实际命令在 click 执行，键盘点击仍可用。 -->
+            <div v-if="formatBarVisible" class="lan-format-bar" role="toolbar" aria-label="消息格式">
+              <button
+                v-for="tool in composerFormatTools"
+                :key="tool.name"
+                type="button"
+                :class="['lan-composer-icon-btn', { 'is-active': composerTextareaRef?.isActive(tool.name) }]"
+                :title="tool.label"
+                :aria-label="tool.label"
+                :aria-pressed="composerTextareaRef?.isActive(tool.name) ?? false"
+                :disabled="composerTextareaRef?.isDisabled(tool.name)"
+                @mousedown.prevent
+                @click="applyComposerFormat(tool.name)"
+              >
+                <component :is="tool.icon" :size="21" />
+              </button>
+            </div>
             <div class="lan-composer-tools">
               <input
                 ref="attachImageInputRef"
@@ -1633,9 +1620,10 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               />
               <button
                 type="button"
-                class="lan-composer-icon-btn"
+                :class="['lan-composer-icon-btn', { 'is-active': formatBarVisible }]"
                 title="开关 Aa 格式栏"
                 aria-label="格式"
+                :aria-pressed="formatBarVisible"
                 @click="formatBarVisible = !formatBarVisible"
               >
                 <span class="lan-composer-format-icon" aria-hidden="true">Aa</span>
@@ -1744,6 +1732,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               </button>
             </div>
           </div>
+          <!-- 提示放在边框之外，与截图中的右下角位置一致。 -->
+          <div v-if="formatBarVisible" class="lan-composer-hint">{{ sendHotkeyMode === 'enter' ? 'Shift + Enter 换行' : 'Ctrl + Enter 发送' }}</div>
         </footer>
       </template>
     </div>
@@ -2697,7 +2687,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 .lan-composer-toolbar > .lan-chat-draft { /* 仅修改聊天输入，不影响群发和广播弹窗复用的 textarea。 */
   flex: 1 1 160px; /* 正常窗口占满工具栏左侧，窄窗口保留可输入空间后自然换行。 */
   min-width: 0; /* 长文本不能把右侧工具推出外框。 */
-  min-height: 32px; /* 默认与工具栏图标在同一行垂直居中。 */
+  min-height: 32px; /* 收起格式栏时与右侧操作按钮垂直居中。 */
   padding: 5px 0; /* 复用外框留白，不绘制第二层输入框。 */
   border: none; /* 整体边框由父级圆角条负责。 */
   border-radius: 0; /* 去掉内层圆角，避免双重边框感。 */
@@ -2777,6 +2767,85 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
+}
+
+/* 格式模式：正文占据上方整行，底部左侧格式工具与右侧发送工具共用同一圆角外框。 */
+.lan-composer-toolbar.has-format {
+  padding: 10px 12px 12px; /* 对齐截图中正文、工具与边框的留白。 */
+  gap: 8px 12px; /* 正文与工具栏相隔 8 像素，两组工具间保留 12 像素。 */
+  border-radius: 10px; /* 与截图的轻量圆角一致。 */
+}
+.lan-composer-toolbar.has-format > .lan-chat-draft {
+  flex: 1 0 100%; /* 强制正文独占第一行，避免文字与格式按钮混排。 */
+  padding: 0; /* 编辑内容自身负责内边距，避免两层叠加。 */
+}
+.lan-composer-toolbar:focus-within {
+  border-color: var(--text-muted); /* 聚焦后边框轻微加深，保持截图中的中性外观。 */
+}
+.lan-composer-toolbar:not(.has-format) :deep(.lan-rich-input) {
+  min-height: 28px; /* Aa 收起时恢复紧凑编辑高度。 */
+  padding: 3px 0; /* 与右侧工具保持同一行的垂直节奏。 */
+}
+.lan-composer.is-expanded :deep(.lan-rich-input) {
+  min-height: 154px; /* 展开长文时至少提供七行正文编辑空间。 */
+}
+.lan-composer-toolbar.has-format .lan-composer-icon-btn {
+  width: 30px; /* 格式模式中增大点击热区，保持线性图标清晰。 */
+  height: 30px; /* 各按钮以 30 像素正方形对齐。 */
+  border-radius: 6px; /* 选中态蓝色背景使用截图中的圆角。 */
+}
+.lan-composer-icon-btn.is-active {
+  color: var(--brand-primary); /* 当前文字样式与 Aa 开关显示蓝色。 */
+  background: var(--bg-active); /* 浅蓝底表示格式已开启，与普通悬停区分。 */
+}
+.lan-composer-icon-btn:disabled {
+  color: var(--text-muted); /* 代码块里不可用的普通样式弱化显示。 */
+  opacity: 0.5; /* 禁用状态依然保留图标位置与辨识度。 */
+  cursor: default; /* 禁用按钮不显示可操作指针。 */
+}
+.lan-composer-toolbar.has-content .lan-send-btn,
+.lan-composer-toolbar.has-content .lan-send-mode-btn {
+  background: var(--bg-active); /* 有正文时发送和下拉箭头组成同一浅蓝按钮组。 */
+  color: var(--brand-primary); /* 两个操作共用品牌蓝，发送入口更容易辨认。 */
+}
+.lan-composer-toolbar.has-content .lan-send-btn {
+  border-radius: 6px 0 0 6px; /* 左侧按钮只保留外侧圆角。 */
+}
+.lan-composer-toolbar.has-content .lan-send-mode-btn {
+  margin-left: -4px; /* 抵消工具栏间距，让两个按钮连接。 */
+  border-radius: 0 6px 6px 0; /* 下拉箭头只保留右侧圆角。 */
+  width: 24px; /* 箭头热区窄于发送图标，维持截图中的比例。 */
+}
+.lan-composer-hint {
+  text-align: right; /* 换行提示位于外框右下角。 */
+  color: var(--text-muted); /* 辅助说明不抢正文与工具焦点。 */
+  font-size: 11px; /* 比正文小一级，避免增加输入框视觉负担。 */
+  line-height: 16px; /* 控制提示总高度，保留聊天记录可视空间。 */
+}
+.lan-bubble-text :deep(.lan-rich-message p) {
+  margin: 0; /* 聊天段落依靠真实换行，不叠加浏览器默认段间距。 */
+}
+.lan-bubble-text :deep(.lan-rich-message ul),
+.lan-bubble-text :deep(.lan-rich-message ol) {
+  margin: 2px 0; /* 项目列表与上下文保留轻量间隔。 */
+  padding-left: 24px; /* 为列表项目符号和序号预留空间。 */
+}
+.lan-bubble-text :deep(.lan-rich-message blockquote) {
+  margin: 4px 0; /* 引用在聊天气泡内保持紧凑。 */
+  padding-left: 10px; /* 正文与引用竖线相隔 10 像素。 */
+  border-left: 3px solid var(--text-muted); /* 使用主题颜色区分引用内容。 */
+}
+.lan-bubble-text :deep(.lan-message-codeblock) {
+  margin: 6px 0; /* 独立代码块上下保留 6 像素空隙。 */
+  padding: 10px 12px; /* 代码内容与卡片边缘保持可读间距。 */
+  border-radius: 8px; /* 与输入区代码卡片的圆角保持一致。 */
+  background: var(--bg-code); /* 通过独立背景区分字面代码。 */
+  white-space: pre-wrap; /* 代码换行和缩进保持原样，长行在气泡内折行。 */
+  overflow-wrap: anywhere; /* 长代码标识符不撑开消息列。 */
+}
+.lan-bubble-text :deep(.lan-rich-message a) {
+  color: var(--brand-primary); /* 链接正文使用主题强调色。 */
+  text-decoration: underline; /* 使用下划线提供额外链接提示。 */
 }
 
 .lan-img-card {
