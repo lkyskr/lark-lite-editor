@@ -829,12 +829,12 @@ const lastDocsSubView = ref<'home' | 'editor' | 'trash'>('home'); // 默认回�
  */
 function syncDocumentWindowTitle(): void {
   const titleMap: Record<AppModuleKey, string> = { // 六大模块中文标题映射。
-    messages: '消息 - LarkLite', // 消息模块标题。
-    contacts: '通讯录 - LarkLite', // 通讯录模块标题。
-    files: '文件 - LarkLite', // 文件模块标题。
-    docs: activeView.value === 'editor' && activeDoc.value?.title ? `${activeDoc.value.title} - 云文档 - LarkLite` : '云文档 - LarkLite', // 云文档模块标题。
-    tasks: '任务 - LarkLite', // 任务模块标题。
-    settings: '设置 - LarkLite', // 设置模块标题。
+    messages: '消息 - 飞笺 · FlyNote', // 消息模块标题。
+    contacts: '通讯录 - 飞笺 · FlyNote', // 通讯录模块标题。
+    files: '文件 - 飞笺 · FlyNote', // 文件模块标题。
+    docs: activeView.value === 'editor' && activeDoc.value?.title ? `${activeDoc.value.title} - 云文档 - 飞笺 · FlyNote` : '云文档 - 飞笺 · FlyNote', // 云文档模块标题。
+    tasks: '任务 - 飞笺 · FlyNote', // 任务模块标题。
+    settings: '设置 - 飞笺 · FlyNote', // 设置模块标题。
   };
   document.title = titleMap[activeModule.value]; // 更新浏览器窗口标题。
 }

@@ -1,7 +1,7 @@
 /** Electron Builder 配置；只收录构建程序目录并输出未打包程序目录，由组装脚本整理为 T02 便携结构。 */
 module.exports = { // 导出供 electron-builder CLI 读取的构建配置。
-  appId: 'local.lark-lite.editor', // 稳定应用标识，用于单实例与系统识别。
-  productName: 'LarkLite', // 可执行文件与分发包的简洁可读名称。
+  appId: 'local.flynote.desktop', // 稳定应用标识，用于单实例与系统识别。
+  productName: 'FlyNote', // 可执行文件与分发包的简洁可读名称（对应飞笺 · FlyNote）。
   directories: { // 显式隔离程序输入与发布输出。
     app: '.desktop-build', // 仅包含生成的主进程、便携路径模块、后端和前端。
     output: 'release', // 分发包输出目录，不纳入 Git。

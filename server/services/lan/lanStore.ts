@@ -76,7 +76,7 @@ export function migrateLanSchema(db: DatabaseSync): void {
  */
 function createDefaultLanSettings(): LanSettings {
   const userName = os.userInfo().username || os.hostname() || '本机用户'; // 使用系统用户名或主机名作为初始显示名。
-  const defaultSaveDir = path.join(os.homedir(), 'Downloads', 'LarkLite'); // 默认文件接收目录。
+  const defaultSaveDir = path.join(os.homedir(), 'Downloads', 'FlyNote'); // 默认文件接收目录。
   return { // 返回完整默认配置。
     deviceId: `dev_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`, // 生成 16 位稳定设备编号。
     displayName: userName, // 初始姓名。

@@ -375,8 +375,8 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
   <aside v-if="isOpen" class="lark-sidebar">
     <div class="sidebar-brand">
       <div class="brand-title">
-        <span class="brand-logo"><FileText :size="16" /></span>
-        <span>LarkLite</span>
+        <span class="brand-logo"><img src="/favicon.svg" alt="飞笺图标" width="20" height="20" style="display: block; border-radius: 5px;" /></span>
+        <span>飞笺 · FlyNote</span>
       </div>
       <div class="sidebar-brand-actions">
         <button type="button" class="sidebar-new-btn" title="新建文件夹" @click="emit('create-folder', null)">
