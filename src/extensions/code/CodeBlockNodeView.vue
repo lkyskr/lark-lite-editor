@@ -196,7 +196,8 @@ function handleSelectLanguage(value: string): void { // 定义切换语言函数
           @click="props.updateAttributes({ autoWrap: !autoWrap })"
         >
           <WrapText :size="13" />
-          <span>自动换行</span>
+          <!-- 文案表示点击后的动作，开启换行时与聊天截图一致显示“取消换行”。 -->
+          <span>{{ autoWrap ? '取消换行' : '自动换行' }}</span>
         </button>
 
         <span class="codeblock-tool-divider" />
