@@ -1,4 +1,4 @@
-/** 文件中心共享选择的真实浏览器组件回归；仅模拟宿主摘要和发布接口，不访问用户目录。 */
+/** 文件中心共享选择的真实浏览器组件回归；按 .browser.ts 归入 DOM 类型检查，不访问用户目录。 */
 import { createApp, h, nextTick } from 'vue'; // 挂载生产组件并等待 DOM 更新。
 import FilesWorkspace from '@/components/files/FilesWorkspace.vue'; // 验证实际表单及生命周期。
 import type { CreateLanShareReqParams } from '@/types/lan'; // 发布接口使用生产契约。

@@ -9,7 +9,7 @@ import { browserAvailable, runBrowserFixture } from './browserHarness'; // 使�
 test('文件中心共享通过选择文件或目录发布', {
   skip: browserAvailable ? false : '未找到 Chromium 浏览器', // 缺少本地浏览器时明确报告未验证。
 }, async () => {
-  await runBrowserFixture('tests/lan-share-selection.fixture.ts'); // 编译并运行生产组件，不复制模板实现。
+  await runBrowserFixture('tests/lan-share-selection.browser.ts'); // 编译并运行生产组件，不复制模板实现。
 });
 
 /** 无参数测试回调；验证采样单位与停止、恢复边界，测试桩随用例自动恢复。 */
