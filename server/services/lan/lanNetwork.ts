@@ -4,7 +4,7 @@ import dgram, { type Socket } from 'node:dgram'; // 引入原生 UDP 套接字�
 import os from 'node:os'; // 引入系统网卡与主机信息读取工具。
 import type { LanDiagnosticsResInfo, LanNetworkInterface, LanOnlineStatus } from '../../../src/types/lan'; // 引入共享局域网类型。
 import { log } from '../../logger'; // 引入脱敏日志记录器。
-import { getLanSettings, listLanDevices, markStaleDevicesOffline, upsertDiscoveredDevice } from './lanStore'; // 引入设置与设备存储。
+import { APP_VERSION, getLanSettings, listLanDevices, markStaleDevicesOffline, upsertDiscoveredDevice } from './lanStore'; // 引入应用版本号、设置与设备存储。
 import { flushWaitingMessagesForDevice } from './lanMessages'; // 对端重新上线时解除离线等待消息标记（LAN-05）。
 import { freezeTransfersForOfflinePeer, resumeTransfersForOnlinePeer } from './lanTransfers'; // 对端重新上线时恢复等待上线的文件传输任务（FILE-07）。
 
@@ -131,7 +131,7 @@ function buildDiscoveryPacket(type: 'discover' | 'announce'): Buffer {
     displayName: settings.displayName, // 显示姓名。
     department: settings.department, // 所属部门。
     hostname: os.hostname(), // 主机名。
-    appVersion: '1.0.0', // 当前应用版本。
+    appVersion: APP_VERSION, // 随 package.json 自动同步的当前应用版本。
     port: peerPort, // 服务端口。
     status: settings.status, // 当前状态。
   };

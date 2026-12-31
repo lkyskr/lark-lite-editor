@@ -15,6 +15,9 @@ await build({ // 打包后端运行时；Node 内置 SQLite 由 Electron 提供�
   platform: 'node', // 保持 Node 内置模块为运行时导入。
   format: 'cjs', // 与 Electron 主进程入口格式一致。
   target: 'node22', // 不使用超出内置 Node 22 的编译语法。
+  define: { // 在构建期注入与 package.json 一致的应用版本号，避免运行时硬编码。
+    'process.env.LARK_APP_VERSION': JSON.stringify(packageInfo.version), // 供局域网发现广播等模块读取。
+  },
 });
 await cp(path.join(projectRoot, 'dist'), path.join(outputDirectory, 'client'), { recursive: true }); // 复制已通过检查的前端产物。
 await cp(path.join(projectRoot, 'desktop/main.cjs'), path.join(outputDirectory, 'main.cjs')); // 复制主进程启动入口。

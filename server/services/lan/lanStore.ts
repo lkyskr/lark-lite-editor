@@ -1,5 +1,6 @@
 /** 局域网工作台设置与设备通讯录的 SQLite 持久化、去重与校验服务（SET-01~06 / LAN-01~05）。 */
 import crypto from 'node:crypto'; // 生成稳定本机设备编号。
+import fs from 'node:fs'; // 源码运行期读取根 package.json 版本号。
 import os from 'node:os'; // 读取默认主机名与用户目录。
 import path from 'node:path'; // 构造默认文件接收目录路径。
 import type { DatabaseSync } from 'node:sqlite'; // 引入原生 SQLite 连接类型。
@@ -20,6 +21,37 @@ const SETTINGS_KEY = 'lan_settings_v1'; // 持久化整份局域网配置的键�
 
 /** 本机局域网对端收件服务的默认 TCP 端口（与 lanPeer 保持一致）。 */
 export const DEFAULT_LAN_PEER_PORT = Number(process.env.LARK_LAN_TCP_PORT || 41235); // 避免手动跨网段设备默认填错为管理端口 3001。
+
+/** 解析当前应用版本号：优先使用构建期注入值，其次向上查找 package.json 中的 version 字段。 */
+function resolveAppVersion(): string {
+  const injected = process.env.LARK_APP_VERSION || process.env.npm_package_version; // 优先读取构建注入或 npm 运行环境版本号。
+  if (injected && injected.trim()) { // 存在非空环境变量时直接返回。
+    return injected.trim(); // 保持与发布清单完全一致。
+  }
+  let dir = process.cwd(); // 源码运行期从项目根目录起逐级查找 package.json。
+  for (let depth = 0; depth < 5; depth += 1) { // 最多向上查找五层目录。
+    const pkgPath = path.join(dir, 'package.json'); // 拼接候选清单路径。
+    if (fs.existsSync(pkgPath)) { // 命中清单文件时解析版本号。
+      try { // 容错解析 JSON，避免异常阻断启动。
+        const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: unknown }; // 读取 version 字段。
+        if (typeof parsed.version === 'string' && parsed.version.trim()) { // 校验非空字符串。
+          return parsed.version.trim(); // 返回项目真实版本号。
+        }
+      } catch { // 忽略格式异常继续向上查找。
+        // 静默跳过损坏文件。
+      }
+    }
+    const parent = path.dirname(dir); // 移动到上级目录。
+    if (parent === dir) { // 已达磁盘根目录时终止。
+      break; // 结束查找。
+    }
+    dir = parent; // 更新当前查找目录。
+  }
+  return '0.0.0'; // 极端兜底版本号。
+}
+
+/** 当前应用统一版本号（随根目录 package.json 自动同步）。 */
+export const APP_VERSION = resolveAppVersion(); // 供局域网发现广播与默认字段共用。
 
 /** 允许的本机在线状态集合。 */
 const VALID_SELF_STATUS_SET = new Set<LanSelfStatus>(['online', 'busy', 'invisible']); // 合法本机状态。
@@ -54,7 +86,7 @@ export function migrateLanSchema(db: DatabaseSync): void {
       department TEXT NOT NULL DEFAULT '默认部门',
       local_group TEXT NOT NULL DEFAULT '',
       hostname TEXT NOT NULL DEFAULT '',
-      app_version TEXT NOT NULL DEFAULT '1.0.0',
+      app_version TEXT NOT NULL DEFAULT '',
       ip TEXT NOT NULL,
       port INTEGER NOT NULL DEFAULT 3001,
       status TEXT NOT NULL DEFAULT 'online',
@@ -301,7 +333,7 @@ function mapLanDeviceRow(row: Record<string, unknown>): LanDevice {
     department: String(row.department ?? '默认部门'), // 远端部门。
     localGroup: String(row.local_group ?? ''), // 本机自定义分组。
     hostname: String(row.hostname ?? ''), // 主机名。
-    appVersion: String(row.app_version ?? '1.0.0'), // 应用版本。
+    appVersion: String(row.app_version ?? ''), // 应用版本。
     ip: String(row.ip ?? ''), // IPv4 地址。
     port: Number(row.port ?? 3001), // 端口号。
     status, // 在线状态。
@@ -391,7 +423,7 @@ export function upsertDiscoveredDevice(input: {
       department: input.department?.trim() || inherited?.department || '默认部门', // 部门。
       localGroup: inherited?.localGroup ?? '', // 继承本地分组。
       hostname: input.hostname?.trim() || '', // 主机名。
-      appVersion: input.appVersion?.trim() || '1.0.0', // 版本号。
+      appVersion: input.appVersion?.trim() || '未知', // 对端未上报版本时标为未知而非写死旧版本号。
       ip: input.ip, // IP 地址。
       port: input.port ?? DEFAULT_LAN_PEER_PORT, // 端口默认对齐对端收件服务端口。
       status: input.status ?? 'online', // 状态。
