@@ -134,6 +134,44 @@ async function handleAddManualLanDevice(
 
 // 局域网消息与会话状态管理器（阶段 C）。
 const lanMessages = useLanMessages(); // 初始化会话与消息管理 Hook。
+const nudgeMessageId = ref(''); // 已定位且待播放一次动画的实时震动编号，组件播放后立即消费。
+let latestNudgeMessageId = ''; // 最新实时提醒的处理令牌，隔离切页和网络请求期间的旧响应。
+let stopReceivedNudge: (() => void) | undefined; // 工作区拥有的桌面震动订阅，卸载时解绑。
+
+/** payload 为桌面宿主收到的新震动目标；唤起后的页面定位与动画交给工作区，失败提示且不丢弃未保存文档。 */
+async function handleReceivedNudge(payload: DesktopNudgePayload): Promise<void> {
+  if (lanSettings.value?.allowWindowNudge === false) { // 再次尊重当前已加载的接收偏好。
+    return; // 已禁用时不跳转或播放动画。
+  }
+  latestNudgeMessageId = payload.messageId; // 新提醒覆盖旧的在途定位，最终展示最近收件会话。
+  try { // 复用普通模块切换和消息读取，保持现有保存边界。
+    await handleSwitchAppModule('messages'); // 文档保存失败时原方法会阻止离开，避免为提醒丢失编辑。
+    if (latestNudgeMessageId !== payload.messageId) { // 等待保存期间可能收到更晚的提醒。
+      return; // 过期处理不得定位到旧发送人。
+    }
+    if (activeView.value !== 'messages') { // 保存或冲突尚未解决，不能强制覆盖视图。
+      showMessage('收到震动提醒，请先处理文档保存问题后打开消息', 'info'); // 窗口已唤起，明确说明不能自动切页的原因。
+      return; // 保留当前文档与草稿。
+    }
+    await lanMessages.refreshConversations(); // 接收方可能首次与该设备聊天，先同步刚创建的会话。
+    if (latestNudgeMessageId !== payload.messageId) { // 会话刷新期间有新目标则停止旧定位。
+      return; // 不干扰最新提醒。
+    }
+    await lanMessages.selectConversation(payload.conversationId, payload.messageId); // 打开对应发送人并滚动高亮该条震动消息。
+    if (latestNudgeMessageId === payload.messageId && lanMessages.activeConversationId.value === payload.conversationId) { // 仅当前仍有效的目标允许播放。
+      nudgeMessageId.value = payload.messageId; // 即使消息组件尚未异步挂载，也能在挂载后消费这一次提醒。
+    }
+  } catch { // 宿主事件回调不能产生未处理的 Promise 拒绝。
+    showMessage('收到震动提醒，但自动定位失败，请打开消息查看', 'error'); // 提供可操作的失败提示。
+  }
+}
+
+/** id 为组件已经处理的震动编号；无返回值，只消费相同目标，避免页面再次挂载重播历史。 */
+function handleNudgeHandled(id: string): void {
+  if (nudgeMessageId.value === id) { // 旧组件的完成回调不能清除新的提醒。
+    nudgeMessageId.value = ''; // 播放请求是一次性的，不随页面切换保留。
+  }
+}
 
 // 局域网文件直传队列管理器（阶段 D，与聊天文件卡片共用同一 transferId）。
 const lanTransfers = useLanTransfers((conversationId) => { // 发起新文件传输后同步刷新会话列表与当前聊天流。
@@ -1199,10 +1237,15 @@ onMounted(async () => {
   } finally { // 结束首屏加载遮罩。
     initialLoading.value = false; // 允许渲染主工作区或错误屏。
   }
+  if (!loadError.value) { // 只有工作区初始化成功后才声明可以处理实时提醒。
+    stopReceivedNudge = window.larkDesktop?.onReceivedNudge(handleReceivedNudge); // 注册跨页面监听，宿主会补发启动期间暂存的最新提醒。
+  }
 });
 
 // 卸载前释放全部事件监听、定时器、提醒调度器、导入监听及保存队列。
 onBeforeUnmount(() => {
+  stopReceivedNudge?.(); // 释放工作区的桌面震动监听，不依赖消息页面是否挂载。
+  latestNudgeMessageId = ''; // 使卸载前在途的会话定位失效。
   stopPaneResize(); // 卸载前清理可能残留的侧栏拖拽全局监听。
   narrowQuery.removeEventListener('change', handleViewportChange); // 释放媒体查询监听。
   documentImport.dispose(); // 释放文件拖拽监听并隔离未完成导入。
@@ -1382,6 +1425,8 @@ onBeforeUnmount(() => {
         :draft-map="lanMessages.draftMap.value"
         :scroll-top-map="lanMessages.scrollTopMap.value"
         :highlight-message-id="lanMessages.highlightMessageId.value"
+        :nudge-message-id="nudgeMessageId"
+        @nudge-handled="handleNudgeHandled"
         :device-list="lanDeviceList"
         :transfer-map="lanTransfers.transferMap.value"
         :transfer-speed-map="lanTransfers.transferSpeedMap.value"

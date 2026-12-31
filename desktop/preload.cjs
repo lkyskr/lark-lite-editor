@@ -72,6 +72,21 @@ contextBridge.exposeInMainWorld('larkDesktop', Object.freeze({ // 冻结导出�
     return ipcRenderer.invoke('desktop:reveal-transfer', id); // 只传任务编号，禁止页面向系统传入任意路径。
   },
   isDesktop: true, // 显式标识当前运行于 Electron 桌面宿主内。
+  /** listener 接收实时震动的会话与消息编号；返回解绑函数，注册后声明工作区就绪，不重放数据库历史。 */
+  onReceivedNudge(listener) {
+    /** _event 为宿主事件，payload 为定位载荷；校验两个编号后通知业务层，无返回值。 */
+    const receive = (_event, payload) => {
+      if (!payload || typeof payload.conversationId !== 'string' || typeof payload.messageId !== 'string') { // IPC 边界拒绝不完整定位载荷。
+        return; // 不让非法事件触发页面切换。
+      }
+      listener({ conversationId: payload.conversationId, messageId: payload.messageId }); // 仅暴露定位编号，不暴露 Electron 事件对象。
+    };
+    ipcRenderer.on('desktop:received-nudge', receive); // 必须先监听，避免就绪握手后的即时补发丢失。
+    ipcRenderer.send('desktop:nudge-ready'); // 工作区完成初始化后主动声明可以处理提醒。
+    return () => { // 无参数清理回调，组件卸载时停止接收。
+      ipcRenderer.removeListener('desktop:received-nudge', receive); // 仅移除本次订阅回调。
+    };
+  },
 
   /**
    * 请求主进程弹出 Windows 系统级任务通知。

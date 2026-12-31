@@ -9,6 +9,7 @@ export { closeDatabase } from './db'; // 供桌面宿主在请求结束后复用
 export { authorizeSource, releaseSources } from './services/lan/lanSources'; // 主进程内部调用，HTTP 不接收原路径。
 export { stopFileTransfers } from './services/lan/lanFileTransport'; // 关库前等待流退出。
 export { getCompletedTransferLocation } from './services/lan/lanTransfers'; // 仅供桌面宿主按任务编号定位已完成文件，不暴露 HTTP 路径接口。
+export { onReceivedNudge } from './services/lan/lanPeer'; // 宿主订阅已提交的新震动，跨页面唤起不依赖渲染端轮询。
 import { stopFileTransfers } from './services/lan/lanFileTransport'; // 命令行退出也须等待独立服务流关闭。
 import { log } from './logger'; // 记录启动和退出事件。
 import { startBackupSchedule } from './services/storage/backupSchedule'; // 监听成功后启动备份调度。

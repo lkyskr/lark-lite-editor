@@ -12,6 +12,15 @@ export const peerPort = Number(process.env.LARK_LAN_TCP_PORT || 41235); // 本�
 let listener: Server | undefined; // 当前唯一的局域网接收服务。
 let timer: ReturnType<typeof setInterval> | undefined; // 服务停止时清理轮询。
 const busy = new Set<string>(); // 正在等待回执的任务编号，避免重入。
+const nudgeListeners = new Set<(message: LanMessage) => void>(); // 仅通知当前进程内的桌面宿主，不重放数据库历史。
+
+/** listener 接收首次提交的对端震动消息；返回取消订阅函数，无历史重放；回调异常不会影响投递回执。 */
+export function onReceivedNudge(listener: (message: LanMessage) => void): () => void {
+  nudgeListeners.add(listener); // 宿主在启动接收服务前登记，避免漏掉启动期间的实时提醒。
+  return () => { // 无参数清理回调，宿主退出时解除订阅。
+    nudgeListeners.delete(listener); // 不影响其它订阅者或发现服务重启。
+  };
+}
 
 /** 不可重试的对端投递错误（如端口不可用或对端明确返回 4xx 拒绝），用于及时终止死循环重试。 */
 class PermanentDeliveryError extends Error {
@@ -63,7 +72,7 @@ export function startPeerService(address: string): void {
         res.sendStatus(400); // 拒绝非法图片。
         return; // 不插入记录。
       }
-      receivePeerMessage({ // 通过既有唯一编号实现去重。
+      const received = receivePeerMessage({ // 通过既有唯一编号实现去重，返回时事务已经提交。
         id: message.id, // 回执复用发送端消息编号。
         senderDeviceId: peer.deviceId, // 设备身份以发现记录为准。
         senderName: peer.displayName, // 不接受自定义第三方发送人。
@@ -72,6 +81,15 @@ export function startPeerService(address: string): void {
         content: message.content, // 仅作为文本展示。
         meta: message.meta, // 保留图片、引用和转发摘要。
       });
+      if (!received.duplicate && received.message.kind === 'nudge' && self.allowWindowNudge) { // 只处理本机允许的首次接收，重试回执不再次唤醒。
+        for (const notify of nudgeListeners) { // notify 为当前进程登记的宿主回调。
+          try { // 界面通知故障不能让已提交消息重复投递。
+            notify(received.message); // 使用本机落库后的会话和消息编号。
+          } catch { // 不把桌面通知异常当作消息失败。
+            log('error', '震动提醒通知失败'); // 固定日志，不包含消息正文或用户资料。
+          }
+        }
+      }
       res.json({ id: message.id }); // 事务完成后才确认送达。
     } catch { // 非法内容或本机磁盘错误均不得回执成功。
       res.sendStatus(422); // 通知对方本次未接收。

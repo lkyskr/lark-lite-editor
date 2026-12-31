@@ -36,6 +36,9 @@ process.env.LARK_CLIENT_DIR = path.join(__dirname, 'client'); // 只提供随应
 
 let localServer = null; // 当前内置服务句柄，仅启动成功后赋值。
 let mainWindow = null; // 当前主窗口句柄，用于重复启动、托盘恢复与点击通知唤醒。
+let pendingNudge = null; // 页面尚未就绪时暂存最新震动的 conversationId/messageId，只保留当前运行期间收到的实时提醒。
+let nudgeRendererReady = false; // 工作区注册全局监听后才投递，页面重载时重新握手。
+let stopNudgeSubscription = null; // 当前桌面宿主拥有的服务订阅，退出时解除。
 let appTray = null; // 系统托盘实例句柄，负责关窗后后台常驻与托盘菜单交互。
 let appIcon = null; // 复用的应用与托盘图标对象。
 let isQuitting = false; // 标记用户是否明确选择彻底退出，用于区分“关窗隐藏到托盘”与“真正退出”。
@@ -107,6 +110,17 @@ function restoreAndFocusMainWindow(taskFocusPayload = null) {
   if (taskFocusPayload?.taskId && !mainWindow.webContents.isDestroyed()) { // 携带任务 ID 时通知前端定位。
     mainWindow.webContents.send(CHANNEL_FOCUS_TASK, taskFocusPayload); // 派发任务定位事件。
   }
+}
+
+/** 无参数；将本次运行中待处理的最新震动交给已就绪工作区，并恢复聚焦窗口；无返回值，不读取历史。 */
+function deliverPendingNudge() {
+  if (!pendingNudge || !nudgeRendererReady || !mainWindow || mainWindow.isDestroyed()) { // 启动或重载期间等待工作区完成订阅。
+    return; // 保留最新实时提醒，避免事件发送给尚未监听的页面。
+  }
+  const payload = pendingNudge; // 取走最新的会话编号和消息编号。
+  pendingNudge = null; // 发送前消费，避免重复就绪事件重放同一提醒。
+  restoreAndFocusMainWindow(); // 复用托盘、最小化和后台窗口的现有唤起逻辑。
+  mainWindow.webContents.send('desktop:received-nudge', payload); // 不传正文或磁盘路径，由前端读取真实会话。
 }
 
 /**
@@ -286,7 +300,12 @@ async function startDesktop() {
     appIcon = loadAppIcon(); // 加载应用图标供窗口、托盘与通知复用。
     registerDesktopIpcHandlers(); // 注册渲染进程通信接口。
 
-    const { startServer } = require('./server.cjs'); // 在环境配置完成后加载内置后端。
+    const { startServer, onReceivedNudge } = require('./server.cjs'); // 在环境配置完成后加载同一内置服务实例及实时震动订阅。
+    /** message 为首次落库且本机允许接收的对端震动；无返回值，暂存目标并尝试唤起已就绪界面。 */
+    stopNudgeSubscription = onReceivedNudge((message) => {
+      pendingNudge = { conversationId: message.conversationId, messageId: message.id }; // 只保留定位所需的两个稳定编号。
+      deliverPendingNudge(); // 页面未就绪时由后续握手补发，已就绪时立即恢复窗口。
+    });
     localServer = await startServer(); // 初始化数据库并获得服务句柄。
     if (!localServer.listening) { // 若异步初始化期间已完成监听，则无需再次等待事件。
       await once(localServer, 'listening'); // 端口占用会拒绝等待，禁止连接其他进程的资料库。
@@ -340,6 +359,17 @@ async function startDesktop() {
       },
     });
     mainWindow.setMenuBarVisibility(false); // 隐藏默认开发菜单。
+    /** 无参数加载事件回调；页面刷新后需重新注册全局监听，避免丢失启动期间的震动。 */
+    mainWindow.webContents.on('did-start-loading', () => {
+      nudgeRendererReady = false; // 新页面完成初始化后再消费待处理提醒。
+    });
+    /** event 为就绪消息来源；只接受当前可信主页面，无返回值，补发实时暂存提醒。 */
+    ipcMain.on('desktop:nudge-ready', (event) => {
+      if (isFileSender(event)) { // 不接受其它窗口或外部页面的就绪声明。
+        nudgeRendererReady = true; // 工作区监听已经安装。
+        deliverPendingNudge(); // 消费启动或重载期间的最新实时震动。
+      }
+    });
     if (localLanTest) { // 仅测试实例需要并排布局和明确的标题。
       const area = screen.getPrimaryDisplay().workArea; // 主显示器可用区域，保留系统任务栏。
       const width = Math.floor(area.width / 2); // 每个窗口占可用区域的一半。
@@ -484,6 +514,9 @@ app.on('second-instance', () => {
 
 /** event 为退出事件；标记退出状态、销毁托盘、等待在途 HTTP 请求完成，再关闭数据库，无返回值。 */
 app.on('before-quit', (event) => {
+  stopNudgeSubscription?.(); // 退出后不再接收新的唤起请求。
+  stopNudgeSubscription = null; // 释放订阅句柄，重复退出不会再次清理。
+  pendingNudge = null; // 正常退出丢弃内存提醒，重启不重播历史。
   isQuitting = true; // 无论来自托盘菜单还是系统关机，均放行窗口关闭。
   if (appTray && !appTray.isDestroyed()) { // 退出时销毁系统托盘图标防止任务栏残留幽灵图标。
     appTray.destroy(); // 销毁托盘图标。
@@ -505,10 +538,25 @@ app.on('before-quit', (event) => {
 });
 
 if (localLanTest) { // 子进程 IPC 仅在显式测试模式下接收启动器退出请求。
-  /** message 为启动器消息；只识别固定退出指令，无返回值，不执行任意操作。 */
+  /** message 为启动器消息；仅支持固定退出指令和本测试窗口的状态验收，无返回值，不操作其它实例或任意资源。 */
   process.on('message', (message) => {
-    if (message === 'lan-test:quit') { // 拒绝其他 IPC 内容。
+    if (message === 'lan-test:quit') { // 固定退出指令仍走已有正常清理流程。
       app.quit(); // 复用等待文件流关闭的退出流程。
+    }
+    if (message?.type === 'lan-test:window' && ['state', 'hide', 'minimize'].includes(message.action) && mainWindow && !mainWindow.isDestroyed()) { // 仅显式测试子进程的父进程通道能控制测试窗口。
+      if (message.action === 'hide') { // 模拟正式版关闭到托盘，不退出测试实例。
+        mainWindow.hide(); // 只隐藏当前测试子进程自己的窗口。
+      }
+      if (message.action === 'minimize') { // 模拟用户把接收窗口最小化。
+        mainWindow.minimize(); // 使用原生窗口状态，而非伪造页面可见性。
+      }
+      process.send?.({ // 仅回传本窗口状态供真实验收，不暴露页面或网络管理接口。
+        type: 'lan-test:window-state', // 固定测试响应类型。
+        requestId: message.requestId, // 关联当前父进程的观察请求。
+        visible: mainWindow.isVisible(), // 是否真正恢复为系统可见窗口。
+        minimized: mainWindow.isMinimized(), // 是否仍在任务栏最小化。
+        focused: mainWindow.isFocused(), // 是否获得系统焦点，供实测记录。
+      });
     }
   });
 }

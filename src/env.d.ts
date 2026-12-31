@@ -22,6 +22,8 @@ interface DesktopFocusTaskPayload { // 点击通知定位任务载荷接口
  * Electron 预加载脚本通过 contextBridge 暴露的受限桌面能力接口
  */
 interface LarkDesktopBridge { // 桌面桥接接口
+  /** listener 接收本次运行中新到的震动定位目标；返回解绑函数，不重放历史。 */
+  onReceivedNudge: (listener: (payload: DesktopNudgePayload) => void) => () => void;
   /** 无参数，返回文件授权摘要，取消为空数组。 */
   chooseFilesForSend: () => Promise<DesktopAuthorizedItem[]>;
   /** 无参数，返回目录授权摘要，取消为空数组。 */
@@ -52,4 +54,10 @@ interface DesktopAuthorizedItem {
   name: string; // 展示名称。
   totalBytes: number; // 可信总字节数。
   isFolder: boolean; // 是否目录。
+}
+
+/** 桌面宿主发送的实时震动定位载荷，所有编号来自本机已提交的接收消息。 */
+interface DesktopNudgePayload {
+  conversationId: string; // 应自动打开的本机私聊会话编号。
+  messageId: string; // 应定位并播放一次震动的消息编号。
 }

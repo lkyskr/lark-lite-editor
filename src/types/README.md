@@ -2,6 +2,8 @@
 
 统一收口跨文件共享的业务领域模型与接口请求/响应契约，禁止在 `src/features/` 内另建 `types.ts`。
 
+桌面桥契约位于 `src/env.d.ts`：`DesktopNudgePayload` 只包含本机实时接收消息的会话编号和消息编号；`onReceivedNudge` 注册工作区级监听并返回解绑方法，不包含正文、系统事件或任意路径。
+
 - [document.ts](document.ts) · 文档、历史版本、大纲、批量操作、导入、标签与反向链接类型定义
 - [task.ts](task.ts) · 任务清单、任务项、提醒与统计视图类型定义
 

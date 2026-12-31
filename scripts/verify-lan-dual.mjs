@@ -92,6 +92,28 @@ async function openConversation(client, expectedConversation, peerName) {
   await waitFor(() => client.evaluate('document.querySelector("[data-lan-drop]")?.getAttribute("data-lan-drop")'), (id) => id === expectedConversation, '选择私聊'); // id 必须与准备的对端匹配。
 }
 
+let windowRequestSequence = 0; // 本次验证拥有的窗口状态请求编号，不写入产品数据。
+/** child 为本次测试子进程，action 为观察、隐藏或最小化；返回原生窗口状态，超时抛错并释放监听。 */
+async function testWindowState(child, action = 'state') {
+  const requestId = ++windowRequestSequence; // 关联本次 IPC 请求与响应。
+  return new Promise((resolve, reject) => { // resolve/reject 分别表示真实窗口响应或五秒超时。
+    /** message 为子进程状态响应；只处理当前请求，成功后释放计时器和监听。 */
+    function receive(message) {
+      if (message?.type === 'lan-test:window-state' && message.requestId === requestId) { // 不消费就绪或其它窗口请求。
+        clearTimeout(timer); // 正常响应无需继续等待。
+        child.off('message', receive); // 释放本次观察监听。
+        resolve(message); // 返回真实 isVisible/isMinimized/isFocused 状态。
+      }
+    }
+    const timer = setTimeout(() => { // 无参数超时回调，避免原生窗口崩溃后无限等待。
+      child.off('message', receive); // 超时也释放本次监听。
+      reject(new Error('测试窗口状态响应超时')); // 不以页面状态代替原生验收。
+    }, 5000); // 最长等待五秒。
+    child.on('message', receive); // 先监听再发送，避免漏掉快速响应。
+    child.send({ type: 'lan-test:window', action, requestId }); // 仅调用本次显式测试子进程的受限父子通道。
+  });
+}
+
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'lark-dual-desktop-')); // 全部验证资料只在本次临时根下。
 let pair; // 真实 A/B 生命周期资源，失败时仍需清理。
 let restarted; // 单独重开的 A 实例，验证资料和身份沿用后也需要回收。
@@ -130,7 +152,7 @@ try {
   }
   await clientB.evaluate(`
     // root 为本次实际消息工作区，计数仅存在当前验收页面 DOM，不进入产品代码。
-    const root = document.querySelector('.lan-messages-page');
+    const root = document.documentElement; // HTML 根保留观察器，切换模块导致消息组件卸载时也能记录新动画。
     root.dataset.nudgeStarts = '0'; // 动画开始次数用于验证收到震动，而非仅收到文本。
     // event 为真实 CSS 动画事件，仅统计聊天区域自身的震动动画。
     root.addEventListener('animationstart', (event) => {
@@ -141,13 +163,50 @@ try {
     true; // 表示观察器安装完成。
   `); // 接收端只记录真实动画，不手动触发震动。
   await clientA.evaluate('document.querySelector(\'button[title="发送窗口震动提醒"]\')?.click(); true;'); // 通过真实发送按钮创建震动消息。
-  await waitFor(() => clientB.evaluate('Number(document.querySelector(".lan-messages-page").dataset.nudgeStarts)'), (count) => count === 1, '对端实际播放震动'); // 对端必须收到消息后产生动画事件。
+  await waitFor(() => clientB.evaluate('Number(document.documentElement.dataset.nudgeStarts)'), (count) => count === 1, '对端实际播放震动'); // 对端必须收到消息后产生动画事件。
   await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-chat-main.is-nudging"))'), (active) => !active, '震动动画结束复位'); // 动画结束事件应释放状态，不残留震动类。
   await clientB.evaluate('Array.from(document.querySelectorAll(".lan-conv-row")).find((item) => item.textContent.includes("文件传输助手"))?.click(); true;'); // 切换会话，避免把历史震动当成新提醒。
   await waitFor(() => clientB.evaluate('document.querySelector("[data-lan-drop]")?.getAttribute("data-lan-drop")'), (id) => id === 'assistant:self', '切换到助手'); // 确认真实会话已经切换。
   await openConversation(clientB, conversationB.id, firstSettings.displayName); // 回到含历史震动的会话。
   await waitFor(() => clientB.evaluate('document.querySelector(".lan-message-scroll")?.textContent.includes("发送了一次窗口震动提醒")'), Boolean, '重新加载历史震动'); // 必须等待历史正文加载完成。
-  assert.equal(await clientB.evaluate('Number(document.querySelector(".lan-messages-page").dataset.nudgeStarts)'), 1); // 历史加载及相同记录刷新不得再次震动。
+  assert.equal(await clientB.evaluate('Number(document.documentElement.dataset.nudgeStarts)'), 1); // 历史加载及相同记录刷新不得再次震动。
+  for (const [action, expectedCount] of [['state', 2], ['minimize', 3], ['hide', 4]]) { // action 覆盖其它页面、最小化和模拟托盘隐藏，expectedCount 为预期真实动画累计次数。
+    await clientB.evaluate('document.querySelector(\'button[title="文件"]\')?.click(); true;'); // 让消息组件完全卸载，不能依赖旧页面监听。
+    await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-files-page"))'), Boolean, '切到文件页面'); // 确认接收端确实不在消息页。
+    await testWindowState(pair.childList[1], action); // 使用真实系统窗口状态，不模拟 document.hidden。
+    await clientA.evaluate('document.querySelector(\'button[title="发送窗口震动提醒"]\')?.click(); true;'); // 发送端仍走实际按钮和普通投递通道。
+    await waitFor(() => clientB.evaluate('document.querySelector("[data-lan-drop]")?.getAttribute("data-lan-drop")'), (id) => id === conversationB.id, '震动自动打开对应会话'); // 跨页面回到真正发送人的会话。
+    await waitFor(() => clientB.evaluate('Number(document.documentElement.dataset.nudgeStarts)'), (count) => count === expectedCount, '跨页面震动播放一次'); // 新挂载组件也必须播放且只播放一次。
+    const state = await testWindowState(pair.childList[1]); // 读取唤起后的原生窗口状态。
+    assert.equal(state.visible, true); // 隐藏到托盘的窗口必须真正显示。
+    assert.equal(state.minimized, false); // 最小化窗口必须还原。
+    console.log(`震动唤起 ${action}：visible=${state.visible}, minimized=${state.minimized}, focused=${state.focused}`); // 如实记录操作系统实际聚焦结果。
+    await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-chat-main.is-nudging"))'), (active) => !active, '跨页面动画结束'); // 下轮测试从稳定终态开始。
+  }
+  await api(second, '/api/lan/settings', { allowWindowNudge: false }, 'PUT'); // 关闭接收端真实设置，验证后台不会强行打扰。
+  await testWindowState(pair.childList[1], 'hide'); // 让窗口处于真实隐藏状态。
+  const disabledNudge = (await api(first, `/api/lan/conversations/${conversationA.id}/messages`, { content: '禁用震动验收', kind: 'nudge' })).message; // 创建不同编号的震动，避免以去重代替设置判断。
+  await waitFor(async () => (await api(second, `/api/lan/conversations/${conversationB.id}/messages`)).messages, (list) => list.some((message) => message.id === disabledNudge.id), '禁用时震动消息仍正常送达'); // 必须确认收到后再判断没有唤起。
+  assert.equal((await testWindowState(pair.childList[1])).visible, false); // 禁用接收震动时维持隐藏。
+  assert.equal(await clientB.evaluate('Number(document.documentElement.dataset.nudgeStarts)'), 4); // 不播放禁用期间的震动。
+  await api(second, '/api/lan/settings', { allowWindowNudge: true }, 'PUT'); // 恢复默认允许接收，继续其它场景。
+  const repeated = await fetch(`http://127.0.0.1:${second.tcpPort}/deliver`, { // 模拟回执丢失后的真实对端重投，不直接调用服务内部函数。
+    method: 'POST', // 与普通消息投递使用相同入口。
+    headers: { 'Content-Type': 'application/json' }, // 对端消息 JSON 契约。
+    body: JSON.stringify({ from: firstSettings.deviceId, to: secondSettings.deviceId, message: disabledNudge }), // 重用刚收到的编号，必须只返回幂等回执。
+    signal: AbortSignal.timeout(5000), // 断言失败时不无限等待。
+  });
+  assert.equal(repeated.ok, true); // 重投仍须返回正常回执。
+  assert.equal((await testWindowState(pair.childList[1])).visible, false); // 即使此时已重新启用，重复投递也不能唤醒。
+  await clientB.evaluate('document.querySelector(\'button[title="文件"]\')?.click(); true;'); // 切出消息页，验证普通文字不会抢占页面。
+  await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-files-page"))'), Boolean, '普通消息对照页'); // 确认对照场景起点。
+  const ordinary = (await api(first, `/api/lan/conversations/${conversationA.id}/messages`, { content: '普通消息不强制唤起', kind: 'text' })).message; // 新编号普通消息，仍走真实投递。
+  await waitFor(async () => (await api(second, `/api/lan/conversations/${conversationB.id}/messages`)).messages, (list) => list.some((message) => message.id === ordinary.id), '普通消息送达对照'); // 收到后再验证不打扰。
+  assert.equal((await testWindowState(pair.childList[1])).visible, false); // 普通文字不弹出隐藏窗口。
+  assert.equal(await clientB.evaluate('Boolean(document.querySelector(".lan-files-page"))'), true); // 普通文字不强制跳到消息页。
+  await clientA.evaluate('document.querySelector(\'button[title="发送窗口震动提醒"]\')?.click(); true;'); // 重新启用后发送全新震动，应恢复正常唤起。
+  await waitFor(() => clientB.evaluate('Number(document.documentElement.dataset.nudgeStarts)'), (count) => count === 5, '重新启用后新震动唤起'); // 不能把禁用期间的历史记录补播。
+  assert.equal((await testWindowState(pair.childList[1])).visible, true); // 新的有效提醒恢复真实窗口。
   await api(second, '/api/lan/settings', { speedLimitMbps: 1 }, 'PUT'); // 仅限隔离实例限速为每秒一 MB，确保能观察活动速度。
   const sourcePath = path.join(root, 'dual-instance-synthetic.bin'); // 只生成本次验证合成来源。
   const content = Buffer.alloc(4 * 1024 * 1024, 83); // 四 MiB 合成内容，限速后留出多个真实测速周期。
@@ -188,7 +247,7 @@ try {
   restarted = await startLanPair({ root, instance: 'A', hidden: true }); // 只重开 A，B 的端口和状态保持运行。
   assert.equal((await api(restarted.configList[0], '/api/lan/settings')).settings.deviceId, firstSettings.deviceId); // 沿用 A 的同一个隔离资料库身份。
   await waitFor(async () => (await api(second, '/api/lan/devices')).devices, (list) => list.some((device) => device.deviceId === firstSettings.deviceId && device.status === 'online'), '重开 A 后上线'); // 自动重新发现，不手工插入联系人。
-  console.log('双实例验证通过：真实桌面隔离、UDP 发现、双向正文刷新、接收震动及历史不重播、两处实时速度与完成隐藏、真实系统定位及失效拒绝、原生拖入及字节核对、单端退出重连。'); // 只输出实际验证范围。
+  console.log('双实例验证通过：跨页面震动定位、最小化及隐藏窗口还原、禁用与重复投递不唤起、历史不重播、普通消息不抢占；文件速度、真实目录定位及退出重连均通过。'); // 只输出实际验证范围。
 } finally {
   for (const client of clients) { // client 为当前验证拥有的调试连接。
     client.close(); // 不操作用户其他浏览器或窗口。

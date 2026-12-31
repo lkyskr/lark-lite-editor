@@ -74,6 +74,7 @@ const props = defineProps<{
   draftMap: Record<string, string>; // 按会话隔离的草稿字典。
   scrollTopMap: Record<string, number>; // 按会话隔离的阅读滚动位置。
   highlightMessageId: string; // 搜索定位需要高亮的消息编号。
+  nudgeMessageId: string; // 工作区已经定位的新震动编号，播放后向上消费，历史记录不触发。
   deviceList: LanDevice[]; // 通讯录设备列表（用于展示对端 IP 检索与状态）。
   transferMap: Record<string, LanFileTransfer>; // 按 transferId 共享的传输任务字典（E2E-04）。
   transferSpeedMap: Record<string, number>; // 按任务编号共享的实时速度，单位字节/秒。
@@ -86,6 +87,7 @@ const props = defineProps<{
 
 /** 消息工作区向上派发的业务事件。 */
 const emit = defineEmits<{
+  (event: 'nudge-handled', id: string): void; // 通知工作区消费本次震动请求，防止页面重挂载重播。
   (event: 'select-conversation', id: string, highlightMsgId?: string): void; // 选中会话并可选定位消息。
   (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
   (event: 'update-scroll', conversationId: string, top: number): void; // 记忆滚动位置。
@@ -392,19 +394,20 @@ async function playNudgeAnimation(): Promise<void> {
   nudgingActive.value = true; // 重新应用现有 CSS 震动动画。
 }
 
-/** sources 返回当前会话、正文与加载态；仅观察已加载私聊的新消息，不主动拉取或修改未读。 */
+/** 无参数来源读取工作区一次性提醒和加载态；挂载后也能处理后台刚定位的震动，不扫描历史新增。 */
 watch(
-  [() => props.activeConversation?.id, () => props.messageList, () => props.messagesLoading], // 使用已有状态区分实时追加与历史加载。
-  /** conversationId/list/loading 分别为本轮会话编号、正文和加载态；previousId/previousList/previousLoading 为上轮对应值；无返回值，仅响应新收到的震动。 */
-  ([conversationId, list, loading], [previousId, previousList, previousLoading]) => {
-    if (!props.allowWindowNudge || loading || previousLoading || conversationId !== previousId) { // 禁用、首次加载或切换会话不得重播历史震动。
-      return; // 保持历史浏览与设置切换无额外动画。
+  [() => props.nudgeMessageId, () => props.messagesLoading], // 消息加载结束后才能在正确会话播放。
+  /** id 为待处理实时编号，loading 为当前正文加载态；无返回值，播放或忽略后均消费一次性请求。 */
+  ([id, loading]) => {
+    if (!id || loading) { // 普通历史加载没有一次性提醒编号。
+      return; // 等待工作区完成新提醒定位。
     }
-    const existingIds = new Set(previousList.map((message) => message.id)); // message 为旧列表记录，按稳定 ID 排除重复刷新和状态回执。
-    if (list.some((message) => !message.isSelf && message.kind === 'nudge' && message.status !== 'recalled' && !existingIds.has(message.id))) { // message 为本轮收到的候选记录，只响应新到的对端震动。
-      void playNudgeAnimation(); // 接收端复用既有动画，不仅让发送端震动。
+    if (props.allowWindowNudge && props.messageList.some((message) => message.id === id && !message.isSelf && message.kind === 'nudge' && message.status !== 'recalled')) { // message 为本机加载的记录，确认目标是真实对端震动。
+      void playNudgeAnimation(); // 当前页或从其它页面挂载后，均复用同一动画。
     }
+    emit('nudge-handled', id); // 即使临时禁用或消息已撤回，也不能等未来切页再播放旧提醒。
   },
+  { immediate: true }, // 异步消息组件首次挂载时也处理工作区已定位的实时目标。
 );
 
 /** 无参数；校验对方在线和本机开关后发送震动消息，同时播放本机反馈；无返回值。 */
