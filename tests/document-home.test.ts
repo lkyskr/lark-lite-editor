@@ -49,11 +49,9 @@ test('云文档主页: 页签过滤、位置路径、模板识别与排序正确
     sortField: 'visitedAt',
     sortDirection: 'desc',
   });
-  assert.equal(recentRows.length, 2, '列表应排除文件夹仅展示普通文档'); // 排除文件夹。
-  assert.equal(recentRows[0].doc.id, 'd1', '真实访问过的文档应排在未访问文档前'); // 最近访问优先。
+  assert.equal(recentRows.length, 1, '最近访问必须排除未打开文档'); // 即使有更新时间也不能视为已访问。
+  assert.equal(recentRows[0].doc.id, 'd1'); // 只保留有访问记录的文档。
   assert.equal(recentRows[0].locationPath, '我的文档库'); // 根目录显示我的文档库。
-  assert.equal(recentRows[1].locationPath, '研发文档'); // 子目录显示文件夹名。
-  assert.equal(recentRows[1].isTemplate, true, '【模板】前缀文档应标为模板'); // 模板识别。
 
   const pinnedRows = buildHomeDocumentList({ // 置顶页签只展示已置顶文档。
     documentList: docList,
@@ -76,6 +74,9 @@ test('云文档主页: 页签过滤、位置路径、模板识别与排序正确
     sortDirection: 'asc',
   });
   assert.deepEqual(filteredByFolder.map((row) => row.doc.id), ['d2']); // 精准命中子目录模板文档。
+
+  assert.equal(filteredByFolder[0].locationPath, '研发文档'); // 全部文档仍显示未访问的子目录文档。
+  assert.equal(filteredByFolder[0].isTemplate, true); // 验证未访问的模板仍能识别。
 
   const docWithBody = createDoc({ // 构造含正文的测试文档验证 DOC-02 正文检索与名称排序。
     id: 'd3',

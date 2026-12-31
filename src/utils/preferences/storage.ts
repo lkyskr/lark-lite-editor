@@ -14,48 +14,6 @@ export function generateDocId(): string { // 导出 ID 生成函数
 } // ID 生成函数结束
 
 /**
- * 构建首次打开时的默认飞书风格欢迎引导文档
- */
-export function createWelcomeDocument(): DocItem { // 导出默认欢迎文档构造函数
-  const now = Date.now(); // 获取当前时间戳
-  const welcomeHtml = [ // 组装预设的富文本演示内容数组
-    '<p>欢迎使用 <strong>LarkLite</strong>！这是一个专为单人打造的本地类飞书云文档编辑器，所有数据均保存在你的浏览器本地，无需注册登录，打开即写。</p>', // 介绍段落
-    '<div data-callout="true" data-theme="blue" data-emoji="💡"><p><strong>快捷上手提示：</strong>在空白行输入 <code>/</code> 即可唤出飞书风格的块插入菜单；选中任意文字会弹出悬浮格式工具栏；鼠标悬停在段落左侧可以移动或删除整块内容。</p></div>', // 蓝色高亮块演示
-    '<h2>✨ 核心能力一览</h2>', // 二级标题
-    '<ul data-type="taskList">', // 待办清单开始
-    '<li data-type="taskItem" data-checked="true"><p><strong>斜杠菜单（/）</strong>：快速插入标题、高亮块、待办清单、代码块、表格与分割线</p></li>', // 已勾选待办项
-    '<li data-type="taskItem" data-checked="true"><p><strong>划词悬浮工具栏</strong>：选中文本设置加粗、斜体、下划线、高亮底色、字体颜色与超链接</p></li>', // 已勾选待办项
-    '<li data-type="taskItem" data-checked="true"><p><strong>左侧块级操作句柄</strong>：悬停段落左侧快速新增块、上下移动、复制或删除整块</p></li>', // 已勾选待办项
-    '<li data-type="taskItem" data-checked="false"><p>试试勾选这一项，体验丝滑的待办任务列表</p></li>', // 未勾选待办项
-    '</ul>', // 待办清单结束
-    '<h2>⌨️ Markdown 快捷输入</h2>', // 二级标题
-    '<p>编辑器原生支持 Markdown 实时排版语法，输入后按空格立即生效：</p>', // 说明段落
-    '<ul>', // 无序列表开始
-    '<li><p>输入 <code># </code> / <code>## </code> / <code>### </code> 创建一至三级标题</p></li>', // 列表项一
-    '<li><p>输入 <code>- </code> 或 <code>1. </code> 创建无序 / 有序列表</p></li>', // 列表项二
-    '<li><p>输入 <code>[] </code> 创建待办清单，输入 <code>&gt; </code> 创建引用块</p></li>', // 列表项三
-    '<li><p>输入 <code>```</code> 创建代码块，输入 <code>---</code> 创建分割线</p></li>', // 列表项四
-    '</ul>', // 无序列表结束
-    '<h2>🧩 代码块与表格示例</h2>', // 二级标题
-    '<pre><code class="language-typescript">// 在这里优雅地记录代码片段\nexport interface AudioSignalResInfo {\n  // 各通道共用的采样率，单位 Hz\n  sampleRate: number;\n  // 信号通道数\n  channelCount: number;\n}\n\nfunction greet(name: string): string {\n  return `Hello, ${name}! 欢迎使用 LarkLite`;\n}</code></pre>', // 带 TypeScript 语法高亮的代码块示例
-    '<table><tbody><tr><th><p>功能模块</p></th><th><p>实现方式</p></th><th><p>状态</p></th></tr><tr><td><p>本地自动保存</p></td><td><p>浏览器 LocalStorage 实时持久化</p></td><td><p>✅ 已就绪</p></td></tr><tr><td><p>Markdown 互通</p></td><td><p>支持顶部一键导入与导出 .md</p></td><td><p>✅ 已就绪</p></td></tr></tbody></table>', // 表格示例
-    '<blockquote><p>所有修改都会自动保存在本地。点击右上角可以随时导出为 Markdown 文件备份，或切换浅色/深色主题。</p></blockquote>', // 引用块示例
-  ].join(''); // 拼接为完整 HTML 字符串
-
-  return { // 返回构造好的欢迎文档对象
-    id: generateDocId(), // 生成唯一文档 ID
-    title: '欢迎使用 LarkLite 单人文档', // 设置默认标题
-    icon: '📘', // 设置默认 Emoji 图标
-    content: welcomeHtml, // 填充演示 HTML 内容
-    pinned: true, // 默认置顶在目录最上方
-    isFolder: false, // 标识为普通文档节点
-    parentId: null, // 位于根目录
-    createdAt: now, // 记录创建时间
-    updatedAt: now, // 记录更新时间
-  }; // 欢迎文档对象结束
-} // 默认欢迎文档构造函数结束
-
-/**
  * 创建一篇全新的空白文档
  */
 export function createEmptyDocument(title = '无标题文档'): DocItem { // 导出空白文档构造函数
@@ -76,25 +34,25 @@ export function createEmptyDocument(title = '无标题文档'): DocItem { // 导
 } // 空白文档构造函数结束
 
 /**
- * 从 localStorage 加载全部文档列表（若为空则自动初始化欢迎文档）
+ * 从 localStorage 加载全部文档列表（若为空则自动初始化空白文档）
  */
 export function loadDocuments(): DocItem[] { // 导出文档列表读取函数
   try { // 捕获 JSON 解析或存储访问异常
     const raw = localStorage.getItem(STORAGE_KEY); // 读取原始 JSON 字符串
     if (!raw) { // 如果尚无本地数据
-      const initialDocs = [createWelcomeDocument()]; // 创建包含欢迎文档的初始数组
+      const initialDocs = [createEmptyDocument()]; // 创建包含空白文档的初始数组
       saveDocuments(initialDocs); // 立即写入本地存储
       return initialDocs; // 返回初始文档数组
     } // 空数据分支结束
     const parsed = JSON.parse(raw) as DocItem[]; // 反序列化为文档对象数组
     if (!Array.isArray(parsed) || parsed.length === 0) { // 校验数据是否合法且非空
-      const fallbackDocs = [createWelcomeDocument()]; // 数据异常时回退到默认欢迎文档
+      const fallbackDocs = [createEmptyDocument()]; // 数据异常时回退到默认空白文档
       saveDocuments(fallbackDocs); // 覆盖写入合法数据
       return fallbackDocs; // 返回回退文档数组
     } // 校验分支结束
     return parsed; // 返回正常读取的文档列表
   } catch { // 捕获异常情况
-    const fallbackDocs = [createWelcomeDocument()]; // 异常兜底创建欢迎文档
+    const fallbackDocs = [createEmptyDocument()]; // 异常兜底创建空白文档
     return fallbackDocs; // 返回兜底文档数组
   } // 异常处理结束
 } // 文档列表读取函数结束

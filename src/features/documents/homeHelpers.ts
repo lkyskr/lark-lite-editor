@@ -122,6 +122,9 @@ export function buildHomeDocumentList(params: HomeDocumentQueryParams): HomeDocu
       }
     }
     const recordedVisit = visitedMap.get(item.id); // 读取真实访问时间。
+    if (activeTab === 'recent' && recordedVisit === undefined) { // 最近访问只列真实打开过的文档。
+      continue; // 未访问的文档仍可从全部或置顶查找。
+    }
     rowList.push({ // 组装主页展示行。
       doc: item, // 文档实体。
       locationPath, // 位置路径。
