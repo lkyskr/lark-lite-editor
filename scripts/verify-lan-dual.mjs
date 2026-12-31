@@ -119,6 +119,15 @@ try {
   clients.push(clientA, clientB); // 登记调试连接，失败同样释放。
   await openConversation(clientA, conversationA.id, secondSettings.displayName); // 与手工选择收件人同一路径。
   await openConversation(clientB, conversationB.id, firstSettings.displayName); // B 能看到对应接收卡片。
+  for (const [sender, conversation, receiver, text] of [ // 每轮分别验证一个方向，接收端始终停留在当前私聊。
+    [first, conversationA, clientB, 'A到B正文刷新验证'], // A 发送、B 观察真实正文。
+    [second, conversationB, clientA, 'B到A正文刷新验证'], // B 回复、A 观察真实正文。
+  ]) {
+    const startedAt = performance.now(); // 从提交开始计时，包含后台派送及界面轮询时间。
+    await api(sender, `/api/lan/conversations/${conversation.id}/messages`, { content: text, kind: 'text' }); // 通过生产入口提交普通消息。
+    await waitFor(() => receiver.evaluate(`Array.from(document.querySelectorAll('.lan-bubble')).some((item) => item.textContent.includes(${JSON.stringify(text)}))`), Boolean, '当前聊天正文刷新'); // 必须出现在聊天正文，侧栏摘要不算收到。
+    console.log(`${text}：${Math.round(performance.now() - startedAt)}ms`); // 记录实际观察延迟，不宣称网络保证。
+  }
   const sourcePath = path.join(root, 'dual-instance-synthetic.bin'); // 只生成本次验证合成来源。
   const content = Buffer.alloc(131072, 83); // 一百二十八 KiB 固定合成字节。
   await fs.writeFile(sourcePath, content); // 不读取用户文件。

@@ -578,6 +578,8 @@ const docRefModalVisible = ref(false); // 插入文档与章节引用弹窗开�
 
 // 工作区级任务定时器与提醒调度器句柄。
 let lanTimer: number | undefined; // 轮询本机接收状态的句柄，卸载时清除。
+let lanRefreshRunning = false; // 防止慢请求跨越轮询周期后重叠执行，保持摘要、正文和速度采样顺序。
+let lanDeviceRefreshAt = 0; // 上次设备刷新时间（毫秒），设备仍按两秒刷新，避免增加发现查询频率。
 let taskClockTimer: number | null = null; // 30 秒刷新任务截止基准时刻的定时器。
 let taskReminderScheduler: TaskReminderScheduler | null = null; // 跨页面持续运行的任务提醒调度器。
 
@@ -1163,14 +1165,24 @@ onMounted(async () => {
     void lanTransfers.refreshTransfers(); // 异步拉取文件直传任务队列。
     void refreshLanShares(); // 异步拉取局域网有效共享列表。
     // 无参定时同步对端已提交的消息与文件，不触发重新选择、清空草稿或强制滚动。
-    lanTimer = window.setInterval(() => {
-      void lanWorkbench.refreshDevices(); // 接收异步发现结果与离线变化。
-      void lanMessages.refreshConversations(); // 保持应用栏未读数同步。
-      void lanTransfers.refreshTransfers(); // 更新两处共享的任务状态。
-      if (activeView.value === 'messages') { // 只在可见私聊拉取消息，避免后台误标已读。
-        void lanMessages.refreshActiveMessages(); // 同步真实回执和新消息。
+    lanTimer = window.setInterval(async () => { // 无参数回调，串行同步本机消息，失败时仍释放轮询锁。
+      if (lanRefreshRunning) { // 上轮未完成时跳过，避免旧响应覆盖新状态。
+        return; // 不堆积轮询请求。
       }
-    }, 2000); // 两秒轮询一次本机数据库。
+      lanRefreshRunning = true; // 占用本轮同步。
+      try { // 在同一轮内先更新摘要，再判断正文是否需要刷新。
+        if (Date.now() - lanDeviceRefreshAt >= 2000) { // 设备维持原有刷新间隔。
+          lanDeviceRefreshAt = Date.now(); // 记录本轮设备查询时间。
+          void lanWorkbench.refreshDevices(); // 接收发现结果与离线变化。
+        }
+        await Promise.all([lanMessages.refreshConversations(), lanTransfers.refreshTransfers()]); // 同步摘要与任务，两者无顺序依赖。
+        if (activeView.value === 'messages') { // 只在可见私聊读正文，避免后台误标已读。
+          await lanMessages.refreshActiveMessages(); // 使用本轮最新摘要，避免额外等待一个轮询周期。
+        }
+      } finally { // 成功或异常均允许下轮继续。
+        lanRefreshRunning = false; // 释放同步锁。
+      }
+    }, 500); // 半秒刷新本机状态，兼顾消息响应与传输速度采样。
     taskClockTimer = window.setInterval(() => { // 定时刷新任务时间基准。
       taskNowMs.value = Date.now(); // 跨截止时刻自动刷新列表与仪表盘。
     }, TASK_CLOCK_INTERVAL_MS);
