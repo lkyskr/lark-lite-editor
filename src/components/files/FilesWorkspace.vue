@@ -24,7 +24,8 @@ import {
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共操作按钮。
 import { formatByteSize } from '@/features/documents/useDocumentExport'; // 复用文件体积格式化。
-import type { CreateLanShareReqParams, LanFileShare, LanFileTransfer, LanShareScope, LanTransferStatus } from '@/types/lan'; // 引入传输与共享类型。
+import { formatTransferStatusLabel, isWaitingPeerAccept } from '@/features/lan/transferHelpers'; // 复用统一中文状态与等待接收判定。
+import type { CreateLanShareReqParams, LanFileShare, LanFileTransfer, LanShareScope } from '@/types/lan'; // 引入传输与共享类型。
 import { showMessage } from '@/utils/ui/message'; // 引入提示胶囊。
 
 /** 文件中心左侧分类过滤键（FILE-08 / FILE-09 / FILE-10）。 */
@@ -123,25 +124,6 @@ function calcProgressPercent(item: LanFileTransfer): number {
     return 0; // 0%。
   }
   return Math.min(100, Math.round((item.transferredBytes * 100) / item.totalBytes)); // 取整百分比。
-}
-
-/**
- * 格式化传输状态中文标签。
- * @param status 状态枚举。
- * @returns 中文标签。
- */
-function formatTransferStatusLabel(status: LanTransferStatus): string {
-  const map: Record<LanTransferStatus, string> = { // 完整状态表映射。
-    pending_accept: '待接收',
-    transferring: '传输中',
-    paused: '已暂停',
-    failed: '失败',
-    waiting_online: '等待上线',
-    cancelled: '已取消',
-    rejected: '已拒绝',
-    completed: '已完成',
-  };
-  return map[status]; // 返回中文状态。
 }
 
 /**
@@ -347,7 +329,7 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
               <div class="lan-xfer-name-row">
                 <strong class="lan-xfer-name">{{ item.name }}</strong>
                 <span :class="['lan-xfer-status', `is-${item.status}`]">
-                  {{ formatTransferStatusLabel(item.status) }}
+                  {{ formatTransferStatusLabel(item) }}
                 </span>
               </div>
               <div class="lan-xfer-meta">
@@ -358,6 +340,7 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
                 </span>
                 <span>· {{ formatByteSize(item.transferredBytes) }} / {{ formatByteSize(item.totalBytes) }}（{{ calcProgressPercent(item) }}%）</span>
                 <span v-if="item.isFolder && item.manifest.length > 0">· 共 {{ item.manifest.length }} 个文件</span>
+                <span v-if="isWaitingPeerAccept(item)">· 等待对方点击「接收」</span>
               </div>
               <div v-if="item.errorMessage" class="lan-xfer-error">{{ item.errorMessage }}</div>
             </div>

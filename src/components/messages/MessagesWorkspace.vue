@@ -32,6 +32,7 @@ import {
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
+import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept } from '@/features/lan/transferHelpers'; // 复用统一中文传输状态与语义色。
 import type {
   BroadcastReqParams,
   CreateLanGroupReqParams,
@@ -1185,20 +1186,51 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 <span>{{ formatMsgTime(msg.createdAt) }}</span>
                 <span v-if="msg.status === 'pending'" class="lan-waiting-tag">等待对方确认</span>
                 <span v-if="msg.status === 'waiting_online'" class="lan-waiting-tag">等待上线</span>
+                <span
+                  v-if="msg.isSelf && msg.status === 'delivered' && activeConversation.kind === 'dm'"
+                  class="lan-delivered-tag"
+                >
+                  已送达
+                </span>
                 <span v-if="msg.status === 'failed'" class="lan-failed-tag">发送失败</span>
               </div>
               <div class="lan-bubble">
                 <div v-if="msg.meta.replyTo" class="lan-reply-quote">
                   <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ msg.meta.replyTo.preview }}
                 </div>
-                <!-- 文件消息卡片：与文件中心共用同一 transferId 实时同步状态与进度（E2E-04） -->
+                <!-- 文件消息卡片：与文件中心共用同一 transferId 实时同步中文状态、进度条与操作（E2E-04） -->
                 <div v-if="msg.kind === 'file' && msg.meta.transferId && transferMap[msg.meta.transferId]" class="lan-file-card">
                   <div class="lan-file-card-head">
-                    <strong>{{ transferMap[msg.meta.transferId].name }}</strong>
-                    <span class="lan-file-card-pct">{{ getCardPercent(transferMap[msg.meta.transferId]) }}%</span>
+                    <strong class="lan-file-card-name" :title="transferMap[msg.meta.transferId].name">
+                      {{ transferMap[msg.meta.transferId].name }}
+                    </strong>
+                    <span
+                      :class="[
+                        'lan-file-status-pill',
+                        `is-${getTransferStatusTone(transferMap[msg.meta.transferId])}`,
+                      ]"
+                    >
+                      {{ formatTransferStatusLabel(transferMap[msg.meta.transferId]) }}
+                    </span>
                   </div>
                   <div class="lan-file-card-sub">
-                    {{ formatByteSize(transferMap[msg.meta.transferId].totalBytes) }} · {{ transferMap[msg.meta.transferId].status }}
+                    <span>{{ formatByteSize(transferMap[msg.meta.transferId].totalBytes) }}</span>
+                    <span class="lan-file-card-pct">{{ getCardPercent(transferMap[msg.meta.transferId]) }}%</span>
+                  </div>
+                  <div
+                    v-if="transferMap[msg.meta.transferId].status === 'transferring' || transferMap[msg.meta.transferId].status === 'paused' || transferMap[msg.meta.transferId].status === 'completed'"
+                    class="lan-file-progress-track"
+                  >
+                    <div
+                      :class="['lan-file-progress-fill', `is-${getTransferStatusTone(transferMap[msg.meta.transferId])}`]"
+                      :style="{ width: `${getCardPercent(transferMap[msg.meta.transferId])}%` }"
+                    />
+                  </div>
+                  <div v-if="isWaitingPeerAccept(transferMap[msg.meta.transferId])" class="lan-file-card-hint">
+                    需对方点击「接收」后开始传输
+                  </div>
+                  <div v-else-if="transferMap[msg.meta.transferId].errorMessage" class="lan-file-card-error">
+                    {{ transferMap[msg.meta.transferId].errorMessage }}
                   </div>
                   <div class="lan-file-card-actions">
                     <template v-if="transferMap[msg.meta.transferId].status === 'pending_accept'">
@@ -2022,6 +2054,11 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   font-weight: 500;
 }
 
+.lan-delivered-tag { /* 私聊消息收到对端确认回执后展示柔和的已送达标记。 */
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
 .lan-failed-tag { /* 私聊消息遭遇永久拒绝时以红色状态标签提示用户。 */
   color: var(--danger-color, #d93025);
   font-weight: 500;
@@ -2197,17 +2234,59 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 }
 
 .lan-file-card {
-  min-width: 220px;
+  min-width: 248px;
+  max-width: 340px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .lan-file-card-head {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 13px;
+}
+
+.lan-file-card-name { /* 长文件名自动截断，避免撑破气泡宽度。 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lan-file-status-pill { /* 文件传输中文状态胶囊徽章。 */
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.lan-file-status-pill.is-info {
+  background-color: rgba(51, 112, 255, 0.12);
+  color: var(--brand-primary);
+}
+
+.lan-file-status-pill.is-warning {
+  background-color: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.lan-file-status-pill.is-success {
+  background-color: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+.lan-file-status-pill.is-danger {
+  background-color: rgba(217, 48, 37, 0.12);
+  color: var(--danger-color, #d93025);
+}
+
+.lan-file-status-pill.is-muted {
+  background-color: var(--bg-sidebar);
+  color: var(--text-muted);
 }
 
 .lan-file-card-pct {
@@ -2216,8 +2295,44 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 }
 
 .lan-file-card-sub {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 11.5px;
   color: var(--text-muted);
+}
+
+.lan-file-progress-track { /* 聊天气泡内嵌文件进度条轨道。 */
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--border-color);
+  overflow: hidden;
+}
+
+.lan-file-progress-fill { /* 进度条填充层随完成比例平滑过渡。 */
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--brand-primary);
+  transition: width 180ms ease;
+}
+
+.lan-file-progress-fill.is-success {
+  background-color: #16a34a;
+}
+
+.lan-file-progress-fill.is-warning {
+  background-color: #f59e0b;
+}
+
+.lan-file-card-hint { /* 等待对方接收时的温和引导说明。 */
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.lan-file-card-error { /* 传输失败原因明确红色反馈。 */
+  font-size: 11px;
+  color: var(--danger-color, #d93025);
 }
 
 .lan-file-card-actions {
