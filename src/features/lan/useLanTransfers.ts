@@ -213,8 +213,8 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
     transfersLoading, // 加载态。
     pendingAcceptCount, // 待接收数。
     refreshTransfers, // 拉取列表。
-    /** conversation 为固定收件会话，items 为主进程授权摘要；返回确认后创建的任务，取消不建卡。 */
-    sendAuthorizedItems(conversation: LanConversation, items: DesktopAuthorizedItem[]): Promise<LanFileTransfer[]> {
+    /** conversation 为固定会话，items 为授权摘要，confirmed 表示已通过文件预览确认；返回创建任务，未确认入口仍使用通用确认。 */
+    sendAuthorizedItems(conversation: LanConversation, items: DesktopAuthorizedItem[], confirmed = false): Promise<LanFileTransfer[]> {
       const paramsList = items.map((item): CreateLanTransferReqParams => ({ // item 为无路径授权摘要。
         conversationId: conversation.id, // 固定收件会话。
         peerDeviceId: conversation.peerDeviceId, // 本机记录的设备编号。
@@ -224,7 +224,7 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
         isFolder: item.isFolder, // 区分文件夹展示。
         peerName: conversation.title, // 确认时显示接收人。
       }));
-      return createTransfersWithConfirm(paramsList); // 沿用统一确认与消息刷新。
+      return createTransfersWithConfirm(paramsList, confirmed); // 复用任务创建，文件预览已确认时不再重复弹窗。
     },
     createTransfersWithConfirm, // 确认后发送文件或文件夹。
     acceptTransfer, // 默认接收。

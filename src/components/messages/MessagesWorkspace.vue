@@ -31,6 +31,7 @@ import {
   X, // 取消引用图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
+import FileSendDialog from '@/components/messages/FileSendDialog.vue'; // 文件与目录发送前的收件人确认卡片。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
 import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept, openTransferDirectory } from '@/features/lan/transferHelpers'; // 复用传输展示和真实目录定位。
 import type {
@@ -92,7 +93,7 @@ const emit = defineEmits<{
   (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
   (event: 'update-scroll', conversationId: string, top: number): void; // 记忆滚动位置。
   (event: 'send-message', params: SendLanMessageReqParams): void; // 发送消息。
-  (event: 'send-authorized-items', conversation: LanConversation, items: DesktopAuthorizedItem[]): void; // 已授权文件统一确认。
+  (event: 'send-authorized-items', conversation: LanConversation, items: DesktopAuthorizedItem[], confirmed: boolean): void; // confirmed 表示已在文件卡明确确认，跳过重复的通用文本确认。
   (event: 'transfer-accept', id: string): void; // 文件卡直接接收（E2E-04）。
   (event: 'transfer-save-as', transfer: LanFileTransfer): void; // 文件卡另存为（E2E-04）。
   (event: 'transfer-action', id: string, action: 'reject' | 'pause' | 'resume' | 'cancel' | 'retry'): void; // 文件卡状态操作（E2E-04）。
@@ -275,6 +276,8 @@ function handleAttachImageChange(event: Event): void {
 
 // 监听选中会话编号，切换时释放上个会话尚未发出的附件、引用和选择，避免误发。
 watch(() => props.activeConversation?.id, () => {
+  resetFileDrag(); // 切换会话时清除旧收件人的拖入提示。
+  handleCancelFiles(); // 释放尚未确认的旧收件人授权，避免误发。
   pendingImagePreview.value = null; // 清除旧收件人的图片。
   replyingTo.value = null; // 引用不能跨会话。
   multiSelectMode.value = false; // 恢复正常聊天操作。
@@ -820,29 +823,125 @@ async function handleChooseAttachment(folder: boolean): Promise<void> {
   }
   try {
     const items = await (folder ? desktop.chooseFolderForSend() : desktop.chooseFilesForSend()); // 原生选择并扫描授权。
-    emit('send-authorized-items', conversation, items); // Hook 执行发送确认。
+    stageAuthorizedFiles(conversation, items); // 选择器与拖入使用同一文件摘要确认卡片。
   } catch {
     showMessage('文件授权失败，请检查权限、文件名和链接', 'error'); // 不透传磁盘路径。
   }
 }
 
+const fileDragVisible = ref(false); // 仅真实外部文件拖入聊天区时显示提示，不影响文字拖选。
+let fileDragDepth = 0; // 嵌套节点的拖入深度，穿过气泡时不闪烁。
+const pendingFileSelection = ref<{
+  conversation: LanConversation; // 本次固定收件会话。
+  itemList: DesktopAuthorizedItem[]; // 待确认摘要与未绑定的授权令牌。
+} | null>(null); // 发送前只保存在组件，取消或卸载时释放。
+
+/** 无参数；清除拖入深度和覆盖层，不修改草稿或待确认项目。 */
+function resetFileDrag(): void {
+  fileDragDepth = 0; // 松开、切页或离开后重新计数。
+  fileDragVisible.value = false; // 隐藏放置区域高亮。
+}
+
+/** event 为聊天区拖入事件；只对外部 Files 显示提示，不读取文件内容，无返回值。 */
+function handleFileDragEnter(event: DragEvent): void {
+  if (!props.activeConversation || !event.dataTransfer?.types.includes('Files') || pendingFileSelection.value) { // 无收件人、非文件或确认中时忽略。
+    return; // 保留已有文本交互。
+  }
+  event.preventDefault(); // 允许复制文件到当前聊天。
+  fileDragDepth += 1; // 记录子节点进入事件。
+  fileDragVisible.value = true; // 提示本次实际收件人。
+}
+
+/** event 为聊天区拖动事件；对外部文件显示复制指针，不移动磁盘原件，无返回值。 */
+function handleFileDragOver(event: DragEvent): void {
+  if (props.activeConversation && event.dataTransfer?.types.includes('Files')) { // 不影响应用内拖选。
+    event.preventDefault(); // 允许系统产生 drop。
+    event.dataTransfer.dropEffect = 'copy'; // 与参考图一致，原文件位置保持不变。
+  }
+}
+
+/** event 为聊天区离开事件；只有离开整块区域才关闭提示，子节点切换不闪烁。 */
+function handleFileDragLeave(event: DragEvent): void {
+  if (!event.dataTransfer?.types.includes('Files')) { // 非文件没有进入本计数流程。
+    return; // 不修改提示状态。
+  }
+  fileDragDepth = Math.max(0, fileDragDepth - 1); // 与有效进入成对计数，避免负数。
+  if (fileDragDepth === 0) { // 最后一个嵌套目标已经离开。
+    resetFileDrag(); // 清除提示。
+  }
+}
+
+/** items 为尚未绑定的授权摘要；只释放令牌，不删除源文件；释放故障仅记录固定日志。 */
+async function releaseFileItems(items: DesktopAuthorizedItem[]): Promise<void> {
+  try { // 所有取消与离页路径使用同一清理入口。
+    await window.larkDesktop?.releaseSources(items.map((item) => item.sourceToken)); // item 为摘要，仅传授权编号。
+  } catch { // 宿主关闭时不产生未处理的 Promise 拒绝。
+    console.error('释放未发送文件授权失败'); // 不记录路径，服务端仍有授权过期保护。
+  }
+}
+
+/** conversation 为收件会话，items 为桌面授权摘要；只建立确认状态，失效或重入授权立即释放，无返回值。 */
+function stageAuthorizedFiles(conversation: LanConversation, items: DesktopAuthorizedItem[]): void {
+  if (!items.length) { // 选择器取消时不展示空卡片。
+    return; // 不创建任务。
+  }
+  if (!releaseFileDrop || props.activeConversation?.id !== conversation.id || pendingFileSelection.value) { // 卸载、切换会话或已有确认时不得排队误发。
+    void releaseFileItems(items); // 释放这一批未使用授权。
+    return; // 保留用户当前操作。
+  }
+  if (!conversation.peerDeviceId && conversation.id !== 'assistant:self') { // 文件引擎只支持私聊和本机助手。
+    void releaseFileItems(items); // 不支持的目标也不遗留令牌。
+    showMessage('请在私聊中选择接收人，或发送到文件传输助手', 'info'); // 沿用原有发送范围提示。
+    return; // 不显示无法提交的确认按钮。
+  }
+  pendingFileSelection.value = { conversation, itemList: items }; // 点击发送前仅保留真实摘要。
+}
+
+/** 无参数；取消、关闭或离页时消费待确认状态并释放授权，不创建任务或修改草稿。 */
+function handleCancelFiles(): void {
+  const pending = pendingFileSelection.value; // 保存本次待释放的摘要。
+  pendingFileSelection.value = null; // 立即关闭卡片，避免重复取消。
+  if (pending) { // 无确认项目时无需调用宿主。
+    void releaseFileItems(pending.itemList); // 仅释放令牌，不删除原件。
+  }
+}
+
+/** 无参数；消费一次明确发送确认并调用原文件引擎；任务错误交由业务 Hook 提示。 */
+function handleConfirmFiles(): void {
+  const pending = pendingFileSelection.value; // 固定收件人与这一批摘要。
+  if (!pending) { // 防止双击或取消后重复提交。
+    return; // 不重复建任务。
+  }
+  pendingFileSelection.value = null; // 先消费确认状态并关闭卡片。
+  emit('send-authorized-items', pending.conversation, pending.itemList, true); // 已确认，跳过通用文本确认，继续既有传输流程。
+}
+
 let releaseFileDrop: (() => void) | undefined; // 当前挂载的 preload 拖入监听清理函数。
 /** 无参数；组件挂载后订阅真实 File 拖入授权，无返回值。 */
 onMounted(() => {
+  window.addEventListener('drop', resetFileDrag, true); // 先于 preload 捕获监听注册，松开时立即收起覆盖层。
+  window.addEventListener('dragend', resetFileDrag); // 拖拽结束或取消时复位。
+  window.addEventListener('blur', resetFileDrag); // 拖到其它窗口时清除当前提示。
   releaseFileDrop = window.larkDesktop?.onFileDrop((items, error, conversationId) => { // items 为摘要，error 为提示，conversationId 为拖入时会话。
+    resetFileDrag(); // 授权扫描成功或失败都结束高亮。
     const conversation = props.activeConversation; // 拖入完成时当前可见会话。
     if (error) { // 授权失败不创建卡片。
       showMessage(error, 'error'); // 统一消息提示。
     } else if (conversation && conversation.id === conversationId) { // 扫描完成后仍在同一会话才发送。
-      emit('send-authorized-items', conversation, items); // 复用发送确认。
+      stageAuthorizedFiles(conversation, items); // 先展示文件预览，明确点击发送才创建任务。
     } else {
-      void window.larkDesktop?.releaseSources(items.map((item) => item.sourceToken)); // item 为未使用授权，切页后释放。
+      void releaseFileItems(items); // 扫描期间切换会话时释放未使用授权。
     }
   });
 });
 /** 无参数；卸载只释放页面监听，后台文件传输继续。 */
 onUnmounted(() => {
   releaseFileDrop?.(); // 防止跨页面重复监听。
+  releaseFileDrop = undefined; // 在途授权回调可据此识别已经卸载。
+  handleCancelFiles(); // 释放仍在确认中的令牌。
+  window.removeEventListener('drop', resetFileDrag, true); // 清理覆盖层的优先捕获监听。
+  window.removeEventListener('dragend', resetFileDrag); // 清理拖拽结束监听。
+  window.removeEventListener('blur', resetFileDrag); // 清理窗口切换监听。
 });
 
 /** 计算文件卡百分比进度（E2E-04）。 */
@@ -1083,7 +1182,13 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 
     <!-- 右侧聊天消息流与输入区 -->
     <!-- 动画结束后复位；仅处理聊天区域自身动画，避免子元素动画误清除状态。 -->
-    <div :class="['lan-chat-main', { 'is-nudging': nudgingActive }]" @animationend.self="nudgingActive = false">
+    <div
+      :class="['lan-chat-main', { 'is-nudging': nudgingActive }]"
+      @animationend.self="nudgingActive = false"
+      @dragenter="handleFileDragEnter"
+      @dragover="handleFileDragOver"
+      @dragleave="handleFileDragLeave"
+    >
       <div v-if="!activeConversation" class="lan-chat-empty">
         选择一个会话开始局域网私聊，或使用「文件传输助手」记录备忘
       </div>
@@ -1162,228 +1267,250 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           </div>
         </div>
 
-        <!-- 消息滚动区 -->
-        <div
-          ref="messageListRef"
-          class="lan-message-scroll"
-          @scroll="updateScrollBottomIndicator"
-        >
-          <div v-if="messagesLoading" class="lan-msg-status-tip">正在加载聊天记录…</div>
-          <div v-else-if="filteredMessageList.length === 0" class="lan-msg-status-tip">
-            {{ inChatSearchVisible ? '当前会话内未找到匹配消息' : '暂无聊天记录，在下方输入消息开始对话' }}
-          </div>
+        <!-- 放置提示只覆盖消息正文，保留会话标题和输入栏。 -->
+        <div class="lan-chat-drop-surface">
+          <!-- 消息滚动区 -->
           <div
-            v-for="msg in filteredMessageList"
-            :key="msg.id"
-            :data-message-id="msg.id"
-            :class="[
-              'lan-msg-item',
-              {
-                'is-self': msg.isSelf,
-                'is-recalled': msg.status === 'recalled',
-                'is-highlighted': highlightMessageId === msg.id,
-              },
-            ]"
-            @contextmenu="handleOpenMessageMenu(msg, $event)"
+            ref="messageListRef"
+            class="lan-message-scroll"
+            @scroll="updateScrollBottomIndicator"
           >
-            <label v-if="multiSelectMode && msg.status !== 'recalled'" style="font-size: 11px; margin-bottom: 2px; cursor: pointer">
-              <input type="checkbox" :checked="selectedMessageIds.includes(msg.id)" @change="toggleSelectMessage(msg.id)" />
-              选择此条
-            </label>
-            <div v-if="msg.status === 'recalled'" class="lan-recalled-tip">
-              {{ msg.isSelf ? '你撤回了一条消息' : `${msg.senderName} 撤回了一条消息` }}
+            <div v-if="messagesLoading" class="lan-msg-status-tip">正在加载聊天记录…</div>
+            <div v-else-if="filteredMessageList.length === 0" class="lan-msg-status-tip">
+              {{ inChatSearchVisible ? '当前会话内未找到匹配消息' : '暂无聊天记录，在下方输入消息开始对话' }}
             </div>
-            <div v-else class="lan-bubble-wrap">
-              <div class="lan-msg-meta">
-                <span>{{ msg.senderName }}</span>
-                <span>{{ formatMsgTime(msg.createdAt) }}</span>
-                <span v-if="msg.status === 'pending'" class="lan-waiting-tag">等待对方确认</span>
-                <span v-if="msg.status === 'waiting_online'" class="lan-waiting-tag">等待上线</span>
-                <span
-                  v-if="msg.isSelf && msg.status === 'delivered' && activeConversation.kind === 'dm'"
-                  class="lan-delivered-tag"
-                >
-                  已送达
-                </span>
-                <span v-if="msg.status === 'failed'" class="lan-failed-tag">发送失败</span>
+            <div
+              v-for="msg in filteredMessageList"
+              :key="msg.id"
+              :data-message-id="msg.id"
+              :class="[
+                'lan-msg-item',
+                {
+                  'is-self': msg.isSelf,
+                  'is-recalled': msg.status === 'recalled',
+                  'is-highlighted': highlightMessageId === msg.id,
+                },
+              ]"
+              @contextmenu="handleOpenMessageMenu(msg, $event)"
+            >
+              <label v-if="multiSelectMode && msg.status !== 'recalled'" style="font-size: 11px; margin-bottom: 2px; cursor: pointer">
+                <input type="checkbox" :checked="selectedMessageIds.includes(msg.id)" @change="toggleSelectMessage(msg.id)" />
+                选择此条
+              </label>
+              <div v-if="msg.status === 'recalled'" class="lan-recalled-tip">
+                {{ msg.isSelf ? '你撤回了一条消息' : `${msg.senderName} 撤回了一条消息` }}
               </div>
-              <div class="lan-bubble">
-                <div v-if="msg.meta.replyTo" class="lan-reply-quote">
-                  <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ msg.meta.replyTo.preview }}
-                </div>
-                <!-- 文件消息卡片：与文件中心共用同一 transferId 实时同步中文状态、进度条与操作（E2E-04） -->
-                <div v-if="msg.kind === 'file' && msg.meta.transferId && transferMap[msg.meta.transferId]" class="lan-file-card">
-                  <div class="lan-file-card-head">
-                    <strong class="lan-file-card-name" :title="transferMap[msg.meta.transferId].name">
-                      {{ transferMap[msg.meta.transferId].name }}
-                    </strong>
-                    <span
-                      :class="[
-                        'lan-file-status-pill',
-                        `is-${getTransferStatusTone(transferMap[msg.meta.transferId])}`,
-                      ]"
-                    >
-                      {{ formatTransferStatusLabel(transferMap[msg.meta.transferId]) }}
-                    </span>
-                  </div>
-                  <div class="lan-file-card-sub">
-                    <span>{{ formatByteSize(transferMap[msg.meta.transferId].totalBytes) }}</span>
-                    <!-- 只有正在传输时展示实际字节增量速度，暂停及终态隐藏。 -->
-                    <span
-                      v-if="transferMap[msg.meta.transferId].status === 'transferring' && !isWaitingPeerAccept(transferMap[msg.meta.transferId])"
-                      class="lan-file-card-speed"
-                    >{{ formatByteSize(transferSpeedMap[msg.meta.transferId] ?? 0) }}/s</span>
-                    <span class="lan-file-card-pct">{{ getCardPercent(transferMap[msg.meta.transferId]) }}%</span>
-                  </div>
-                  <div
-                    v-if="transferMap[msg.meta.transferId].status === 'transferring' || transferMap[msg.meta.transferId].status === 'paused' || transferMap[msg.meta.transferId].status === 'completed'"
-                    class="lan-file-progress-track"
+              <div v-else class="lan-bubble-wrap">
+                <div class="lan-msg-meta">
+                  <span>{{ msg.senderName }}</span>
+                  <span>{{ formatMsgTime(msg.createdAt) }}</span>
+                  <span v-if="msg.status === 'pending'" class="lan-waiting-tag">等待对方确认</span>
+                  <span v-if="msg.status === 'waiting_online'" class="lan-waiting-tag">等待上线</span>
+                  <span
+                    v-if="msg.isSelf && msg.status === 'delivered' && activeConversation.kind === 'dm'"
+                    class="lan-delivered-tag"
                   >
+                    已送达
+                  </span>
+                  <span v-if="msg.status === 'failed'" class="lan-failed-tag">发送失败</span>
+                </div>
+                <div class="lan-bubble">
+                  <div v-if="msg.meta.replyTo" class="lan-reply-quote">
+                    <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ msg.meta.replyTo.preview }}
+                  </div>
+                  <!-- 文件消息卡片：与文件中心共用同一 transferId 实时同步中文状态、进度条与操作（E2E-04） -->
+                  <div v-if="msg.kind === 'file' && msg.meta.transferId && transferMap[msg.meta.transferId]" class="lan-file-card">
+                    <div class="lan-file-card-head">
+                      <strong class="lan-file-card-name" :title="transferMap[msg.meta.transferId].name">
+                        {{ transferMap[msg.meta.transferId].name }}
+                      </strong>
+                      <span
+                        :class="[
+                          'lan-file-status-pill',
+                          `is-${getTransferStatusTone(transferMap[msg.meta.transferId])}`,
+                        ]"
+                      >
+                        {{ formatTransferStatusLabel(transferMap[msg.meta.transferId]) }}
+                      </span>
+                    </div>
+                    <div class="lan-file-card-sub">
+                      <span>{{ formatByteSize(transferMap[msg.meta.transferId].totalBytes) }}</span>
+                      <!-- 只有正在传输时展示实际字节增量速度，暂停及终态隐藏。 -->
+                      <span
+                        v-if="transferMap[msg.meta.transferId].status === 'transferring' && !isWaitingPeerAccept(transferMap[msg.meta.transferId])"
+                        class="lan-file-card-speed"
+                      >{{ formatByteSize(transferSpeedMap[msg.meta.transferId] ?? 0) }}/s</span>
+                      <span class="lan-file-card-pct">{{ getCardPercent(transferMap[msg.meta.transferId]) }}%</span>
+                    </div>
                     <div
-                      :class="['lan-file-progress-fill', `is-${getTransferStatusTone(transferMap[msg.meta.transferId])}`]"
-                      :style="{ width: `${getCardPercent(transferMap[msg.meta.transferId])}%` }"
+                      v-if="transferMap[msg.meta.transferId].status === 'transferring' || transferMap[msg.meta.transferId].status === 'paused' || transferMap[msg.meta.transferId].status === 'completed'"
+                      class="lan-file-progress-track"
+                    >
+                      <div
+                        :class="['lan-file-progress-fill', `is-${getTransferStatusTone(transferMap[msg.meta.transferId])}`]"
+                        :style="{ width: `${getCardPercent(transferMap[msg.meta.transferId])}%` }"
+                      />
+                    </div>
+                    <div v-if="isWaitingPeerAccept(transferMap[msg.meta.transferId])" class="lan-file-card-hint">
+                      需对方点击「接收」后开始传输
+                    </div>
+                    <div v-else-if="transferMap[msg.meta.transferId].errorMessage" class="lan-file-card-error">
+                      {{ transferMap[msg.meta.transferId].errorMessage }}
+                    </div>
+                    <div class="lan-file-card-actions">
+                      <!-- 旧任务禁止恢复到新文件引擎。 -->
+                      <span v-if="transferMap[msg.meta.transferId].fileProto !== 2 && transferMap[msg.meta.transferId].status !== 'completed'">旧版任务，请重新发送</span>
+                      <template v-else-if="transferMap[msg.meta.transferId].status === 'pending_accept'">
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-accept', msg.meta.transferId)">接收</button>
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'reject')">拒绝</button>
+                      </template>
+                      <template v-else-if="transferMap[msg.meta.transferId].status === 'transferring'">
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'pause')">暂停</button>
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
+                      </template>
+                      <template v-else-if="transferMap[msg.meta.transferId].status === 'paused'">
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'resume')">继续</button>
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
+                      </template>
+                      <template v-else-if="transferMap[msg.meta.transferId].status === 'failed' || transferMap[msg.meta.transferId].status === 'cancelled'">
+                        <!-- 冲突失败可保留临时内容并重新选择保存位置。 -->
+                        <button v-if="transferMap[msg.meta.transferId].status === 'failed' && transferMap[msg.meta.transferId].direction === 'receive'" type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
+                        <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'retry')">重试</button>
+                      </template>
+                      <template v-else-if="transferMap[msg.meta.transferId].status === 'completed'">
+                        <!-- 只传任务编号，实际路径由桌面宿主查询并交给系统定位。 -->
+                        <button
+                          type="button"
+                          class="lan-tool-chip"
+                          @click="openTransferDirectory(msg.meta.transferId)"
+                        >打开目录</button>
+                      </template>
+                    </div>
+                  </div>
+                  <!-- 图片消息卡片（IN-09） -->
+                  <div v-else-if="msg.kind === 'image' && msg.meta.imageUrl" class="lan-img-card">
+                    <img
+                      :src="msg.meta.imageUrl"
+                      :alt="msg.meta.imageCaption || '聊天图片'"
+                      class="lan-msg-thumb"
+                      @click="imageLightbox = { url: msg.meta.imageUrl!, caption: msg.meta.imageCaption || '' }"
                     />
+                    <div v-if="msg.meta.imageCaption" class="lan-file-card-sub">{{ msg.meta.imageCaption }}</div>
                   </div>
-                  <div v-if="isWaitingPeerAccept(transferMap[msg.meta.transferId])" class="lan-file-card-hint">
-                    需对方点击「接收」后开始传输
+                  <!-- 任务卡片（E2E-01：与任务模块实时同步完成态） -->
+                  <div v-else-if="msg.kind === 'task_card' && msg.meta.taskId" class="lan-file-card">
+                    <div class="lan-file-card-head">
+                      <strong>📋 {{ msg.meta.taskTitle || msg.content }}</strong>
+                      <span class="lan-file-card-pct">
+                        {{ taskMap.get(msg.meta.taskId)?.completedAt ? '已完成' : '进行中' }}
+                      </span>
+                    </div>
+                    <div class="lan-file-card-actions">
+                      <button type="button" class="lan-tool-chip" @click="emit('open-task', msg.meta.taskId)">查看任务</button>
+                    </div>
                   </div>
-                  <div v-else-if="transferMap[msg.meta.transferId].errorMessage" class="lan-file-card-error">
-                    {{ transferMap[msg.meta.transferId].errorMessage }}
-                  </div>
-                  <div class="lan-file-card-actions">
-                    <!-- 旧任务禁止恢复到新文件引擎。 -->
-                    <span v-if="transferMap[msg.meta.transferId].fileProto !== 2 && transferMap[msg.meta.transferId].status !== 'completed'">旧版任务，请重新发送</span>
-                    <template v-else-if="transferMap[msg.meta.transferId].status === 'pending_accept'">
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-accept', msg.meta.transferId)">接收</button>
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'reject')">拒绝</button>
-                    </template>
-                    <template v-else-if="transferMap[msg.meta.transferId].status === 'transferring'">
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'pause')">暂停</button>
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
-                    </template>
-                    <template v-else-if="transferMap[msg.meta.transferId].status === 'paused'">
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'resume')">继续</button>
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'cancel')">取消</button>
-                    </template>
-                    <template v-else-if="transferMap[msg.meta.transferId].status === 'failed' || transferMap[msg.meta.transferId].status === 'cancelled'">
-                      <!-- 冲突失败可保留临时内容并重新选择保存位置。 -->
-                      <button v-if="transferMap[msg.meta.transferId].status === 'failed' && transferMap[msg.meta.transferId].direction === 'receive'" type="button" class="lan-tool-chip" @click="emit('transfer-save-as', transferMap[msg.meta.transferId])">另存为</button>
-                      <button type="button" class="lan-tool-chip" @click="emit('transfer-action', msg.meta.transferId, 'retry')">重试</button>
-                    </template>
-                    <template v-else-if="transferMap[msg.meta.transferId].status === 'completed'">
-                      <!-- 只传任务编号，实际路径由桌面宿主查询并交给系统定位。 -->
+                  <!-- 文档分享卡片（E2E-03：区分副本与只读，仅副本提供另存为独立文档） -->
+                  <div v-else-if="msg.kind === 'doc_card'" class="lan-file-card">
+                    <div class="lan-file-card-head">
+                      <strong>📄 {{ msg.meta.docTitle || msg.content }}</strong>
+                      <span class="lan-file-card-pct">{{ msg.meta.docShareMode === 'readonly' ? '只读分享' : '副本分享' }}</span>
+                    </div>
+                    <div v-if="msg.meta.docShareMode !== 'readonly'" class="lan-file-card-actions">
                       <button
                         type="button"
                         class="lan-tool-chip"
-                        @click="openTransferDirectory(msg.meta.transferId)"
-                      >打开目录</button>
+                        @click="emit('save-doc-copy', { title: msg.meta.docTitle || msg.content, content: msg.meta.docContentSnapshot || '<p></p>' })"
+                      >
+                        保存为独立副本
+                      </button>
+                    </div>
+                  </div>
+                  <!-- 合并转发记录卡片（MSG-09） -->
+                  <div v-else-if="msg.kind === 'merged' && msg.meta.mergedItems" class="lan-file-card">
+                    <strong>{{ msg.content }}</strong>
+                    <div v-for="(entry, idx) in msg.meta.mergedItems" :key="idx" class="lan-file-card-sub">
+                      {{ entry.senderName }}：{{ entry.preview }}
+                    </div>
+                  </div>
+                  <!-- 普通文本/广播/震动消息（IN-05 安全行内渲染，不执行外部 HTML） -->
+                  <div v-else class="lan-bubble-text">
+                    <span v-if="msg.meta.forwarded" class="lan-mini-badge" style="margin-right: 4px">转发</span>
+                    <span v-if="msg.kind === 'broadcast'" class="lan-mini-badge" style="margin-right: 4px">广播</span>
+                    <template v-for="(seg, idx) in parseSafeInlineSegments(msg.content)" :key="idx">
+                      <strong v-if="seg.type === 'bold'">{{ seg.text }}</strong>
+                      <em v-else-if="seg.type === 'italic'">{{ seg.text }}</em>
+                      <del v-else-if="seg.type === 'strike'">{{ seg.text }}</del>
+                      <u v-else-if="seg.type === 'underline'">{{ seg.text }}</u>
+                      <code v-else-if="seg.type === 'code'" class="lan-inline-code">{{ seg.text }}</code>
+                      <span v-else>{{ seg.text }}</span>
                     </template>
                   </div>
-                </div>
-                <!-- 图片消息卡片（IN-09） -->
-                <div v-else-if="msg.kind === 'image' && msg.meta.imageUrl" class="lan-img-card">
-                  <img
-                    :src="msg.meta.imageUrl"
-                    :alt="msg.meta.imageCaption || '聊天图片'"
-                    class="lan-msg-thumb"
-                    @click="imageLightbox = { url: msg.meta.imageUrl!, caption: msg.meta.imageCaption || '' }"
-                  />
-                  <div v-if="msg.meta.imageCaption" class="lan-file-card-sub">{{ msg.meta.imageCaption }}</div>
-                </div>
-                <!-- 任务卡片（E2E-01：与任务模块实时同步完成态） -->
-                <div v-else-if="msg.kind === 'task_card' && msg.meta.taskId" class="lan-file-card">
-                  <div class="lan-file-card-head">
-                    <strong>📋 {{ msg.meta.taskTitle || msg.content }}</strong>
-                    <span class="lan-file-card-pct">
-                      {{ taskMap.get(msg.meta.taskId)?.completedAt ? '已完成' : '进行中' }}
-                    </span>
-                  </div>
-                  <div class="lan-file-card-actions">
-                    <button type="button" class="lan-tool-chip" @click="emit('open-task', msg.meta.taskId)">查看任务</button>
+                  <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
+                    <span v-if="msg.liked" class="lan-mini-badge">👍 已赞</span>
+                    <span v-if="msg.favorited" class="lan-mini-badge">★ 已收藏</span>
                   </div>
                 </div>
-                <!-- 文档分享卡片（E2E-03：区分副本与只读，仅副本提供另存为独立文档） -->
-                <div v-else-if="msg.kind === 'doc_card'" class="lan-file-card">
-                  <div class="lan-file-card-head">
-                    <strong>📄 {{ msg.meta.docTitle || msg.content }}</strong>
-                    <span class="lan-file-card-pct">{{ msg.meta.docShareMode === 'readonly' ? '只读分享' : '副本分享' }}</span>
-                  </div>
-                  <div v-if="msg.meta.docShareMode !== 'readonly'" class="lan-file-card-actions">
-                    <button
-                      type="button"
-                      class="lan-tool-chip"
-                      @click="emit('save-doc-copy', { title: msg.meta.docTitle || msg.content, content: msg.meta.docContentSnapshot || '<p></p>' })"
-                    >
-                      保存为独立副本
-                    </button>
-                  </div>
+                <div class="lan-bubble-hover-tools">
+                  <button type="button" class="lan-hover-btn" title="点赞" @click="emit('toggle-like', msg.id)">
+                    <ThumbsUp :size="12" />
+                  </button>
+                  <button
+                    type="button"
+                    class="lan-hover-btn"
+                    title="引用回复"
+                    @click="replyingTo = { messageId: msg.id, senderName: msg.senderName, preview: msg.content.slice(0, 80) }"
+                  >
+                    <Reply :size="12" />
+                  </button>
+                  <button type="button" class="lan-hover-btn" title="复制" @click="handleCopyMessageText(msg.content)">
+                    <Copy :size="12" />
+                  </button>
+                  <button type="button" class="lan-hover-btn" title="收藏" @click="emit('toggle-favorite', msg.id)">
+                    <Bookmark :size="12" />
+                  </button>
+                  <button
+                    v-if="msg.isSelf && msg.kind !== 'file'"
+                    type="button"
+                    class="lan-hover-btn"
+                    title="撤回"
+                    @click="emit('recall-message', msg.id)"
+                  >
+                    <RotateCcw :size="12" />
+                  </button>
                 </div>
-                <!-- 合并转发记录卡片（MSG-09） -->
-                <div v-else-if="msg.kind === 'merged' && msg.meta.mergedItems" class="lan-file-card">
-                  <strong>{{ msg.content }}</strong>
-                  <div v-for="(entry, idx) in msg.meta.mergedItems" :key="idx" class="lan-file-card-sub">
-                    {{ entry.senderName }}：{{ entry.preview }}
-                  </div>
-                </div>
-                <!-- 普通文本/广播/震动消息（IN-05 安全行内渲染，不执行外部 HTML） -->
-                <div v-else class="lan-bubble-text">
-                  <span v-if="msg.meta.forwarded" class="lan-mini-badge" style="margin-right: 4px">转发</span>
-                  <span v-if="msg.kind === 'broadcast'" class="lan-mini-badge" style="margin-right: 4px">广播</span>
-                  <template v-for="(seg, idx) in parseSafeInlineSegments(msg.content)" :key="idx">
-                    <strong v-if="seg.type === 'bold'">{{ seg.text }}</strong>
-                    <em v-else-if="seg.type === 'italic'">{{ seg.text }}</em>
-                    <del v-else-if="seg.type === 'strike'">{{ seg.text }}</del>
-                    <u v-else-if="seg.type === 'underline'">{{ seg.text }}</u>
-                    <code v-else-if="seg.type === 'code'" class="lan-inline-code">{{ seg.text }}</code>
-                    <span v-else>{{ seg.text }}</span>
-                  </template>
-                </div>
-                <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
-                  <span v-if="msg.liked" class="lan-mini-badge">👍 已赞</span>
-                  <span v-if="msg.favorited" class="lan-mini-badge">★ 已收藏</span>
-                </div>
-              </div>
-              <div class="lan-bubble-hover-tools">
-                <button type="button" class="lan-hover-btn" title="点赞" @click="emit('toggle-like', msg.id)">
-                  <ThumbsUp :size="12" />
-                </button>
-                <button
-                  type="button"
-                  class="lan-hover-btn"
-                  title="引用回复"
-                  @click="replyingTo = { messageId: msg.id, senderName: msg.senderName, preview: msg.content.slice(0, 80) }"
-                >
-                  <Reply :size="12" />
-                </button>
-                <button type="button" class="lan-hover-btn" title="复制" @click="handleCopyMessageText(msg.content)">
-                  <Copy :size="12" />
-                </button>
-                <button type="button" class="lan-hover-btn" title="收藏" @click="emit('toggle-favorite', msg.id)">
-                  <Bookmark :size="12" />
-                </button>
-                <button
-                  v-if="msg.isSelf && msg.kind !== 'file'"
-                  type="button"
-                  class="lan-hover-btn"
-                  title="撤回"
-                  @click="emit('recall-message', msg.id)"
-                >
-                  <RotateCcw :size="12" />
-                </button>
               </div>
             </div>
+
+            <button
+              v-if="showScrollToBottom"
+              type="button"
+              class="lan-scroll-bottom-btn"
+              @click="handleScrollToBottom"
+            >
+              <ArrowDown :size="13" />
+              <span>最新消息</span>
+            </button>
           </div>
 
-          <button
-            v-if="showScrollToBottom"
-            type="button"
-            class="lan-scroll-bottom-btn"
-            @click="handleScrollToBottom"
-          >
-            <ArrowDown :size="13" />
-            <span>最新消息</span>
-          </button>
+          <!-- 浅色遮罩、蓝色细边与插画对齐参考图，动态提示真实收件人。 -->
+          <div v-if="fileDragVisible" class="lan-chat-drop-overlay" role="status" aria-live="polite">
+            <svg class="lan-chat-drop-art" viewBox="0 0 200 180" aria-hidden="true">
+              <!-- 漂浮图片和文件纸张，以灰、蓝及青绿表达拖入文件的动作。 -->
+              <path d="M31 135c34 15 102-18 137-5v13c-36-13-105 19-137 5Z" class="lan-drop-ribbon-blue" />
+              <path d="m54 23 39-10 25 65-49 17Z" class="lan-drop-paper" />
+              <path d="m65 45 20-5m-16 16 23-6m-19 17 20-6" class="lan-drop-paper-line" />
+              <rect x="119" y="30" width="43" height="34" rx="3" transform="rotate(14 140 47)" class="lan-drop-picture" />
+              <path d="m131 52 6-14 8 8-5 11Z" class="lan-drop-paper" />
+              <rect x="38" y="83" width="42" height="44" rx="3" transform="rotate(-32 59 105)" class="lan-drop-picture" />
+              <path d="m47 108 4-15 12 6 7 17-16 3Z" class="lan-drop-paper" />
+              <!-- 手指轮廓与两段彩带传达“拖拽并放下”，不遮挡下方说明。 -->
+              <path d="m135 150-9-30-25-18c-8-7-4-13 3-10l14 8-15-48c-3-11 4-14 8-4l13 31c3-8 11-7 15-1 5-5 13-2 15 4 8-1 13 5 14 12l6 29 14 28Z" class="lan-drop-hand" />
+              <path d="m127 79 5 16m8-13 4 15m-77-79-5-7m-10 15-9-3m19 13-8 1" class="lan-drop-outline" />
+              <path d="M71 157c29-14 89-5 116-17v13c-29 14-83 3-116 17Z" class="lan-drop-ribbon-green" />
+            </svg>
+            <strong>拖拽至此即可发送给 {{ activeConversation.title }}</strong>
+          </div>
         </div>
 
         <!-- 底部输入栏（IN-01 ~ IN-10） -->
@@ -1672,10 +1799,81 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
         </div>
       </div>
     </div>
+    <!-- 只有已有有效授权时才挂载；发送前不创建聊天文件卡片。 -->
+    <FileSendDialog
+      v-if="pendingFileSelection"
+      :recipient="pendingFileSelection.conversation.title"
+      :conversation-id="pendingFileSelection.conversation.id"
+      :item-list="pendingFileSelection.itemList"
+      @confirm="handleConfirmFiles"
+      @cancel="handleCancelFiles"
+    />
   </section>
 </template>
 
 <style scoped>
+.lan-chat-drop-surface { /* 在保持原有正文滚动布局的同时承载绝对定位的覆盖层。 */
+  position: relative; /* 拖入提示始终相对正文定位。 */
+  display: flex; /* 保留消息滚动区的伸展能力。 */
+  flex-direction: column; /* 沿用原聊天区的纵向布局和宽度伸展行为。 */
+  flex: 1; /* 占据标题与输入栏之间剩余空间。 */
+  min-height: 0; /* 消息较多时滚动正文，不挤走输入栏。 */
+  overflow: hidden; /* 防止覆盖层超出正文。 */
+}
+.lan-chat-drop-overlay { /* 参考图的浅色覆盖与圆角蓝色高亮边界。 */
+  position: absolute; /* 不改变正文或滚动位置。 */
+  inset: 16px 18px; /* 四周留出截图中的细小空隙。 */
+  z-index: 20; /* 覆盖消息卡片但不覆盖原生确认弹窗。 */
+  display: flex; /* 插画和说明纵向排列。 */
+  flex-direction: column; /* 文案位于插画下方。 */
+  align-items: center; /* 在正文横向居中。 */
+  justify-content: center; /* 在正文纵向居中。 */
+  gap: 14px; /* 插画与提示之间保留留白。 */
+  padding: 20px; /* 长收件人名称不会贴住边框。 */
+  border: 1px solid var(--border-drop); /* 参考图的浅蓝色细边。 */
+  border-radius: 12px; /* 与参考图的放置区域圆角一致。 */
+  outline: 3px solid var(--ring-drop); /* 柔和外沿加强放置反馈。 */
+  background: var(--bg-drop-overlay); /* 原消息淡化到覆盖层后。 */
+  color: var(--text-secondary); /* 深灰提示文字。 */
+  text-align: center; /* 长收件人换行后仍居中。 */
+  pointer-events: none; /* 不产生新的拖入目标，避免边框闪烁或抢走实际 drop。 */
+}
+.lan-chat-drop-overlay strong { /* 参考图中加粗的收件人提示。 */
+  font-size: 22px; /* 以较大字号强调当前拖放动作。 */
+  line-height: 30px; /* 长设备名能够自然换行。 */
+}
+.lan-chat-drop-art { /* 参考图比例的文件与手势插画。 */
+  width: 180px; /* 在聊天正文保持适中的视觉占比。 */
+  height: 162px; /* 与 SVG 画布比例一致。 */
+  flex-shrink: 0; /* 矮窗口中不挤扁图形。 */
+}
+.lan-drop-ribbon-blue { /* 蓝色飘带。 */
+  fill: var(--brand-primary); /* 与文件发送主题一致。 */
+}
+.lan-drop-ribbon-green { /* 青绿色飘带。 */
+  fill: var(--illustration-accent); /* 使用主题中的插画强调色。 */
+}
+.lan-drop-paper { /* 插画里的灰色纸张与图片图形。 */
+  fill: var(--border-color); /* 纸张在明暗主题均与覆盖层区分。 */
+}
+.lan-drop-paper-line { /* 文件纸张中的简短内容线。 */
+  fill: none; /* 仅绘制线条。 */
+  stroke: var(--text-muted); /* 灰色内容线。 */
+  stroke-width: 1.5; /* 与插画轻量笔画一致。 */
+}
+.lan-drop-picture,
+.lan-drop-hand { /* 漂浮图片和手势轮廓。 */
+  fill: var(--bg-surface); /* 保留干净留白。 */
+  stroke: var(--icon-document-fold); /* 与参考图一致的深蓝描边。 */
+  stroke-width: 1.5; /* 轻量插画笔画。 */
+  stroke-linejoin: round; /* 手指转角保持自然。 */
+}
+.lan-drop-outline { /* 手指细节和动作提示线。 */
+  fill: none; /* 不覆盖纸张或手势底色。 */
+  stroke: var(--icon-document-fold); /* 与手势外轮廓一致。 */
+  stroke-width: 1.5; /* 统一插画线宽。 */
+  stroke-linecap: round; /* 动作线使用圆端点。 */
+}
 .lan-messages-page {
   display: flex;
   height: 100%;

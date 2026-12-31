@@ -6,6 +6,35 @@ import path from 'node:path'; // 构造当前测试的明确路径。
 import net from 'node:net'; // 退出后核对端口确实释放。
 import { setTimeout as delay } from 'node:timers/promises'; // 异步短轮询，不阻塞 UI。
 import { startLanPair } from './start-lan-dual.mjs'; // 与人工启动复用同一真实主进程入口。
+const captureDirectory = process.env.LARK_LAN_UI_CAPTURE_DIR; // 可选的验收截图输出目录，不影响产品运行或用户资料。
+
+/** client 为本次真实页面，name 为固定截图文件名；配置输出目录时保存实际渲染结果，否则无副作用。 */
+async function captureUI(client, name) {
+  if (!captureDirectory) { // 普通回归不生成额外截图文件。
+    return; // 保持默认验收行为。
+  }
+  await fs.mkdir(captureDirectory, { recursive: true }); // 只创建明确指定的验收产物目录。
+  const screenshot = await client.command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }); // 捕获真实 Chromium 及原生顶层 dialog 的合成画面。
+  await fs.writeFile(path.join(captureDirectory, name), Buffer.from(screenshot.data, 'base64')); // 截图仅包含当前合成测试资料。
+}
+
+/** client 为发送页面，files 为合成文件或目录绝对路径，captureName 为可选拖入截图；走原生拖入并等待文件确认卡片。 */
+async function dragChatFiles(client, files, captureName) {
+  const point = await client.evaluate('(() => { const rect = document.querySelector(".lan-message-scroll").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()'); // 坐标来自实际聊天正文，避免误落在会话侧栏。
+  const data = { items: [], files, dragOperationsMask: 1 }; // Chromium 提供真实 File，原路径仍只在 preload 内部解析。
+  for (const type of ['dragEnter', 'dragOver']) { // type 为实际拖入的两个前置阶段。
+    await client.command('Input.dispatchDragEvent', { type, ...point, data }); // 不模拟页面内部 Vue 状态。
+  }
+  await waitFor(() => client.evaluate('document.querySelector(".lan-chat-drop-overlay")?.textContent ?? ""'), (text) => text.includes('拖拽至此即可发送给'), '聊天区域拖入提示'); // 覆盖层必须真实可见。
+  assert.equal(await client.evaluate('Boolean(document.querySelector(".document-drop-overlay"))'), false); // 聊天拖入不能同时触发全局文档导入。
+  if (captureName) { // 只有明确请求时保留参考图对照产物。
+    await captureUI(client, captureName); // 保存松开前的真实覆盖层画面。
+  }
+  await client.command('Input.dispatchDragEvent', { type: 'drop', ...point, data }); // 真正松开，主进程读取原文件摘要。
+  await waitFor(() => client.evaluate('Boolean(document.querySelector("dialog.lan-send-dialog[open]"))'), Boolean, '文件摘要发送确认'); // 不接受通用文本确认框代替。
+  assert.equal(await client.evaluate('Boolean(document.querySelector(".lan-chat-drop-overlay"))'), false); // 松开后即收起放置区域。
+  assert.equal(await client.evaluate('Boolean(document.querySelector("dialog.document-import-dialog[open]"))'), false); // 拖文件或目录均不得打开文档导入弹窗。
+}
 
 /** read 为异步观察方法，accept 为条件，label 为失败说明；返回满足条件的结果，二十秒超时抛错。 */
 async function waitFor(read, accept, label) {
@@ -207,17 +236,41 @@ try {
   await clientA.evaluate('document.querySelector(\'button[title="发送窗口震动提醒"]\')?.click(); true;'); // 重新启用后发送全新震动，应恢复正常唤起。
   await waitFor(() => clientB.evaluate('Number(document.documentElement.dataset.nudgeStarts)'), (count) => count === 5, '重新启用后新震动唤起'); // 不能把禁用期间的历史记录补播。
   assert.equal((await testWindowState(pair.childList[1])).visible, true); // 新的有效提醒恢复真实窗口。
+  await clientA.evaluate('window.larkDesktop.focusWindow()'); // 截图前显示原本隐藏的发送窗口，确保原生模态框能产生实际合成帧。
+  const samplePath = path.join(root, 'README-便携版说明.txt'); // 用与参考图一致的文本文件名验证真实授权摘要。
+  await fs.writeFile(samplePath, Buffer.alloc(1229, 84)); // 一点二 KiB 合成文件，不读取用户资料。
+  const folderPath = path.join(root, 'lan-test'); // 合成目录只在本次隔离根内。
+  await fs.mkdir(path.join(folderPath, 'empty-folder'), { recursive: true }); // 同时保留一个空子目录，验证真实目录传输。
+  await fs.writeFile(path.join(folderPath, 'folder-entry.txt'), 'folder transfer verification'); // 可核对的合成目录内容。
+  for (const closeMode of ['cancel', 'close', 'escape']) { // closeMode 覆盖取消按钮、右上角关闭及 Escape 三种取消路径。
+    await dragChatFiles(clientA, [samplePath], closeMode === 'cancel' ? 'drag-overlay.png' : undefined); // 每次重新进行真实拖入授权。
+    assert.equal(await clientA.evaluate('document.querySelector("#lan-send-dialog-title")?.textContent'), '发送给 本机测试 B'); // 收件人必须与拖入时会话一致。
+    assert.equal(await clientA.evaluate('document.querySelector(".lan-send-dialog-name")?.textContent'), 'README-便携版说明.txt'); // 文件名来自真实授权。
+    assert.equal(await clientA.evaluate('document.querySelector(".lan-send-dialog-size")?.textContent'), '1.2 KB'); // 大小单位与参考图一致。
+    assert.equal((await api(first, '/api/lan/transfers')).transfers.length, 0); // 点击发送前绝不能创建任务。
+    if (closeMode === 'cancel') { // 第一轮保存真实文件确认卡片，供视觉对照。
+      await captureUI(clientA, 'file-dialog.png'); // 捕获文件图标、名称、大小与两个按钮。
+      await clientA.evaluate('document.querySelector(".lan-send-dialog-button:not(.is-primary)")?.click(); true;'); // 实际点击取消。
+    } else if (closeMode === 'close') { // 验证右上角关闭与取消行为相同。
+      await clientA.evaluate('document.querySelector(".lan-send-dialog-close")?.click(); true;'); // 实际点击关闭叉号。
+    } else { // Escape 使用真实键盘事件，不直接调用取消方法。
+      await clientA.command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); // 原生 dialog 处理取消。
+      await clientA.command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); // 释放测试键，避免影响后续输入。
+    }
+    await waitFor(() => clientA.evaluate('Boolean(document.querySelector("dialog.lan-send-dialog[open]"))'), (open) => !open, '取消后关闭文件确认'); // 确认没有残留模态层。
+    assert.equal((await api(first, '/api/lan/transfers')).transfers.length, 0); // 取消不能留下文件卡片或任务。
+  }
+  await dragChatFiles(clientA, [folderPath]); // 原生拖入目录，必须显示目录摘要而不是文档导入。
+  assert.equal(await clientA.evaluate('Boolean(document.querySelector(".lan-send-folder-icon"))'), true); // 目录使用参考图的实心文件夹图标。
+  await captureUI(clientA, 'folder-dialog.png'); // 保存真实目录确认卡片供视觉核对。
+  await clientA.evaluate('document.querySelector(".lan-send-dialog-button:not(.is-primary)")?.click(); true;'); // 首次目录预览取消，保持后续基线无任务。
+  await waitFor(() => clientA.evaluate('Boolean(document.querySelector("dialog.lan-send-dialog[open]"))'), (open) => !open, '取消目录确认'); // 释放本次目录授权。
   await api(second, '/api/lan/settings', { speedLimitMbps: 1 }, 'PUT'); // 仅限隔离实例限速为每秒一 MB，确保能观察活动速度。
   const sourcePath = path.join(root, 'dual-instance-synthetic.bin'); // 只生成本次验证合成来源。
   const content = Buffer.alloc(4 * 1024 * 1024, 83); // 四 MiB 合成内容，限速后留出多个真实测速周期。
   await fs.writeFile(sourcePath, content); // 不读取用户文件。
-  const point = await clientA.evaluate('(() => { const rect = document.querySelector("[data-lan-drop]").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + 30 }; })()'); // 坐标来自实际消息区域，避免依赖显示器分辨率。
-  const drag = { items: [], files: [sourcePath], dragOperationsMask: 1 }; // Chromium 真正提供 File，preload 保持沙箱解析。
-  for (const type of ['dragEnter', 'dragOver', 'drop']) { // type 为原生拖入的三个阶段。
-    await clientA.command('Input.dispatchDragEvent', { type, x: point.x, y: point.y, data: drag }); // 走真实 preload 与主进程授权，不能由 HTTP 直接提交路径。
-  }
-  await waitFor(() => clientA.evaluate('Boolean(document.querySelector("dialog.app-dialog[open]"))'), Boolean, '发送确认弹窗'); // 确认 UI 真实出现。
-  await clientA.evaluate('document.querySelector(\'dialog.app-dialog button[value="confirm"]\')?.click(); true;'); // 按实际确认按钮发起发送。
+  await dragChatFiles(clientA, [sourcePath]); // 真实拖入文件，沿用与预览取消相同的授权入口。
+  await clientA.evaluate('document.querySelector(".lan-send-dialog-button.is-primary")?.click(); true;'); // 只有点击真实发送按钮才开始创建任务，不再出现第二次确认。
   await waitFor(() => clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).some((button) => button.textContent.trim() === "接收")'), Boolean, '文件接收卡'); // B 的 UI 展示实际待接收任务。
   await clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).find((button) => button.textContent.trim() === "接收")?.click(); true;'); // 实际点击 B 的接收按钮。
   const speedText = await waitFor(() => clientB.evaluate('document.querySelector(".lan-file-card-speed")?.textContent ?? ""'), (text) => /[1-9]/.test(text) && text.includes('/s'), '接收卡片实时速度'); // 验证真实 Vue 界面显示非零速率，不只检查 API。
@@ -228,6 +281,19 @@ try {
   await waitFor(async () => (await api(second, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.name === 'dual-instance-synthetic.bin' && task.status === 'completed'), '接收完成'); // 真实落盘后才能成功。
   await waitFor(async () => (await api(first, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.status === 'completed'), '发送完成回执'); // 确认双方状态收敛。
   assert.deepEqual(await fs.readFile(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')), content); // 接收目录和字节内容均正确。
+  await dragChatFiles(clientA, [folderPath]); // 目录确认后也必须走真实传输，而非仅显示预览。
+  await clientA.evaluate('document.querySelector(".lan-send-dialog-button.is-primary")?.click(); true;'); // 明确确认发送整个目录。
+  await waitFor(() => clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).some((button) => button.textContent.trim() === "接收")'), Boolean, '目录接收卡'); // 接收方看到新建目录任务。
+  await clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).find((button) => button.textContent.trim() === "接收")?.click(); true;'); // 使用真实接收按钮。
+  await waitFor(async () => (await api(second, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.name === 'lan-test' && task.status === 'completed'), '目录传输完成'); // 最终落盘才算成功。
+  assert.equal(await fs.readFile(path.join(second.profileRoot, 'received', 'lan-test', 'folder-entry.txt'), 'utf8'), 'folder transfer verification'); // 核对真实目录内容。
+  assert.equal((await fs.stat(path.join(second.profileRoot, 'received', 'lan-test', 'empty-folder'))).isDirectory(), true); // 空子目录也必须保留。
+  const taskCount = (await api(first, '/api/lan/transfers')).transfers.length; // 混合预览前的真实任务基线。
+  await dragChatFiles(clientA, [samplePath, folderPath]); // 多选文件与目录也使用同一个确认卡片。
+  assert.equal(await clientA.evaluate('document.querySelectorAll(".lan-send-dialog-item").length'), 2); // 两项真实摘要均可见。
+  await clientA.evaluate('document.querySelector(".lan-send-dialog-button:not(.is-primary)")?.click(); true;'); // 取消整批混合项目。
+  await waitFor(() => clientA.evaluate('Boolean(document.querySelector("dialog.lan-send-dialog[open]"))'), (open) => !open, '取消混合文件确认'); // 不残留模态层。
+  assert.equal((await api(first, '/api/lan/transfers')).transfers.length, taskCount); // 取消不重复创建任何任务。
   await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-file-card-speed"))'), (visible) => !visible, '完成后隐藏实时速度'); // 终态不保留旧速率。
   assert.equal(await clientB.evaluate('window.larkDesktop.revealTransfer("nonexistent-transfer")'), false); // 受限桥必须拒绝无效任务编号。
   const receivedTask = (await api(second, '/api/lan/transfers')).transfers.find((task) => task.name === 'dual-instance-synthetic.bin'); // 查找本次合成文件的真实完成记录。
@@ -247,7 +313,7 @@ try {
   restarted = await startLanPair({ root, instance: 'A', hidden: true }); // 只重开 A，B 的端口和状态保持运行。
   assert.equal((await api(restarted.configList[0], '/api/lan/settings')).settings.deviceId, firstSettings.deviceId); // 沿用 A 的同一个隔离资料库身份。
   await waitFor(async () => (await api(second, '/api/lan/devices')).devices, (list) => list.some((device) => device.deviceId === firstSettings.deviceId && device.status === 'online'), '重开 A 后上线'); // 自动重新发现，不手工插入联系人。
-  console.log('双实例验证通过：跨页面震动定位、最小化及隐藏窗口还原、禁用与重复投递不唤起、历史不重播、普通消息不抢占；文件速度、真实目录定位及退出重连均通过。'); // 只输出实际验证范围。
+  console.log('双实例验证通过：文件/目录真实拖入预览、取消关闭及 Escape、确认后传输与空目录核对、混合预览不重复建任务；震动唤起、速度、系统定位及退出重连均通过。'); // 只输出实际验证范围。
 } finally {
   for (const client of clients) { // client 为当前验证拥有的调试连接。
     client.close(); // 不操作用户其他浏览器或窗口。

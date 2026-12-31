@@ -9,6 +9,16 @@
   --bg-hover: #eff0f1; /* 列表项与按钮悬停背景色 */
   --bg-active: #e8f0ff; /* 选中文档与激活按钮淡蓝底色 */
   --bg-surface: #ffffff; /* 浮层菜单与弹窗表面背景色 */
+  --bg-modal-scrim: rgba(0, 0, 0, 0.55); /* 文件等模态确认的深色背景遮罩。 */
+  --bg-drop-overlay: rgba(255, 255, 255, 0.96); /* 拖入提示覆盖正文时的浅色半透明底。 */
+  --border-drop: #8aabff; /* 可放置文件区域的清晰蓝色细边。 */
+  --ring-drop: rgba(51, 112, 255, 0.14); /* 拖入区域的柔和外沿。 */
+  --action-emphasis: #1657f0; /* 文件确认等强调操作使用的实心蓝色。 */
+  --icon-document: #376cf6; /* 实心文件图标主体色。 */
+  --icon-document-fold: #1445be; /* 实心文件图标折角色。 */
+  --icon-folder: #ffc400; /* 实心文件夹图标主体色。 */
+  --icon-folder-tab: #ff9e49; /* 实心文件夹图标标签色。 */
+  --illustration-accent: #00c9ad; /* 拖放插画等辅助图形的青绿色强调。 */
   --bg-code: #f5f6f7; /* 行内代码与代码块背景色 */
   --text-primary: #1f2329; /* 主正文文字颜色 */
   --text-secondary: #646a73; /* 次要辅助文字颜色 */
@@ -35,6 +45,16 @@
   --bg-hover: #262a31; /* 暗黑悬停底色 */
   --bg-active: rgba(51, 112, 255, 0.2); /* 暗黑激活淡蓝底色 */
   --bg-surface: #23262d; /* 暗黑弹窗卡片背景色 */
+  --bg-modal-scrim: rgba(0, 0, 0, 0.65); /* 暗色模式保持模态与底层内容的区分。 */
+  --bg-drop-overlay: rgba(25, 27, 31, 0.96); /* 暗色拖入覆盖层不闪白。 */
+  --border-drop: #719cff; /* 暗色可放置区域边框。 */
+  --ring-drop: rgba(113, 156, 255, 0.2); /* 暗色拖入区域柔和外沿。 */
+  --action-emphasis: #3370ff; /* 暗色强调操作保持可见对比。 */
+  --icon-document: #4a7cff; /* 暗色实心文件图标主体。 */
+  --icon-document-fold: #2453c9; /* 暗色文件图标折角。 */
+  --icon-folder: #ffc933; /* 暗色目录图标主体。 */
+  --icon-folder-tab: #ffab60; /* 暗色目录图标标签。 */
+  --illustration-accent: #20d5b9; /* 暗色插画辅助强调色。 */
   --bg-code: #23272f; /* 暗黑代码块背景色 */
   --text-primary: #e6e8eb; /* 暗黑主文字色 */
   --text-secondary: #a6aab3; /* 暗黑次要文字色 */
