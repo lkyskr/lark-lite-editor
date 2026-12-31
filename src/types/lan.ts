@@ -142,7 +142,7 @@ export interface LanDevice {
 export interface AddManualDeviceReqParams {
   /** 目标 IPv4 地址。 */
   ip: string; // 目标地址。
-  /** 可选目标端口（默认 3001）。 */
+  /** 可选目标端口（默认 41235，即局域网对端收件端口）。 */
   port?: number; // 目标端口。
   /** 可选初始备注名称。 */
   displayName?: string; // 初始名称。

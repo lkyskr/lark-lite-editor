@@ -18,6 +18,9 @@ import type {
 /** 局域网设置键名常量。 */
 const SETTINGS_KEY = 'lan_settings_v1'; // 持久化整份局域网配置的键名。
 
+/** 本机局域网对端收件服务的默认 TCP 端口（与 lanPeer 保持一致）。 */
+export const DEFAULT_LAN_PEER_PORT = Number(process.env.LARK_LAN_TCP_PORT || 41235); // 避免手动跨网段设备默认填错为管理端口 3001。
+
 /** 允许的本机在线状态集合。 */
 const VALID_SELF_STATUS_SET = new Set<LanSelfStatus>(['online', 'busy', 'invisible']); // 合法本机状态。
 
@@ -373,28 +376,36 @@ export function upsertDiscoveredDevice(input: {
       };
     }
 
+    const manualRow = db.prepare( // 若此前通过 IP 手动添加过占位设备，首次收到真实身份报文时合并其本地维护信息。
+      "SELECT device_id, display_name, remark, department, local_group, hostname, app_version, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at FROM lan_devices WHERE ip = ? AND is_manual = 1 AND device_id LIKE 'manual_%' LIMIT 1",
+    ).get(input.ip) as Record<string, unknown> | undefined;
+    const inherited = manualRow ? mapLanDeviceRow(manualRow) : null; // 映射旧手动占位记录以继承备注与分组。
+    if (inherited) { // 清除旧占位行，避免同一跨网段 IP 在通讯录中重复出现。
+      db.prepare('DELETE FROM lan_devices WHERE device_id = ?').run(inherited.deviceId); // 仅移除未绑定真实编号的占位项。
+    }
+
     const created: LanDevice = { // 新发现设备：初始化完整记录。
       deviceId: input.deviceId, // 稳定设备编号。
       displayName: input.displayName.trim() || input.ip, // 显示名。
-      remark: '', // 初始无本地备注。
-      department: input.department?.trim() || '默认部门', // 部门。
-      localGroup: '', // 初始无本地分组。
+      remark: inherited?.remark ?? '', // 继承手动占位备注或初始化为空。
+      department: input.department?.trim() || inherited?.department || '默认部门', // 部门。
+      localGroup: inherited?.localGroup ?? '', // 继承本地分组。
       hostname: input.hostname?.trim() || '', // 主机名。
       appVersion: input.appVersion?.trim() || '1.0.0', // 版本号。
       ip: input.ip, // IP 地址。
-      port: input.port ?? 3001, // 端口。
+      port: input.port ?? DEFAULT_LAN_PEER_PORT, // 端口默认对齐对端收件服务端口。
       status: input.status ?? 'online', // 状态。
-      starred: false, // 默认未星标。
-      blocked: false, // 默认未屏蔽。
-      isManual: false, // 自动发现设备。
+      starred: inherited?.starred ?? false, // 继承星标状态。
+      blocked: inherited?.blocked ?? false, // 继承屏蔽状态。
+      isManual: inherited !== null, // 保留跨网段手动标记以便后续持续单播探测。
       lastSeenAt: now, // 活跃时间。
-      createdAt: now, // 创建时间。
+      createdAt: inherited?.createdAt ?? now, // 保留原添加时间。
       updatedAt: now, // 更新时间。
     };
     db.prepare( // 写入新设备行。
       `INSERT INTO lan_devices
        (device_id, display_name, remark, department, local_group, hostname, app_version, ip, port, status, starred, blocked, is_manual, last_seen_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       created.deviceId,
       created.displayName,
@@ -406,6 +417,9 @@ export function upsertDiscoveredDevice(input: {
       created.ip,
       created.port,
       created.status,
+      created.starred ? 1 : 0,
+      created.blocked ? 1 : 0,
+      created.isManual ? 1 : 0,
       created.lastSeenAt,
       created.createdAt,
       created.updatedAt,
@@ -428,7 +442,7 @@ export function addManualDevice(input: AddManualDeviceReqParams, localIps: Reado
   if (ip === '127.0.0.1' || ip === '0.0.0.0' || localIps.has(ip)) { // 拦截本机地址与无效地址。
     throw new LanValidationError('不能添加本机地址或无效保留地址'); // 抛出本机冲突异常。
   }
-  const port = input.port !== undefined ? Number(input.port) : 3001; // 解析端口。
+  const port = input.port !== undefined ? Number(input.port) : DEFAULT_LAN_PEER_PORT; // 未显式指定端口时默认使用对端收件端口。
   if (!Number.isInteger(port) || port < 1 || port > 65535) { // 校验端口合法范围。
     throw new LanValidationError('端口号需为 1 到 65535 之间的整数'); // 抛出端口异常。
   }

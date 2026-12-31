@@ -145,6 +145,7 @@ function buildDiscoveryPacket(type: 'discover' | 'announce'): Buffer {
 export function triggerLanScan(): { totalDevices: number; onlineDevices: number } {
   expirePeers(); // 先将长期未响应设备转为离线。
   const settings = getLanSettings(); // 读取当前配置。
+  const devices = listLanDevices(); // 读取最新设备快照。
   if (udpSocket && udpBound && settings.status !== 'invisible') { // 隐身状态不主动对外公布在线信息。
     const activeIf = resolveActiveInterface(settings.selectedInterface); // 解析目标网卡。
     const packet = buildDiscoveryPacket('discover'); // 构造探测报文。
@@ -153,8 +154,17 @@ export function triggerLanScan(): { totalDevices: number; onlineDevices: number 
     } catch (err) { // 发送失败记录脱敏日志，不中断服务。
       log('warn', '局域网发现广播发送失败', err); // 记录脱敏告警。
     }
+    for (const device of devices) { // 对跨网段手动添加且未屏蔽的设备发送单播探测，帮助其自动上线并同步真实设备编号。
+      if (!device.isManual || device.blocked) { // 仅针对跨网段手动设备。
+        continue; // 同网段设备已由广播覆盖。
+      }
+      try { // 单播探测失败不影响其余设备扫描。
+        udpSocket.send(packet, DEFAULT_UDP_PORT, device.ip); // 直接向目标跨网段 IP 发送 UDP 探测。
+      } catch (err) { // 记录单播探测异常。
+        log('warn', '跨网段设备单播探测失败', err); // 脱敏告警。
+      }
+    }
   }
-  const devices = listLanDevices(); // 读取最新设备快照。
   const onlineDevices = devices.filter((item) => item.status !== 'offline').length; // 统计在线及忙碌数。
   return { totalDevices: devices.length, onlineDevices }; // 返回统计结果。
 }
