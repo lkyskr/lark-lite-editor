@@ -12,11 +12,11 @@ import {
   Copy, // 复制消息图标。
   FileText, // 分享与沉淀云文档图标（E2E-02 / E2E-03）。
   Forward, // 转发消息图标（MSG-08）。
-  Image as ImageIcon, // 图片与截图图标（IN-09）。
   Maximize2, // 展开长文输入框图标。
   Minimize2, // 收起长文输入框图标。
   Pin, // 置顶图标。
-  Plus, // 附件菜单加号图标（IN-08）。
+  CirclePlus, // 输入栏圆圈加号，打开现有附件菜单。
+  ChevronDown, // 发送方式切换的紧凑箭头。
   Reply, // 引用回复图标。
   RotateCcw, // 撤回消息图标。
   Search, // 搜索图标。
@@ -24,7 +24,6 @@ import {
   Smile, // 表情面板图标（IN-06）。
   ThumbsUp, // 点赞图标。
   Trash2, // 删除/清空图标。
-  Type, // Aa 格式栏图标（IN-05）。
   Users, // 建群与群管理图标（LAN-07/08）。
   Vibrate, // 窗口震动图标（MSG-13）。
   X, // 取消引用图标。
@@ -137,7 +136,13 @@ const sendHotkeyMode = ref<SendHotkeyMode>('enter'); // 默认 Enter 发送，Sh
 const replyingTo = ref<LanMessageReplyMeta | null>(null); // 发送后清空，引用时保留草稿。
 
 // 右键上下文菜单状态（会话行与消息气泡共用）。
-const contextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 浮层状态。
+const contextMenu = ref<{
+  x: number; // 菜单视口横坐标，单位逻辑像素。
+  y: number; // 菜单视口纵坐标，单位逻辑像素。
+  items: ContextMenuEntry[]; // 原会话、消息操作或既有发送方式选项。
+  returnFocus?: HTMLElement; // 输入栏菜单关闭后返回来源按钮，其他右键菜单保持原有行为。
+  focusOnOpen?: boolean; // 发送方式由鼠标打开时不额外高亮首项，键盘打开时保持首项聚焦。
+} | null>(null); // 复用既有公共菜单状态，不为发送方式另建弹层机制。
 
 // 消息滚动容器引用（MSG-11）。
 const messageListRef = ref<HTMLElement | null>(null); // 用于读取与恢复 scrollTop。
@@ -492,6 +497,50 @@ const mentionCandidates = computed<Array<{ id: string; label: string }>>(() => {
   }
   return baseList.filter((item) => item.label.toLowerCase().includes(q) || extractPinyinInitials(item.label).includes(q)); // 支持姓名与拼音首字母过滤。
 });
+
+/** 无参数；关闭现有附件菜单后打开已有图片选择器，不新增图片处理或发送路径。 */
+function handleChooseImageAttachment(): void {
+  attachMenuVisible.value = false; // 先收起菜单，避免系统选择框关闭后遮挡图片预览。
+  attachImageInputRef.value?.click(); // 复用已有图片预览、标注与确认发送逻辑。
+}
+
+/** event 为发送箭头按钮点击；通过既有公共菜单选择两种已实现的快捷键模式，不新增发送能力。 */
+function handleOpenSendModeMenu(event: MouseEvent): void {
+  const trigger = event.currentTarget as HTMLElement; // 保留键盘打开菜单的来源按钮。
+  if (contextMenu.value?.returnFocus === trigger) { // 再次点击同一发送方式箭头应收起菜单。
+    contextMenu.value = null; // 公共菜单卸载时释放自己的监听。
+    return; // 不在同次点击中重新打开。
+  }
+  const rect = trigger.getBoundingClientRect(); // 读取当前单行或长文布局中的真实锚点。
+  const menuWidth = 196; // 公共上下文菜单的既有默认最小宽度，单位逻辑像素。
+  const menuHeight = 76; // 两个既有选项及公共菜单留白所需高度，单位逻辑像素。
+  contextMenu.value = {
+    x: Math.max(10, rect.right - menuWidth), // 向左展开，避免输入栏右侧溢出。
+    y: Math.max(10, rect.top - menuHeight), // 在输入栏上方展示，边界仍由公共菜单复核。
+    returnFocus: trigger, // Escape 或选择后回到发送方式按钮。
+    focusOnOpen: event.detail === 0, // 键盘 click 没有鼠标计数，普通鼠标打开保持原按钮焦点。
+    items: [
+      {
+        id: 'send-with-enter', // 既有默认模式的选项编号。
+        label: 'Enter 发送', // 保留原来的 Enter 发送能力。
+        shortcut: sendHotkeyMode.value === 'enter' ? '当前' : undefined, // 明确显示当前选中方式。
+        /** 无参数选择回调；设置既有快捷键模式，不发送当前草稿。 */
+        onClick: () => {
+          sendHotkeyMode.value = 'enter'; // 后续键盘事件沿用原处理分支。
+        },
+      },
+      {
+        id: 'send-with-control-enter', // 既有替代模式的选项编号。
+        label: 'Ctrl+Enter 发送', // 不添加定时、语音等新发送方式。
+        shortcut: sendHotkeyMode.value === 'ctrl_enter' ? '当前' : undefined, // 与提示文案同步当前方式。
+        /** 无参数选择回调；切到原有 Ctrl+Enter 发送模式，不修改正文。 */
+        onClick: () => {
+          sendHotkeyMode.value = 'ctrl_enter'; // 普通 Enter 继续交给原生换行。
+        },
+      },
+    ], // 仅提供原本已经实现的两种选项。
+  }; // 公共菜单负责点击外部关闭、方向键和焦点恢复。
+}
 
 /** 打开建群 / 群发 / 广播 / 群管理弹窗（LAN-06 ~ LAN-10）。 */
 function openCollabModal(mode: 'create_group' | 'mass_send' | 'broadcast' | 'manage_group'): void {
@@ -1537,38 +1586,45 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               <X :size="13" />
             </button>
           </div>
+          <!-- 默认单行：左侧直接输入，右侧仅显示已实现的操作；不添加语音或截图占位功能。 -->
           <div class="lan-composer-toolbar">
-            <div class="lan-composer-left-tools">
-              <input ref="attachImageInputRef" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="handleAttachImageChange" />
+            <textarea
+              ref="composerTextareaRef"
+              v-model="currentDraft"
+              class="lan-composer-textarea lan-chat-draft"
+              :rows="composerExpanded ? 7 : 1"
+              :placeholder="`发送给 ${activeConversation.title}`"
+              :title="hotkeyHintText"
+              aria-label="消息内容"
+              @keydown="handleComposerKeydown"
+              @paste="handleComposerPaste"
+            />
+            <div class="lan-composer-tools">
+              <input
+                ref="attachImageInputRef"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                @change="handleAttachImageChange"
+              />
+              <button
+                type="button"
+                class="lan-composer-icon-btn"
+                title="开关 Aa 格式栏"
+                aria-label="格式"
+                @click="formatBarVisible = !formatBarVisible"
+              >
+                <span class="lan-composer-format-icon" aria-hidden="true">Aa</span>
+              </button>
               <div class="lan-attach-wrap">
                 <button
                   type="button"
-                  class="lan-tool-chip"
-                  title="发送文件、文件夹或云文档"
-                  @click="attachMenuVisible = !attachMenuVisible"
+                  class="lan-composer-icon-btn"
+                  title="选择表情"
+                  aria-label="选择表情"
+                  @click="emojiPanelVisible = !emojiPanelVisible"
                 >
-                  <Plus :size="13" />
-                  <span>附件</span>
-                </button>
-                <div v-if="attachMenuVisible" class="lan-attach-popover" role="menu">
-                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleChooseAttachment(false)">发送文件</button>
-                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleChooseAttachment(true)">发送文件夹</button>
-                  <button
-                    type="button"
-                    class="lan-attach-item"
-                    role="menuitem"
-                    @click="attachMenuVisible = false; shareDocSelectedId = shareableDocList[0]?.id ?? ''; shareDocModalVisible = true"
-                  >
-                    分享云文档
-                  </button>
-                </div>
-              </div>
-              <button type="button" class="lan-tool-chip" title="开关 Aa 格式栏" @click="formatBarVisible = !formatBarVisible">
-                <Type :size="13" />
-              </button>
-              <div class="lan-attach-wrap">
-                <button type="button" class="lan-tool-chip" title="选择表情" @click="emojiPanelVisible = !emojiPanelVisible">
-                  <Smile :size="13" />
+                  <Smile :size="18" />
                 </button>
                 <div v-if="emojiPanelVisible" class="lan-emoji-popover" role="dialog" aria-label="表情选择">
                   <div v-if="recentEmojiList.length > 0" class="lan-emoji-section">
@@ -1593,17 +1649,15 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   </div>
                 </div>
               </div>
-              <button type="button" class="lan-tool-chip" title="发送图片" @click="attachImageInputRef?.click()">
-                <ImageIcon :size="13" />
-              </button>
               <div class="lan-attach-wrap">
                 <button
                   type="button"
-                  class="lan-tool-chip"
+                  class="lan-composer-icon-btn"
                   title="提及成员"
+                  aria-label="提及成员"
                   @click="mentionVisible = !mentionVisible; mentionFilter = ''; mentionActiveIndex = 0"
                 >
-                  <AtSign :size="13" />
+                  <AtSign :size="18" />
                 </button>
                 <div v-if="mentionVisible && mentionCandidates.length > 0" class="lan-attach-popover" role="listbox">
                   <button
@@ -1617,48 +1671,68 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   </button>
                 </div>
               </div>
-              <span class="lan-hotkey-hint">{{ hotkeyHintText }}</span>
-            </div>
-            <div class="lan-composer-right-tools">
+              <div class="lan-attach-wrap">
+                <button
+                  type="button"
+                  class="lan-composer-icon-btn"
+                  title="添加图片、文件、文件夹或云文档"
+                  aria-label="添加附件"
+                  @click="attachMenuVisible = !attachMenuVisible"
+                >
+                  <CirclePlus :size="18" />
+                </button>
+                <div v-if="attachMenuVisible" class="lan-attach-popover" role="menu">
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleChooseAttachment(false)">发送文件</button>
+                  <button type="button" class="lan-attach-item" role="menuitem" @click="handleChooseAttachment(true)">发送文件夹</button>
+                  <!-- 图片发送复用已有选择器，收纳到加号中，不占用截图里没有的独立入口。 -->
+                  <button
+                    type="button"
+                    class="lan-attach-item"
+                    role="menuitem"
+                    @click="handleChooseImageAttachment"
+                  >发送图片</button>
+                  <button
+                    type="button"
+                    class="lan-attach-item"
+                    role="menuitem"
+                    @click="attachMenuVisible = false; shareDocSelectedId = shareableDocList[0]?.id ?? ''; shareDocModalVisible = true"
+                  >
+                    分享云文档
+                  </button>
+                </div>
+              </div>
               <button
                 type="button"
-                class="lan-tool-chip"
-                title="切换发送快捷键"
-                @click="sendHotkeyMode = sendHotkeyMode === 'enter' ? 'ctrl_enter' : 'enter'"
-              >
-                {{ sendHotkeyMode === 'enter' ? '切换 Ctrl+Enter 发送' : '切换 Enter 发送' }}
-              </button>
-              <button
-                type="button"
-                class="lan-tool-chip"
+                class="lan-composer-icon-btn"
                 :title="composerExpanded ? '收起输入框' : '展开长文输入'"
+                :aria-label="composerExpanded ? '收起输入框' : '展开长文输入'"
+                :aria-expanded="composerExpanded"
                 @click="composerExpanded = !composerExpanded"
               >
-                <Minimize2 v-if="composerExpanded" :size="13" />
-                <Maximize2 v-else :size="13" />
-                <span>{{ composerExpanded ? '收起' : '展开' }}</span>
+                <Minimize2 v-if="composerExpanded" :size="18" />
+                <Maximize2 v-else :size="18" />
+              </button>
+              <button
+                type="button"
+                class="lan-composer-icon-btn lan-send-btn"
+                aria-label="发送消息"
+                :title="hotkeyHintText"
+                :disabled="!currentDraft.trim()"
+                @click="handleSubmitMessage"
+              >
+                <Send :size="18" />
+              </button>
+              <button
+                type="button"
+                class="lan-composer-icon-btn lan-send-mode-btn"
+                aria-label="切换发送快捷键"
+                :title="hotkeyHintText + '；选择发送快捷键'"
+                aria-haspopup="menu"
+                @click="handleOpenSendModeMenu"
+              >
+                <ChevronDown :size="12" />
               </button>
             </div>
-          </div>
-          <div class="lan-composer-input-row">
-            <textarea
-              ref="composerTextareaRef"
-              v-model="currentDraft"
-              class="lan-composer-textarea"
-              :rows="composerExpanded ? 7 : 1"
-              :placeholder="`发送给 ${activeConversation.title}…`"
-              @keydown="handleComposerKeydown"
-              @paste="handleComposerPaste"
-            />
-            <ActionButton
-              type="button"
-              class="is-primary lan-send-btn"
-              :disabled="!currentDraft.trim()"
-              @click="handleSubmitMessage"
-            >
-              <Send :size="14" />
-              <span>发送</span>
-            </ActionButton>
           </div>
         </footer>
       </template>
@@ -1669,6 +1743,9 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
       :x="contextMenu.x"
       :y="contextMenu.y"
       :items="contextMenu.items"
+      :return-focus="contextMenu.returnFocus"
+      :toggle-trigger="Boolean(contextMenu.returnFocus)"
+      :focus-on-open="contextMenu.focusOnOpen"
       @close="contextMenu = null"
     />
 
@@ -2371,8 +2448,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 }
 
 .lan-composer {
-  border-top: 1px solid var(--border-color);
-  padding: 8px 16px 12px;
+  padding: 8px 8px 16px; /* 参考图左右约八像素留白，底部保留呼吸空间。 */
   background-color: var(--bg-page);
   display: flex;
   flex-direction: column;
@@ -2408,14 +2484,21 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 .lan-composer-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap; /* 极窄窗口中工具自然换行，避免挤没输入内容。 */
+  gap: 6px 12px; /* 正常窗口保持截图中的左右单行布局。 */
+  min-height: 48px; /* 对齐参考图中的紧凑圆角输入条。 */
+  padding: 6px 12px; /* 输入内容与右侧工具使用同一外框。 */
+  border: 1px solid var(--border-color); /* 只绘制一个整体输入边框。 */
+  border-radius: 8px; /* 采用参考图的轻量圆角。 */
+  background: var(--bg-surface); /* 明暗主题下均与输入表面一致。 */
 }
 
-.lan-composer-left-tools {
+.lan-composer-tools { /* 所有已实现的输入操作排列在输入内容右侧。 */
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex: none; /* 保持图标清晰，不随文本空间被压扁。 */
+  margin-left: auto; /* 工具换行后仍靠右，与参考布局一致。 */
+  gap: 4px; /* 小图标保持紧凑但可区分的点击间距。 */
 }
 
 .lan-attach-wrap {
@@ -2562,16 +2645,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   flex-wrap: wrap;
 }
 
-.lan-hotkey-hint {
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
-.lan-composer-right-tools {
-  display: flex;
-  gap: 6px;
-}
-
 .lan-tool-chip {
   display: inline-flex;
   align-items: center;
@@ -2588,12 +2661,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 .lan-tool-chip:hover {
   color: var(--brand-primary);
   border-color: var(--brand-primary);
-}
-
-.lan-composer-input-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
 }
 
 .lan-composer-textarea {
@@ -2617,8 +2684,74 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   border-color: var(--brand-primary);
 }
 
-.lan-send-btn {
-  flex-shrink: 0;
+.lan-composer-toolbar > .lan-chat-draft { /* 仅修改聊天输入，不影响群发和广播弹窗复用的 textarea。 */
+  flex: 1 1 160px; /* 正常窗口占满工具栏左侧，窄窗口保留可输入空间后自然换行。 */
+  min-width: 0; /* 长文本不能把右侧工具推出外框。 */
+  min-height: 32px; /* 默认与工具栏图标在同一行垂直居中。 */
+  padding: 5px 0; /* 复用外框留白，不绘制第二层输入框。 */
+  border: none; /* 整体边框由父级圆角条负责。 */
+  border-radius: 0; /* 去掉内层圆角，避免双重边框感。 */
+  background: transparent; /* 输入与工具共享同一表面。 */
+  line-height: 22px; /* 单行输入与参考图的占位文字高度一致。 */
+}
+.lan-chat-draft::placeholder {
+  color: var(--text-muted); /* 参考图占位使用辅助灰色，避免像已经输入的正文。 */
+  opacity: 1; /* 不再叠加浏览器默认透明度，明暗主题保持一致。 */
+}
+.lan-composer.is-expanded .lan-chat-draft { /* 原长文模式只增高输入，不改变发送逻辑。 */
+  min-height: 154px; /* 为七行文本提供实际编辑空间。 */
+}
+.lan-composer.is-expanded .lan-composer-toolbar {
+  align-items: flex-end; /* 长文模式下工具停在输入框右下方。 */
+}
+.lan-composer-icon-btn { /* 参考图中的无边框线性图标按钮。 */
+  display: inline-flex; /* 图标在点击区域内居中。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  flex: none; /* 不压缩图标热区。 */
+  width: 26px; /* 小图标保留足够独立点击区域。 */
+  height: 28px; /* 与单行输入高度协调。 */
+  padding: 0; /* 不继承浏览器默认按钮内边距。 */
+  border: none; /* 截图工具区没有独立按钮边框。 */
+  border-radius: 4px; /* 悬停反馈使用轻量圆角。 */
+  background: transparent; /* 默认只显示中性图标。 */
+  color: var(--text-secondary); /* 复用主题辅助文字色。 */
+  cursor: pointer; /* 标示真实可用功能。 */
+}
+.lan-composer-icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover); /* 悬停时只提示当前图标。 */
+}
+.lan-composer-icon-btn:focus-visible {
+  outline: 2px solid var(--brand-primary); /* 键盘操作保留明确焦点。 */
+  outline-offset: 1px; /* 焦点轮廓不覆盖图标。 */
+}
+.lan-composer-format-icon {
+  font-size: 17px; /* Aa 与十八像素线性图标保持视觉等高。 */
+  letter-spacing: -1px; /* 两个字母按参考图紧凑排列。 */
+  line-height: 1; /* 避免字母撑高按钮。 */
+}
+.lan-send-btn:not(:disabled) {
+  color: var(--brand-primary); /* 存在可发送正文时突出实际发送动作。 */
+}
+.lan-send-btn:disabled {
+  color: var(--text-muted); /* 空正文显示截图中的灰色不可发送状态。 */
+  opacity: 0.55; /* 与右侧普通工具明确区分。 */
+  cursor: default; /* 禁用时不显示可点击手型。 */
+}
+.lan-send-btn > svg {
+  fill: currentColor; /* 发送按钮使用参考图中的实心纸飞机。 */
+  stroke-width: 1.2; /* 纸飞机细节保留轻量轮廓。 */
+}
+.lan-composer-tools > .lan-send-mode-btn {
+  width: 22px; /* 末尾箭头比普通工具窄。 */
+  border-left: 1px solid var(--border-color); /* 参考图中的发送与方式切换分隔线。 */
+  border-radius: 0; /* 分隔线保持笔直。 */
+  color: var(--text-muted); /* 次要切换入口弱化显示。 */
+}
+.lan-composer-tools .lan-attach-popover,
+.lan-composer-tools .lan-emoji-popover {
+  left: auto; /* 工具已移动到右侧，不再从左边缘向右溢出。 */
+  right: 0; /* 弹层向左展开，优先留在聊天区域内。 */
 }
 
 .lan-inchat-search-bar {

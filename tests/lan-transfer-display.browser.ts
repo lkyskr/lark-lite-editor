@@ -5,6 +5,13 @@ import { useLanTransfers } from '../src/features/lan/useLanTransfers'; // 验证
 import type { LanFileTransfer } from '../src/types/lan'; // 明确合成任务的共享契约。
 import { browserAvailable, runBrowserFixture } from './browserHarness'; // 使用隔离浏览器验证真实文件中心组件。
 
+/** 无参数异步回调；验证输入栏重排后的发送、输入法保护、长文和附件入口，不连接真实设备。 */
+test('聊天输入条布局保留既有发送快捷键和附件能力', {
+  skip: browserAvailable ? false : '未找到 Chromium 浏览器', // 明确报告缺少浏览器的验证范围。
+}, async () => {
+  await runBrowserFixture('tests/chat-composer.browser.ts'); // 使用生产消息组件及原有输入处理函数。
+});
+
 /** 无参数异步回调；验证一级栏加号菜单仅含原有三项及消息弹窗迁移后的完整交互。 */
 test('头像右侧加号菜单迁移建群、群发与广播入口', {
   skip: browserAvailable ? false : '未找到 Chromium 浏览器', // 浏览器缺失时明确报告未验证。
