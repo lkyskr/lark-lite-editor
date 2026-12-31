@@ -1,0 +1,860 @@
+[
+  {
+    "id": "fs_565339bc4d33d728",
+    "name": "OK",
+    "file": "fs_565339bc4d33d728.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_9c0d90f768909594",
+    "name": "赞",
+    "file": "fs_9c0d90f768909594.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_95292847803f58be",
+    "name": "双手合十",
+    "file": "fs_95292847803f58be.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_890cf29801d2afcb",
+    "name": "加油",
+    "file": "fs_890cf29801d2afcb.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_0d8996305f3a5b33",
+    "name": "比心",
+    "file": "fs_0d8996305f3a5b33.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3311f298d750bc30",
+    "name": "鼓掌",
+    "file": "fs_3311f298d750bc30.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_e27bfa74c3d566df",
+    "name": "碰拳",
+    "file": "fs_e27bfa74c3d566df.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_c59dc4e44ff99288",
+    "name": "+1",
+    "file": "fs_c59dc4e44ff99288.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_c0b3fbff51ccc40b",
+    "name": "完成",
+    "file": "fs_c0b3fbff51ccc40b.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_b4678e512cca4166",
+    "name": "微笑",
+    "file": "fs_b4678e512cca4166.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_b4266a90b727e13e",
+    "name": "愉快",
+    "file": "fs_b4266a90b727e13e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_8fd93f4d083adb0d",
+    "name": "笑容满面",
+    "file": "fs_8fd93f4d083adb0d.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_432c75755f3a9202",
+    "name": "呲牙",
+    "file": "fs_432c75755f3a9202.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_0f7bb921e06d6136",
+    "name": "大笑",
+    "file": "fs_0f7bb921e06d6136.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3639eeaa03c3e1ac",
+    "name": "坏笑",
+    "file": "fs_3639eeaa03c3e1ac.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_dbc7cccc04bd09ab",
+    "name": "笑哭",
+    "file": "fs_dbc7cccc04bd09ab.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f0b130ca368090fa",
+    "name": "捂脸",
+    "file": "fs_f0b130ca368090fa.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_84f204abd2af0892",
+    "name": "送心",
+    "file": "fs_84f204abd2af0892.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_de981ac77de38b57",
+    "name": "调皮",
+    "file": "fs_de981ac77de38b57.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_e5bee77860aa91f3",
+    "name": "得意",
+    "file": "fs_e5bee77860aa91f3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f482501c9f1294bf",
+    "name": "灵光一闪",
+    "file": "fs_f482501c9f1294bf.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f7e4b6f290ebf0cb",
+    "name": "机智",
+    "file": "fs_f7e4b6f290ebf0cb.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_275f10aeebfcd1e9",
+    "name": "惊呆",
+    "file": "fs_275f10aeebfcd1e9.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_8cf0105d35ee8db8",
+    "name": "思考",
+    "file": "fs_8cf0105d35ee8db8.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f410e0fdcef48d15",
+    "name": "流泪",
+    "file": "fs_f410e0fdcef48d15.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_ebbb7ab9e3612be3",
+    "name": "泣不成声",
+    "file": "fs_ebbb7ab9e3612be3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_4a67686b3ef5b5d3",
+    "name": "黑线",
+    "file": "fs_4a67686b3ef5b5d3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_906d90161ff5a8b5",
+    "name": "抠鼻",
+    "file": "fs_906d90161ff5a8b5.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_ab6085d2ab0da24c",
+    "name": "烦躁",
+    "file": "fs_ab6085d2ab0da24c.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3732f88c372ca535",
+    "name": "打脸",
+    "file": "fs_3732f88c372ca535.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_38007ae9d207e499",
+    "name": "吐血",
+    "file": "fs_38007ae9d207e499.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_672d3c785081c79f",
+    "name": "衰",
+    "file": "fs_672d3c785081c79f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3a044c27f100a0b5",
+    "name": "冷汗",
+    "file": "fs_3a044c27f100a0b5.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_d326d3cd2872368f",
+    "name": "新月脸",
+    "file": "fs_d326d3cd2872368f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_b26f76b3a79e9090",
+    "name": "满月脸",
+    "file": "fs_b26f76b3a79e9090.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_61f43315f98a4b16",
+    "name": "看",
+    "file": "fs_61f43315f98a4b16.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_d7b60cedf8328e98",
+    "name": "呆无辜",
+    "file": "fs_d7b60cedf8328e98.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_a6664df1efc880c7",
+    "name": "玫瑰",
+    "file": "fs_a6664df1efc880c7.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_d04d7e3884010cec",
+    "name": "爱心",
+    "file": "fs_d04d7e3884010cec.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_5d4945f5d191eb44",
+    "name": "撒花",
+    "file": "fs_5d4945f5d191eb44.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_c496feefdd299f42",
+    "name": "无辜笑",
+    "file": "fs_c496feefdd299f42.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_573b6344531f1e6d",
+    "name": "害羞",
+    "file": "fs_573b6344531f1e6d.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_b8dceaf16ca60896",
+    "name": "偷笑",
+    "file": "fs_b8dceaf16ca60896.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_1d8fb5e34e43a755",
+    "name": "笑",
+    "file": "fs_1d8fb5e34e43a755.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_0eacd29905ac3eb7",
+    "name": "惊喜",
+    "file": "fs_0eacd29905ac3eb7.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_61f1fdba5576058b",
+    "name": "嬉笑",
+    "file": "fs_61f1fdba5576058b.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3702f1f53dcf049e",
+    "name": "耶",
+    "file": "fs_3702f1f53dcf049e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_1492cadcd1268b80",
+    "name": "我想静静",
+    "file": "fs_1492cadcd1268b80.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_82984afa93b0e37b",
+    "name": "泪奔",
+    "file": "fs_82984afa93b0e37b.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_4e61d5f9905b1005",
+    "name": "尬笑",
+    "file": "fs_4e61d5f9905b1005.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_178b4da95918905e",
+    "name": "亲亲",
+    "file": "fs_178b4da95918905e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_39fe9ef0b2886cce",
+    "name": "飞吻",
+    "file": "fs_39fe9ef0b2886cce.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_1ba4ade3ca959da1",
+    "name": "爱慕",
+    "file": "fs_1ba4ade3ca959da1.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_2fc7e4ad52fe4ca2",
+    "name": "心心脸",
+    "file": "fs_2fc7e4ad52fe4ca2.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_ea2a49cfe0093492",
+    "name": "财迷",
+    "file": "fs_ea2a49cfe0093492.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f3cdfdcfa0bfbf1e",
+    "name": "做鬼脸",
+    "file": "fs_f3cdfdcfa0bfbf1e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_6abe4363791a4122",
+    "name": "酷",
+    "file": "fs_6abe4363791a4122.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_23d9eb06147c1e21",
+    "name": "摸头",
+    "file": "fs_23d9eb06147c1e21.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_97b01328de59a76e",
+    "name": "欢呼",
+    "file": "fs_97b01328de59a76e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f038053bedb1b9ed",
+    "name": "强",
+    "file": "fs_f038053bedb1b9ed.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_09f2ee6cb73d6d01",
+    "name": "奋斗",
+    "file": "fs_09f2ee6cb73d6d01.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f97aa682f0211fb0",
+    "name": "脸红",
+    "file": "fs_f97aa682f0211fb0.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_a33b8706e34792d7",
+    "name": "闭嘴",
+    "file": "fs_a33b8706e34792d7.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_c90a1cdb561d0269",
+    "name": "再见",
+    "file": "fs_c90a1cdb561d0269.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_12a3d75820fc4414",
+    "name": "什么？",
+    "file": "fs_12a3d75820fc4414.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_350d3d5286cf17b8",
+    "name": "皱眉",
+    "file": "fs_350d3d5286cf17b8.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_cee5060734c2e94d",
+    "name": "晕",
+    "file": "fs_cee5060734c2e94d.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_0d1c2b103b6a736d",
+    "name": "鄙视",
+    "file": "fs_0d1c2b103b6a736d.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3d434e5c902449c8",
+    "name": "大哭",
+    "file": "fs_3d434e5c902449c8.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_87637d86cc9cade3",
+    "name": "抓狂",
+    "file": "fs_87637d86cc9cade3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_9876c5d68163101f",
+    "name": "可怜",
+    "file": "fs_9876c5d68163101f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_595947555cecaecb",
+    "name": "求抱抱",
+    "file": "fs_595947555cecaecb.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_8dc24ccfdce32094",
+    "name": "快哭了",
+    "file": "fs_8dc24ccfdce32094.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_ad353ac8ff79e879",
+    "name": "委屈",
+    "file": "fs_ad353ac8ff79e879.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f9db0ae1c9e8403f",
+    "name": "翻白眼",
+    "file": "fs_f9db0ae1c9e8403f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_54920524747cee0c",
+    "name": "嘘",
+    "file": "fs_54920524747cee0c.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_8704e4cae27147df",
+    "name": "撇嘴",
+    "file": "fs_8704e4cae27147df.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_6e7287d944fe3da8",
+    "name": "发怒",
+    "file": "fs_6e7287d944fe3da8.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_ee22154d395db91e",
+    "name": "敲打",
+    "file": "fs_ee22154d395db91e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_341533806f14a44f",
+    "name": "震惊",
+    "file": "fs_341533806f14a44f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_03d6b9a4cc467908",
+    "name": "惊恐",
+    "file": "fs_03d6b9a4cc467908.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_fcdfef63f80d411f",
+    "name": "石化",
+    "file": "fs_fcdfef63f80d411f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_382d223a219f7ec1",
+    "name": "骷髅",
+    "file": "fs_382d223a219f7ec1.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_9542b77102bd0036",
+    "name": "汗",
+    "file": "fs_9542b77102bd0036.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_d9c547699be12f94",
+    "name": "无语",
+    "file": "fs_d9c547699be12f94.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_aeb88be56757afb6",
+    "name": "鼾睡",
+    "file": "fs_aeb88be56757afb6.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_6a007737421eae83",
+    "name": "困",
+    "file": "fs_6a007737421eae83.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_84ca32da0c8f460a",
+    "name": "哈欠",
+    "file": "fs_84ca32da0c8f460a.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_22a32d59d2e8be69",
+    "name": "戴口罩",
+    "file": "fs_22a32d59d2e8be69.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_8219aaf91324fc01",
+    "name": "吐",
+    "file": "fs_8219aaf91324fc01.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_d322125dd44edfc6",
+    "name": "背叛",
+    "file": "fs_d322125dd44edfc6.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f18ab4d297940e32",
+    "name": "听歌",
+    "file": "fs_f18ab4d297940e32.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_e1d2a9310891c22f",
+    "name": "吃饭",
+    "file": "fs_e1d2a9310891c22f.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_af3b439abf1f3058",
+    "name": "敲键盘",
+    "file": "fs_af3b439abf1f3058.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_2e2eadd9e41c4e05",
+    "name": "柠檬",
+    "file": "fs_2e2eadd9e41c4e05.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_aecbe4cbd4449c9a",
+    "name": "了解",
+    "file": "fs_aecbe4cbd4449c9a.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_51d97d588820729c",
+    "name": "我看行",
+    "file": "fs_51d97d588820729c.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_1bf7ac688560d3b0",
+    "name": "谢谢",
+    "file": "fs_1bf7ac688560d3b0.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3ddcd1e1c12be136",
+    "name": "在做了",
+    "file": "fs_3ddcd1e1c12be136.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_11c1ddeda4bea4da",
+    "name": "稍等",
+    "file": "fs_11c1ddeda4bea4da.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_7675cc0d27a745b3",
+    "name": "叹气",
+    "file": "fs_7675cc0d27a745b3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_384a3f02be7ab280",
+    "name": "举手",
+    "file": "fs_384a3f02be7ab280.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_74215a25caabd6bf",
+    "name": "VR",
+    "file": "fs_74215a25caabd6bf.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_1725d49dd6f053fe",
+    "name": "派对",
+    "file": "fs_1725d49dd6f053fe.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_1163bded4eb7fa64",
+    "name": "冲！",
+    "file": "fs_1163bded4eb7fa64.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_dad6b0308cc47c38",
+    "name": "感谢",
+    "file": "fs_dad6b0308cc47c38.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_cad27165e485cfac",
+    "name": "致敬",
+    "file": "fs_cad27165e485cfac.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_103e402d39cee4d5",
+    "name": "耸肩摊手",
+    "file": "fs_103e402d39cee4d5.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3503b99e41d74a46",
+    "name": "OK手势",
+    "file": "fs_3503b99e41d74a46.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_81fdc294dbf7b537",
+    "name": "送你小红花",
+    "file": "fs_81fdc294dbf7b537.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f923767cf7b5beb8",
+    "name": "抱拳",
+    "file": "fs_f923767cf7b5beb8.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_14abb8137a3f16dd",
+    "name": "握手",
+    "file": "fs_14abb8137a3f16dd.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_6e4a98bc7d257775",
+    "name": "击掌",
+    "file": "fs_6e4a98bc7d257775.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_9be36caed71be5b9",
+    "name": "挥手",
+    "file": "fs_9be36caed71be5b9.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_dc71485f8ee9d471",
+    "name": "点击",
+    "file": "fs_dc71485f8ee9d471.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_3a9b70eab2686ef3",
+    "name": "踩",
+    "file": "fs_3a9b70eab2686ef3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_e2882c351deac30c",
+    "name": "小丑脸",
+    "file": "fs_e2882c351deac30c.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_57ee6efacc3b3602",
+    "name": "白眼",
+    "file": "fs_57ee6efacc3b3602.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f56016646d8f60f7",
+    "name": "吐舌",
+    "file": "fs_f56016646d8f60f7.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_2725d264191b1c3e",
+    "name": "不看",
+    "file": "fs_2725d264191b1c3e.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_4c54f1ebdc472664",
+    "name": "啊？",
+    "file": "fs_4c54f1ebdc472664.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_5b09713ac5aea670",
+    "name": "公牛",
+    "file": "fs_5b09713ac5aea670.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_6d173fc2fdb873c3",
+    "name": "小牛",
+    "file": "fs_6d173fc2fdb873c3.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_6de85ead78980be2",
+    "name": "萌虎打Call",
+    "file": "fs_6de85ead78980be2.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_f6aaed5a97c1ca9b",
+    "name": "欢兔喝彩",
+    "file": "fs_f6aaed5a97c1ca9b.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_85fb589e2c2651e6",
+    "name": "龙光焕发",
+    "file": "fs_85fb589e2c2651e6.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_7051a852a669be82",
+    "name": "巳巳如意",
+    "file": "fs_7051a852a669be82.png",
+    "category": "face"
+  },
+  {
+    "id": "fs_c6f710815a0ea930",
+    "name": "嘴唇",
+    "file": "fs_c6f710815a0ea930.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_6ce042f4036c671b",
+    "name": "啤酒",
+    "file": "fs_6ce042f4036c671b.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_0b8c4bb849e089dd",
+    "name": "蛋糕",
+    "file": "fs_0b8c4bb849e089dd.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_bd2214d95e800c4f",
+    "name": "礼物",
+    "file": "fs_bd2214d95e800c4f.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_278df9d8e7d88af3",
+    "name": "胡瓜",
+    "file": "fs_278df9d8e7d88af3.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_bd97b98d310f774e",
+    "name": "鸡腿",
+    "file": "fs_bd97b98d310f774e.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_fc12e809f6355354",
+    "name": "辣椒",
+    "file": "fs_fc12e809f6355354.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_06092b7376db06fb",
+    "name": "冰糖葫芦",
+    "file": "fs_06092b7376db06fb.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_54b77038f0df2655",
+    "name": "奶茶",
+    "file": "fs_54b77038f0df2655.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_720ec669f15b87b1",
+    "name": "咖啡",
+    "file": "fs_720ec669f15b87b1.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_85a39ab345d672ff",
+    "name": "Yes",
+    "file": "fs_85a39ab345d672ff.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_1ea442a134b2a184",
+    "name": "No",
+    "file": "fs_1ea442a134b2a184.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_0041ab08f2e9d330",
+    "name": "OKR",
+    "file": "fs_0041ab08f2e9d330.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_d77a63d75f947a6d",
+    "name": "勾号",
+    "file": "fs_d77a63d75f947a6d.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_34b449ebd0ab9933",
+    "name": "叉号",
+    "file": "fs_34b449ebd0ab9933.png",
+    "category": "symbol"
+  },
+  {
+    "id": "fs_1bad6b8cf97131fc",
+    "name": "-1",
+    "file": "fs_1bad6b8cf97131fc.png",
+    "category": "symbol"
+  }
+]

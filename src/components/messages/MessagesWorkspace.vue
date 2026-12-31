@@ -29,6 +29,10 @@ import {
   X, // 取消引用图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
 import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮组件。
+import EmojiPicker from '@/components/messages/EmojiPicker.vue'; // 独立表情面板拥有滚动分类和短期 DOM 监听。
+import EmojiText from '@/components/messages/EmojiText.vue'; // 正文只渲染本机白名单图案，不插入 HTML。
+import type { LanEmojiItem } from '@/types/emoji'; // 表情选择只接收随包元数据。
+import { getEmojiToken, loadCommonEmojiIds, recordEmojiUse } from '@/features/lan/emojiCatalog'; // 复用本地标记和本机常用统计。
 import FileSendDialog from '@/components/messages/FileSendDialog.vue'; // 文件与目录发送前的收件人确认卡片。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
 import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept, openTransferDirectory } from '@/features/lan/transferHelpers'; // 复用传输展示和真实目录定位。
@@ -48,9 +52,7 @@ import type {
 } from '@/types/lan'; // 引入共享消息与设备类型。
 import { extractPinyinInitials } from '@/features/lan/contactHelpers'; // 复用拼音首字母过滤（IN-07）。
 import {
-  EMOJI_CATEGORY_MAP,
   parseSafeInlineSegments,
-  updateRecentEmojiList,
 } from '@/features/lan/messageFormatting'; // 引入安全格式渲染与表情工具（IN-05 / IN-06）。
 import type { DocItem } from '@/types/document'; // 云文档实体类型（E2E-03）。
 import type { TaskItem } from '@/types/task'; // 任务实体类型（E2E-01）。
@@ -172,8 +174,8 @@ const formatBarVisible = ref(false); // 默认收起。
 
 // 表情选择面板状态（IN-06）。
 const emojiPanelVisible = ref(false); // 显隐开关。
-const activeEmojiCategory = ref<string>('常用'); // 当前表情分类。
-const recentEmojiList = ref<string[]>([]); // 最近使用表情（去重最多 18 项）。
+const commonEmojiIds = ref(loadCommonEmojiIds()); // 当前桌面配置中的十八个常用图案编号，刷新后仍可恢复。
+const emojiButtonRef = ref<HTMLButtonElement | null>(null); // 表情面板的锚点，供外点判断和键盘回焦。
 
 // 待发送图片预览与标注状态（IN-09）。
 const pendingImagePreview = ref<{ dataUrl: string; caption: string } | null>(null); // 发送前可预览和取消。
@@ -249,15 +251,24 @@ function applyComposerFormat(prefix: string, suffix = '', placeholder = '文本'
   el.focus();
 }
 
-/** 在光标处插入表情并更新最近使用区（最多 18 项 IN-06）。 */
-function handleInsertEmoji(emoji: string): void {
-  const el = composerTextareaRef.value;
-  const draft = currentDraft.value;
-  const pos = el?.selectionStart ?? draft.length;
-  currentDraft.value = `${draft.slice(0, pos)}${emoji}${draft.slice(pos)}`;
-  recentEmojiList.value = updateRecentEmojiList(recentEmojiList.value, emoji);
-  emojiPanelVisible.value = false;
-  el?.focus();
+/** emoji 为面板选择的本机图案；在当前选区插入可读标记并更新常用统计，发送仍走既有纯文本协议。 */
+function handleInsertEmoji(emoji: LanEmojiItem): void {
+  const el = composerTextareaRef.value; // 固定本次操作的原输入元素。
+  const draft = currentDraft.value; // 读取父级维护的当前会话草稿。
+  const start = el?.selectionStart ?? draft.length; // 点击表情前保存的光标或选区起点。
+  const end = el?.selectionEnd ?? start; // 有选区时替换选中内容，不重复保留原文本。
+  const token = getEmojiToken(emoji); // 标记保存名称，不保存 URL、图片字节或外部 HTML。
+  const caret = start + token.length; // 插入完成后应恢复的光标位置。
+  currentDraft.value = `${draft.slice(0, start)}${token}${draft.slice(end)}`; // 复用原草稿更新与发送路径。
+  commonEmojiIds.value = recordEmojiUse(emoji.id); // 本地统计更新后供下次打开面板使用。
+  emojiPanelVisible.value = false; // 选择后收起面板，继续输入原会话。
+  /** 无参数 DOM 更新回调；父级草稿回显后恢复光标，输入元素已更换时不抢焦点。 */
+  void nextTick(() => {
+    if (el && composerTextareaRef.value === el) { // 切换会话或卸载后不操作旧输入。
+      el.focus(); // 继续在原输入条中编辑。
+      el.setSelectionRange(caret, caret); // 光标停在刚插入图案标记之后。
+    }
+  });
 }
 
 /** 选择或粘贴本地图片进入预览框，确认前可输入标注或取消（IN-09）。 */
@@ -1485,12 +1496,20 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                     <span v-if="msg.meta.forwarded" class="lan-mini-badge" style="margin-right: 4px">转发</span>
                     <span v-if="msg.kind === 'broadcast'" class="lan-mini-badge" style="margin-right: 4px">广播</span>
                     <template v-for="(seg, idx) in parseSafeInlineSegments(msg.content)" :key="idx">
-                      <strong v-if="seg.type === 'bold'">{{ seg.text }}</strong>
-                      <em v-else-if="seg.type === 'italic'">{{ seg.text }}</em>
-                      <del v-else-if="seg.type === 'strike'">{{ seg.text }}</del>
-                      <u v-else-if="seg.type === 'underline'">{{ seg.text }}</u>
+                      <strong v-if="seg.type === 'bold'">
+                        <EmojiText :text="seg.text" />
+                      </strong>
+                      <em v-else-if="seg.type === 'italic'">
+                        <EmojiText :text="seg.text" />
+                      </em>
+                      <del v-else-if="seg.type === 'strike'">
+                        <EmojiText :text="seg.text" />
+                      </del>
+                      <u v-else-if="seg.type === 'underline'">
+                        <EmojiText :text="seg.text" />
+                      </u>
                       <code v-else-if="seg.type === 'code'" class="lan-inline-code">{{ seg.text }}</code>
-                      <span v-else>{{ seg.text }}</span>
+                      <EmojiText v-else :text="seg.text" />
                     </template>
                   </div>
                   <div v-if="msg.liked || msg.favorited" class="lan-bubble-badges">
@@ -1620,34 +1639,20 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 <button
                   type="button"
                   class="lan-composer-icon-btn"
+                  ref="emojiButtonRef"
                   title="选择表情"
                   aria-label="选择表情"
                   @click="emojiPanelVisible = !emojiPanelVisible"
                 >
                   <Smile :size="18" />
                 </button>
-                <div v-if="emojiPanelVisible" class="lan-emoji-popover" role="dialog" aria-label="表情选择">
-                  <div v-if="recentEmojiList.length > 0" class="lan-emoji-section">
-                    <div class="lan-emoji-cat-title">最近使用</div>
-                    <div class="lan-emoji-grid">
-                      <button v-for="em in recentEmojiList" :key="`r-${em}`" type="button" class="lan-emoji-btn" @click="handleInsertEmoji(em)">{{ em }}</button>
-                    </div>
-                  </div>
-                  <div class="lan-emoji-tabs">
-                    <button
-                      v-for="cat in Object.keys(EMOJI_CATEGORY_MAP)"
-                      :key="cat"
-                      type="button"
-                      :class="['lan-tool-chip', { 'is-active': activeEmojiCategory === cat }]"
-                      @click="activeEmojiCategory = cat"
-                    >
-                      {{ cat }}
-                    </button>
-                  </div>
-                  <div class="lan-emoji-grid">
-                    <button v-for="em in EMOJI_CATEGORY_MAP[activeEmojiCategory]" :key="em" type="button" class="lan-emoji-btn" @click="handleInsertEmoji(em)">{{ em }}</button>
-                  </div>
-                </div>
+                <EmojiPicker
+                  v-if="emojiPanelVisible"
+                  :common-ids="commonEmojiIds"
+                  :trigger="emojiButtonRef"
+                  @select="handleInsertEmoji"
+                  @close="emojiPanelVisible = false"
+                />
               </div>
               <div class="lan-attach-wrap">
                 <button
@@ -2748,10 +2753,9 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   border-radius: 0; /* 分隔线保持笔直。 */
   color: var(--text-muted); /* 次要切换入口弱化显示。 */
 }
-.lan-composer-tools .lan-attach-popover,
-.lan-composer-tools .lan-emoji-popover {
-  left: auto; /* 工具已移动到右侧，不再从左边缘向右溢出。 */
-  right: 0; /* 弹层向左展开，优先留在聊天区域内。 */
+.lan-composer-tools .lan-attach-popover {
+  left: auto; /* 保留原附件菜单从工具右侧向左展开的布局。 */
+  right: 0; /* 附件菜单继续贴近自己的来源按钮。 */
 }
 
 .lan-inchat-search-bar {
@@ -2768,52 +2772,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
-}
-
-.lan-emoji-popover {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  width: 280px;
-  padding: 8px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
-  background-color: var(--bg-surface);
-  box-shadow: var(--shadow-popup);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  z-index: 25;
-}
-
-.lan-emoji-cat-title {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.lan-emoji-tabs {
-  display: flex;
-  gap: 4px;
-}
-
-.lan-emoji-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
-}
-
-.lan-emoji-btn {
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  font-size: 18px;
-  padding: 4px;
-  cursor: pointer;
-}
-
-.lan-emoji-btn:hover {
-  background-color: var(--bg-hover);
 }
 
 .lan-img-card {

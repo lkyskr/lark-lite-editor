@@ -222,6 +222,18 @@ try {
   clients.push(clientA, clientB); // 登记调试连接，失败同样释放。
   await openConversation(clientA, conversationA.id, secondSettings.displayName); // 与手工选择收件人同一路径。
   await openConversation(clientB, conversationB.id, firstSettings.displayName); // B 能看到对应接收卡片。
+  const emojiContent = '本地表情互传 [飞书:了解] [飞书:微笑]'; // 合成正文覆盖文字图案与小黄脸，不读取用户消息。
+  for (const [sender, conversation, receiver] of [[first, conversationA, clientB], [second, conversationB, clientA]]) { // sender 为实际发送端，conversation 为对应会话，receiver 为对端真实页面。
+    await api(sender, `/api/lan/conversations/${conversation.id}/messages`, { content: emojiContent, kind: 'text' }); // 使用现有生产消息通道互传稳定文字标记。
+    await waitFor(() => receiver.evaluate(`Array.from(document.querySelectorAll('.lan-bubble')).some((bubble) => bubble.textContent.includes('本地表情互传') && Array.from(bubble.querySelectorAll('img')).filter((image) => image.complete && image.naturalWidth > 0 && image.getAttribute('src').startsWith('emoji/feishu/')).length === 2)`), Boolean, '对端本地表情原图加载'); // 必须真实解码本机 PNG，只有文字送达不算通过。
+  }
+  await clientA.evaluate('window.larkDesktop.focusWindow().then(() => true)'); // 显示本次独立验收窗口，使截图具有真实合成帧。
+  await clientA.evaluate('document.querySelector(\'button[title="选择表情"]\')?.click(); true;'); // 通过实际输入工具按钮打开生产面板。
+  await waitFor(() => clientA.evaluate('Boolean(document.querySelector(".lan-emoji-popover"))'), Boolean, '真实桌面表情面板'); // 确认面板存在后保存截图。
+  await captureUI(clientA, 'emoji-panel.png'); // 可选保存浅色主题真实外观。
+  await clientA.evaluate('document.documentElement.dataset.theme = "dark"; true;'); // 只在隔离验收页面切换主题，不写用户设置。
+  await captureUI(clientA, 'emoji-panel-dark.png'); // 核对同一面板的主题变量适配。
+  await clientA.evaluate('document.documentElement.dataset.theme = "light"; document.querySelector(\'button[title="选择表情"]\')?.click(); true;'); // 恢复验收页面并关闭面板，避免影响后续原有用例。
   for (const [sender, conversation, receiver, text] of [ // 每轮分别验证一个方向，接收端始终停留在当前私聊。
     [first, conversationA, clientB, 'A到B正文刷新验证'], // A 发送、B 观察真实正文。
     [second, conversationB, clientA, 'B到A正文刷新验证'], // B 回复、A 观察真实正文。
