@@ -259,14 +259,16 @@ async function handleLanBroadcast(params: BroadcastReqParams): Promise<void> {
   }
 }
 
-/** 发布共享（FILE-09）。 */
-async function handleCreateLanShare(params: CreateLanShareReqParams): Promise<void> {
-  try {
-    await createLanShareApi(params);
-    await refreshLanShares();
-    showMessage('已发布局域网共享', 'success');
-  } catch (err) {
-    showMessage(err instanceof Error ? err.message : '发布共享失败', 'error');
+/** params 为桌面授权及范围、有效期；返回发布是否成功，失败提示并保留表单选择，成功刷新共享列表。 */
+async function handleCreateLanShare(params: CreateLanShareReqParams): Promise<boolean> {
+  try { // 仅成功响应才允许组件释放本次授权。
+    await createLanShareApi(params); // 服务端根据授权绑定真实源，不信任页面名称或大小。
+    await refreshLanShares(); // 更新文件中心共享列表。
+    showMessage('已发布局域网共享', 'success'); // 展示持久化结果。
+    return true; // 通知表单清空本次选择。
+  } catch (err) { // err 为发布接口异常，保留用户选择以便重试。
+    showMessage(err instanceof Error ? err.message : '发布共享失败', 'error'); // 使用统一提示。
+    return false; // 不清空授权摘要。
   }
 }
 
@@ -1485,7 +1487,7 @@ onBeforeUnmount(() => {
         @save-as="lanTransfers.saveAsTransfer"
         @accept-all="lanTransfers.acceptAllPending"
         @action="lanTransfers.runTransferAction"
-        @create-share="handleCreateLanShare"
+        :on-create-share="handleCreateLanShare"
         @revoke-share="handleRevokeLanShare"
         @download-share="handleDownloadLanShare"
         @clear-share-filter="lanShareOwnerFilter = ''"

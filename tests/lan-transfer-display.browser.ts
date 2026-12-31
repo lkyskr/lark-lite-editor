@@ -3,6 +3,14 @@ import assert from 'node:assert/strict'; // 对可观察速度执行严格断言
 import test from 'node:test'; // 使用项目现有原生测试运行器。
 import { useLanTransfers } from '../src/features/lan/useLanTransfers'; // 验证聊天和文件中心共用的生产 Hook。
 import type { LanFileTransfer } from '../src/types/lan'; // 明确合成任务的共享契约。
+import { browserAvailable, runBrowserFixture } from './browserHarness'; // 使用隔离浏览器验证真实文件中心组件。
+
+/** 无参数异步回调；验证选择、取消、失败重试和离页清理，宿主能力使用测试桩，不读取用户文件。 */
+test('文件中心共享通过选择文件或目录发布', {
+  skip: browserAvailable ? false : '未找到 Chromium 浏览器', // 缺少本地浏览器时明确报告未验证。
+}, async () => {
+  await runBrowserFixture('tests/lan-share-selection.fixture.ts'); // 编译并运行生产组件，不复制模板实现。
+});
 
 /** 无参数测试回调；验证采样单位与停止、恢复边界，测试桩随用例自动恢复。 */
 test('实际进度测速使用字节每秒，暂停恢复及重试不沿用历史字节', async (context) => {

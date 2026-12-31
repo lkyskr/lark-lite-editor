@@ -422,6 +422,8 @@ export type LanShareScope = 'all' | 'starred' | 'selected'; // 全部同事 / �
 
 /** 局域网共享文件/目录实体（FILE-09 / FILE-10）。 */
 export interface LanFileShare {
+  /** 是否为目录；旧共享没有类型信息时为 false。 */
+  isFolder: boolean; // 系统选择器确认的实际类型。
   /** 共享唯一编号。 */
   id: string; // 共享 ID。
   /** 发布方设备编号。 */
@@ -444,8 +446,10 @@ export interface LanFileShare {
 
 /** 发布共享请求参数（FILE-09）。 */
 export interface CreateLanShareReqParams {
-  /** 共享名称（必填）。 */
-  name: string; // 文件或目录名。
+  /** 桌面选择器颁发的短期授权；实际发布必须提供。 */
+  sourceToken?: string; // 服务端据此读取可信名称、大小和私有源快照。
+  /** 仅内部远端元数据兼容入口使用，不能替代本机授权。 */
+  name?: string; // 本机发布忽略此值，防止伪造文件名。
   /** 总大小（字节）。 */
   totalBytes?: number; // 大小。
   /** 可见范围，默认 all。 */

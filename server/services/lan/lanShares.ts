@@ -11,6 +11,7 @@ import type {
 import { getLanSettings, LanValidationError } from './lanStore'; // 读取本机身份与校验异常。
 import { ASSISTANT_CONVERSATION_ID, ensureDmConversation } from './lanMessages'; // 关联私聊会话。
 import { createLanTransfer } from './lanTransfers'; // 下载共享时生成接收任务。
+import { getAuthorizedSource } from './lanSources'; // 复用桌面原文件授权，HTTP 不接收任意路径。
 
 /**
  * 在数据库迁移事务内创建局域网文件共享表（向后兼容旧库）。
@@ -31,6 +32,15 @@ export function migrateLanShareSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_lan_shares_owner ON lan_shares (owner_device_id, revoked, created_at DESC);
   `); // 创建表与索引。
+  const columnList = db.prepare('PRAGMA table_info(lan_shares)').all(); // 读取旧库列，迁移可重复运行。
+  /** column 为现有列；返回是否已有原文件私有快照列，不修改数据库。 */
+  if (!columnList.some((column) => column.name === 'source_json')) { // 仅为缺少授权字段的旧库增列。
+    db.exec("ALTER TABLE lan_shares ADD COLUMN source_json TEXT NOT NULL DEFAULT ''"); // 私有路径不进入公开共享对象。
+  }
+  /** column 为现有列；返回是否已有目录类型列，不修改数据库。 */
+  if (!columnList.some((column) => column.name === 'is_folder')) { // 兼容历史名称记录。
+    db.exec('ALTER TABLE lan_shares ADD COLUMN is_folder INTEGER NOT NULL DEFAULT 0'); // 历史共享默认普通文件。
+  }
 }
 
 /**
@@ -42,6 +52,7 @@ function mapShareRow(row: Record<string, unknown>): LanFileShare {
   const rawScope = String(row.scope ?? 'all'); // 读取可见范围。
   const scope: LanShareScope = rawScope === 'starred' || rawScope === 'selected' ? rawScope : 'all'; // 归一化范围。
   return { // 返回完整共享对象。
+    isFolder: Number(row.is_folder ?? 0) === 1, // 只公开类型，不公开原路径或身份快照。
     id: String(row.id ?? ''), // 共享编号。
     ownerDeviceId: String(row.owner_device_id ?? ''), // 所有者 ID。
     ownerName: String(row.owner_name ?? ''), // 所有者姓名。
@@ -82,11 +93,15 @@ export function createLanShare(
   params: CreateLanShareReqParams, // 发布参数。
   overrideOwner?: { deviceId: string; name: string }, // 可选所有者覆盖。
 ): LanFileShare {
-  const name = String(params.name ?? '').trim(); // 清洗名称。
+  if (!overrideOwner && !params.sourceToken) { // 本机发布必须来自可信系统选择器。
+    throw new LanValidationError('请选择共享文件或目录，不能手输名称'); // 不再创建虚构资源。
+  }
+  const source = params.sourceToken ? getAuthorizedSource(params.sourceToken).source : undefined; // 校验当前库、有效期及随机授权。
+  const name = source?.name ?? String(params.name ?? '').trim(); // 本机名称只信任宿主扫描结果。
   if (!name) { // 拦截未填名称且未选文件（FILE-09）。
     throw new LanValidationError('请输入共享文件或目录名称'); // 抛出 400。
   }
-  const totalBytes = Math.max(0, Math.floor(Number(params.totalBytes ?? 0))); // 规范大小。
+  const totalBytes = source?.totalBytes ?? Math.max(0, Math.floor(Number(params.totalBytes ?? 0))); // 使用真实字节数，取消默认 1 MB。
   const scope: LanShareScope = params.scope === 'starred' || params.scope === 'selected' ? params.scope : 'all'; // 规范范围。
   const expireHours = Number(params.expireHours ?? 0); // 有效期小时数。
   if (!Number.isFinite(expireHours) || expireHours < 0) { // 拦截负有效期。
@@ -104,6 +119,8 @@ export function createLanShare(
       `INSERT INTO lan_shares (id, owner_device_id, owner_name, name, total_bytes, scope, expires_at, revoked, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
     ).run(id, ownerDeviceId, ownerName, name, totalBytes, scope, expiresAt, now);
+    db.prepare('UPDATE lan_shares SET source_json = ?, is_folder = ? WHERE id = ?') // 与共享行在同一事务内绑定来源。
+      .run(source ? JSON.stringify(source) : '', source?.isFolder ? 1 : 0, id); // 快照持久化后不依赖十分钟授权寿命。
     const row = db.prepare('SELECT * FROM lan_shares WHERE id = ?').get(id) as Record<string, unknown>; // 读取新行。
     return mapShareRow(row); // 返回对象。
   });
@@ -156,7 +173,7 @@ export function downloadLanShare(shareId: string, nowMs = Date.now()): LanFileTr
     peerDeviceId,
     peerName: share.ownerName,
     direction: 'receive',
-    isFolder: false,
+    isFolder: share.isFolder, // 保留真实目录类型，避免将目录展示为普通文件。
     name: share.name,
     totalBytes: share.totalBytes,
   });
