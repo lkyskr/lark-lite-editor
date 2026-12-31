@@ -582,3 +582,8 @@ export function pendingDirectMessages(): LanMessage[] {
 export function acknowledgeDirectMessage(id: string): void {
   getDb().prepare("UPDATE lan_messages SET status='delivered' WHERE id=? AND status='pending'").run(id); // 不覆盖已撤回的消息。
 }
+
+/** id 为遭遇永久投递失败的消息号，仅将排队中记录标记为失败以放行同会话后续消息。 */
+export function failDirectMessage(id: string): void {
+  getDb().prepare("UPDATE lan_messages SET status='failed' WHERE id=? AND status='pending'").run(id); // 保留已撤回或已送达的终态。
+}

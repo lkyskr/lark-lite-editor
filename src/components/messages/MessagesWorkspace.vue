@@ -1185,6 +1185,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 <span>{{ formatMsgTime(msg.createdAt) }}</span>
                 <span v-if="msg.status === 'pending'" class="lan-waiting-tag">等待对方确认</span>
                 <span v-if="msg.status === 'waiting_online'" class="lan-waiting-tag">等待上线</span>
+                <span v-if="msg.status === 'failed'" class="lan-failed-tag">发送失败</span>
               </div>
               <div class="lan-bubble">
                 <div v-if="msg.meta.replyTo" class="lan-reply-quote">
@@ -2018,6 +2019,11 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 
 .lan-waiting-tag {
   color: var(--warning-color);
+  font-weight: 500;
+}
+
+.lan-failed-tag { /* 私聊消息遭遇永久拒绝时以红色状态标签提示用户。 */
+  color: var(--danger-color, #d93025);
   font-weight: 500;
 }
 

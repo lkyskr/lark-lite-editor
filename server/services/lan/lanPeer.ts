@@ -7,7 +7,7 @@ import type { Server } from 'node:http'; // 保存独立接收服务句柄。
 import type { LanDevice, LanFileTransfer, LanMessage } from '../../../src/types/lan'; // 对端、文件、消息契约。
 import { log } from '../../logger'; // 只记录监听故障，不记录正文。
 import { getLanSettings, listLanDevices } from './lanStore'; // 读取真实身份与发现结果。
-import { acknowledgeDirectMessage, pendingDirectMessages, receivePeerMessage } from './lanMessages'; // 持久化与回执。
+import { acknowledgeDirectMessage, failDirectMessage, pendingDirectMessages, receivePeerMessage } from './lanMessages'; // 持久化、回执与永久失败标记。
 import { applyTransferAction, createLanTransfer, getLanTransferById, listLanTransfers } from './lanTransfers'; // 文件队列状态。
 import { finishFile, stagingPath, validFileName } from './lanFileStorage'; // 隔离文件内容与控制消息。
 
@@ -18,10 +18,34 @@ let timer: ReturnType<typeof setInterval> | undefined; // 服务停止时清理�
 const authorized = new Set<string>(); // 仅接收方已确认的任务可发送字节，重启后重新询问。
 const busy = new Set<string>(); // 正在等待回执的任务编号，避免重入。
 
+/** 不可重试的对端投递错误（如端口不可用或对端明确返回 4xx 拒绝），用于及时终止死循环重试。 */
+class PermanentDeliveryError extends Error {
+  /** 构造永久投递失败异常。 */
+  constructor(message: string) {
+    super(message); // 传递可读中文原因。
+    this.name = 'PermanentDeliveryError'; // 固定错误类名供调度层识别。
+  }
+}
+
+/** 规范化套接字远端地址，兼容双栈系统返回的 IPv4-mapped IPv6（::ffff:x.x.x.x）格式。 */
+export function normalizeRemoteIp(raw: string | undefined): string {
+  const addr = String(raw ?? '').trim(); // 清洗空值与空白字符。
+  if (addr.startsWith('::ffff:')) { // 剥离 IPv4 映射前缀。
+    return addr.slice(7); // 返回纯 IPv4 地址用于精确匹配通讯录。
+  }
+  return addr; // 其余地址原样返回。
+}
+
 /** file 为发送端元信息，peer 为已发现的发送设备，offset 为起始字节，data 为分片或探测空值。返回落库状态，校验或写入异常交路由处理。 */
-async function receiveFile(file: LanFileTransfer, peer: LanDevice, offset: number, data: string): Promise<LanFileTransfer> {
+async function receiveFile(file: LanFileTransfer, peer: LanDevice, offset: unknown, data: unknown): Promise<LanFileTransfer> {
   if (!/^xfer_[a-z0-9_]+$/i.test(file.id) || !validFileName(file.name) || !Number.isSafeInteger(file.totalBytes) || file.totalBytes < 0) { // 校验外部标识和大小。
     throw new Error('无效的文件信息'); // 不创建非法任务。
+  }
+  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) { // 显式校验分片偏移量为非负安全整数。
+    throw new Error('无效的分片偏移量'); // 拒绝非法偏移。
+  }
+  if (data !== undefined && typeof data !== 'string') { // 仅允许省略探测或合法 Base64 字符串。
+    throw new Error('无效的文件分片数据'); // 拒绝非字符串载荷。
   }
   const id = 'recv_' + createHash('sha256').update(JSON.stringify([peer.deviceId, file.id])).digest('hex'); // 重试和重启均映射至同一记录。
   let task = getLanTransferById(id); // 查询接收端的真实进度。
@@ -85,8 +109,9 @@ export function startPeerService(address: string): void {
   // req 为对端请求，res 仅返回消息编号或字节进度，异常不暴露本机信息。
   app.post('/deliver', express.json({ limit: '12mb' }), async (req, res) => {
     const self = getLanSettings(); // 获取本机身份和接收偏好。
+    const remoteIp = normalizeRemoteIp(req.socket.remoteAddress); // 兼容 IPv4-mapped IPv6 来源地址。
     // device 为本机已发现记录，要求来源地址、设备编号及状态一致。
-    const peer = listLanDevices().find((device) => device.ip === req.socket.remoteAddress && device.deviceId === req.body?.from);
+    const peer = listLanDevices().find((device) => device.ip === remoteIp && device.deviceId === req.body?.from);
     if (!peer || peer.blocked || peer.status === 'offline' || req.headers.origin || req.body.to !== self.deviceId || self.status === 'invisible') { // 不接受跨站请求和被屏蔽设备。
       res.sendStatus(403); // 不返回通讯录信息。
       return; // 不进行持久化。
@@ -127,10 +152,10 @@ export function startPeerService(address: string): void {
   timer = setInterval(dispatchQueue, 500); // 每半秒检查新任务及未确认的私聊。
 }
 
-/** peer 为目标，body 为消息或分片。返回经对端确认的结果，网络异常由队列稍后重试。 */
+/** peer 为目标，body 为消息或分片。返回经对端确认的结果，网络异常由队列稍后重试，4xx 明确拒绝则抛出永久失败。 */
 async function deliver(peer: LanDevice, body: object) {
   if (!isIPv4(peer.ip) || peer.port !== peerPort) { // 只使用本应用的专用协议端口。
-    throw new Error('对方未启用接收服务'); // 不向本机管理端口转发。
+    throw new PermanentDeliveryError('对方端口不是局域网接收服务端口'); // 避免永久死循环重试。
   }
   const response = await fetch('http://' + peer.ip + ':' + peer.port + '/deliver', { // 目标只能来自发现列表。
     method: 'POST', // 不缓存投递请求。
@@ -139,8 +164,11 @@ async function deliver(peer: LanDevice, body: object) {
     body: JSON.stringify({ ...body, from: getLanSettings().deviceId, to: peer.deviceId }), // 双方编号用于路由匹配。
     signal: AbortSignal.timeout(10000), // 十秒无响应后由队列重试。
   });
-  if (!response.ok) { // 拒绝时不可推进本地进度。
-    throw new Error('对端未确认'); // 保留队列。
+  if (!response.ok) { // 区分永久拒绝与可重试的临时异常。
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) { // 400/403/404/413/422 属于明确拒绝。
+      throw new PermanentDeliveryError(`对端拒绝接收（HTTP ${response.status}）`); // 终止队列阻塞并反馈失败态。
+    }
+    throw new Error('对端暂未确认'); // 5xx/408/429 保留队列稍后重试。
   }
   return await response.json() as { id?: string; bytes?: number; status?: string }; // 回执包含消息号或字节数和状态。
 }
@@ -220,8 +248,17 @@ function dispatchQueue(): void {
           acknowledgeDirectMessage(item.id); // 更新为已送达。
         }
       });
-      // 网络未就绪时保持排队，完成或失败后释放该任务的在途标识。
-      void work.catch(() => undefined).finally(() => busy.delete(item.id));
+      // 永久性拒绝立即标记失败以放行同会话后续消息，临时网络故障保留排队；最终释放该任务的在途标识。
+      void work.catch((err) => {
+        if (err instanceof PermanentDeliveryError) { // 仅对端明确拒绝或端口非法时转失败态。
+          if ('direction' in item) { // 文件传输任务标记失败原因并撤销内存授权。
+            authorized.delete(item.id); // 清除授权状态。
+            applyTransferAction(item.id, 'fail', { errorMessage: err.message }); // 落库失败状态。
+          } else { // 私聊消息标记失败以解除队头阻塞。
+            failDirectMessage(item.id); // 放行同会话后续待发消息。
+          }
+        }
+      }).finally(() => busy.delete(item.id));
     }
   } catch (error) { // error 为数据库暂不可用等异常。
     log('warn', '局域网队列暂不可用', error); // 不让定时器中止主服务。
