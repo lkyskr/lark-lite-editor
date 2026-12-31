@@ -385,25 +385,44 @@ function handleConfirmForwardTo(targetConvId: string): void {
   selectedMessageIds.value = [];
 }
 
-/** 触发窗口震动提醒（校验对方在线与本机允许震动开关 MSG-13 / SET-05）。 */
+/** 无参数；重启已有聊天区域震动动画，无返回值；使用动画结束事件复位，不创建计时器。 */
+async function playNudgeAnimation(): Promise<void> {
+  nudgingActive.value = false; // 先移除动画类，使短时间连续震动也能重新开始。
+  await nextTick(); // 等待旧动画类从真实 DOM 移除。
+  nudgingActive.value = true; // 重新应用现有 CSS 震动动画。
+}
+
+/** sources 返回当前会话、正文与加载态；仅观察已加载私聊的新消息，不主动拉取或修改未读。 */
+watch(
+  [() => props.activeConversation?.id, () => props.messageList, () => props.messagesLoading], // 使用已有状态区分实时追加与历史加载。
+  /** conversationId/list/loading 分别为本轮会话编号、正文和加载态；previousId/previousList/previousLoading 为上轮对应值；无返回值，仅响应新收到的震动。 */
+  ([conversationId, list, loading], [previousId, previousList, previousLoading]) => {
+    if (!props.allowWindowNudge || loading || previousLoading || conversationId !== previousId) { // 禁用、首次加载或切换会话不得重播历史震动。
+      return; // 保持历史浏览与设置切换无额外动画。
+    }
+    const existingIds = new Set(previousList.map((message) => message.id)); // message 为旧列表记录，按稳定 ID 排除重复刷新和状态回执。
+    if (list.some((message) => !message.isSelf && message.kind === 'nudge' && message.status !== 'recalled' && !existingIds.has(message.id))) { // message 为本轮收到的候选记录，只响应新到的对端震动。
+      void playNudgeAnimation(); // 接收端复用既有动画，不仅让发送端震动。
+    }
+  },
+);
+
+/** 无参数；校验对方在线和本机开关后发送震动消息，同时播放本机反馈；无返回值。 */
 function handleTriggerNudge(): void {
-  if (!props.allowWindowNudge) {
-    showMessage('当前设置已关闭「允许窗口震动」，无法发起震动', 'error');
-    return;
+  if (!props.allowWindowNudge) { // 保留既有本机开关约束。
+    showMessage('当前设置已关闭「允许窗口震动」，无法发起震动', 'error'); // 说明不能发送的原因。
+    return; // 不创建震动消息。
   }
-  const conv = props.activeConversation;
-  if (conv?.peerDeviceId) {
-    const peer = deviceMap.value.get(conv.peerDeviceId);
-    if (peer?.status === 'offline') {
-      showMessage('对方当前离线，无法发送窗口震动', 'error');
-      return;
+  const conv = props.activeConversation; // 当前震动收件会话。
+  if (conv?.peerDeviceId) { // 私聊检查目标设备状态。
+    const peer = deviceMap.value.get(conv.peerDeviceId); // 已发现的对端设备。
+    if (peer?.status === 'offline') { // 离线设备无法及时接收震动。
+      showMessage('对方当前离线，无法发送窗口震动', 'error'); // 提示等待对方上线。
+      return; // 不发起离线震动。
     }
   }
-  nudgingActive.value = true;
-  setTimeout(() => {
-    nudgingActive.value = false;
-  }, 450);
-  emit('send-message', { kind: 'nudge', content: '发送了一次窗口震动提醒' });
+  void playNudgeAnimation(); // 发送端沿用原有即时动画反馈。
+  emit('send-message', { kind: 'nudge', content: '发送了一次窗口震动提醒' }); // 沿普通消息通道投递，让对端新消息观察器响应。
 }
 
 /** 处理输入框粘贴事件：支持直接粘贴 PNG/JPEG/WebP 图片预览（IN-09）。 */
@@ -1060,7 +1079,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
     <SidebarResize v-if="sidebarOpen" />
 
     <!-- 右侧聊天消息流与输入区 -->
-    <div :class="['lan-chat-main', { 'is-nudging': nudgingActive }]">
+    <!-- 动画结束后复位；仅处理聊天区域自身动画，避免子元素动画误清除状态。 -->
+    <div :class="['lan-chat-main', { 'is-nudging': nudgingActive }]" @animationend.self="nudgingActive = false">
       <div v-if="!activeConversation" class="lan-chat-empty">
         选择一个会话开始局域网私聊，或使用「文件传输助手」记录备忘
       </div>

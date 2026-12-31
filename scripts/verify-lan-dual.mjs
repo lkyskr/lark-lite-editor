@@ -43,13 +43,6 @@ async function connectPage(config) {
   const socket = new WebSocket(page.webSocketDebuggerUrl); // 对应单个隐藏测试窗口。
   const waiters = new Map(); // 当前 CDP 在途命令与超时资源。
   let sequence = 0; // 关联命令和响应的递增编号。
-  await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-file-card-speed"))'), (visible) => !visible, '完成后隐藏实时速度'); // 终态不保留旧速率。
-  assert.equal(await clientB.evaluate('window.larkDesktop.revealTransfer("nonexistent-transfer")'), false); // 受限桥必须拒绝无效任务编号。
-  const receivedTask = (await api(second, '/api/lan/transfers')).transfers.find((task) => task.name === 'dual-instance-synthetic.bin'); // 查找本次合成文件的真实完成记录。
-  assert.ok(receivedTask, '缺少合成接收记录'); // 禁止对未知任务宣称定位成功。
-  assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), true); // 实际调用宿主 shell，唤起资源管理器定位合成文件，不运行文件内容。
-  await fs.unlink(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')); // 只删除本次已经核对过的合成文件，模拟用户移走文件。
-  assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), false); // 已移动文件不得显示假成功。
   await new Promise((resolve, reject) => { // resolve/reject 对应调试连接成功或失败。
     socket.addEventListener('open', resolve, { once: true }); // 连接后才能发送操作。
     socket.addEventListener('error', reject, { once: true }); // 传播实际连接错误。
@@ -135,6 +128,26 @@ try {
     await waitFor(() => receiver.evaluate(`Array.from(document.querySelectorAll('.lan-bubble')).some((item) => item.textContent.includes(${JSON.stringify(text)}))`), Boolean, '当前聊天正文刷新'); // 必须出现在聊天正文，侧栏摘要不算收到。
     console.log(`${text}：${Math.round(performance.now() - startedAt)}ms`); // 记录实际观察延迟，不宣称网络保证。
   }
+  await clientB.evaluate(`
+    // root 为本次实际消息工作区，计数仅存在当前验收页面 DOM，不进入产品代码。
+    const root = document.querySelector('.lan-messages-page');
+    root.dataset.nudgeStarts = '0'; // 动画开始次数用于验证收到震动，而非仅收到文本。
+    // event 为真实 CSS 动画事件，仅统计聊天区域自身的震动动画。
+    root.addEventListener('animationstart', (event) => {
+      if (event.animationName.includes('lan-nudge-shake')) { // Vue scoped CSS 可能附加作用域后缀。
+        root.dataset.nudgeStarts = String(Number(root.dataset.nudgeStarts) + 1); // 登记真实播放次数。
+      }
+    });
+    true; // 表示观察器安装完成。
+  `); // 接收端只记录真实动画，不手动触发震动。
+  await clientA.evaluate('document.querySelector(\'button[title="发送窗口震动提醒"]\')?.click(); true;'); // 通过真实发送按钮创建震动消息。
+  await waitFor(() => clientB.evaluate('Number(document.querySelector(".lan-messages-page").dataset.nudgeStarts)'), (count) => count === 1, '对端实际播放震动'); // 对端必须收到消息后产生动画事件。
+  await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-chat-main.is-nudging"))'), (active) => !active, '震动动画结束复位'); // 动画结束事件应释放状态，不残留震动类。
+  await clientB.evaluate('Array.from(document.querySelectorAll(".lan-conv-row")).find((item) => item.textContent.includes("文件传输助手"))?.click(); true;'); // 切换会话，避免把历史震动当成新提醒。
+  await waitFor(() => clientB.evaluate('document.querySelector("[data-lan-drop]")?.getAttribute("data-lan-drop")'), (id) => id === 'assistant:self', '切换到助手'); // 确认真实会话已经切换。
+  await openConversation(clientB, conversationB.id, firstSettings.displayName); // 回到含历史震动的会话。
+  await waitFor(() => clientB.evaluate('document.querySelector(".lan-message-scroll")?.textContent.includes("发送了一次窗口震动提醒")'), Boolean, '重新加载历史震动'); // 必须等待历史正文加载完成。
+  assert.equal(await clientB.evaluate('Number(document.querySelector(".lan-messages-page").dataset.nudgeStarts)'), 1); // 历史加载及相同记录刷新不得再次震动。
   await api(second, '/api/lan/settings', { speedLimitMbps: 1 }, 'PUT'); // 仅限隔离实例限速为每秒一 MB，确保能观察活动速度。
   const sourcePath = path.join(root, 'dual-instance-synthetic.bin'); // 只生成本次验证合成来源。
   const content = Buffer.alloc(4 * 1024 * 1024, 83); // 四 MiB 合成内容，限速后留出多个真实测速周期。
@@ -156,6 +169,13 @@ try {
   await waitFor(async () => (await api(second, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.name === 'dual-instance-synthetic.bin' && task.status === 'completed'), '接收完成'); // 真实落盘后才能成功。
   await waitFor(async () => (await api(first, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.status === 'completed'), '发送完成回执'); // 确认双方状态收敛。
   assert.deepEqual(await fs.readFile(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')), content); // 接收目录和字节内容均正确。
+  await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-file-card-speed"))'), (visible) => !visible, '完成后隐藏实时速度'); // 终态不保留旧速率。
+  assert.equal(await clientB.evaluate('window.larkDesktop.revealTransfer("nonexistent-transfer")'), false); // 受限桥必须拒绝无效任务编号。
+  const receivedTask = (await api(second, '/api/lan/transfers')).transfers.find((task) => task.name === 'dual-instance-synthetic.bin'); // 查找本次合成文件的真实完成记录。
+  assert.ok(receivedTask, '缺少合成接收记录'); // 禁止对未知任务宣称定位成功。
+  assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), true); // 实际调用宿主 shell，唤起资源管理器定位合成文件，不运行文件内容。
+  await fs.unlink(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')); // 只删除本次已经核对过的合成文件，模拟用户移走文件。
+  assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), false); // 已移动文件不得显示假成功。
   await new Promise((resolve, reject) => { // resolve 在 A 完全退出后完成，reject 接收专用 IPC 错误。
     pair.childList[0].once('exit', resolve); // 先订阅退出，避免漏掉快速关闭。
     pair.childList[0].send('lan-test:quit', (error) => { // error 为当前测试子进程通道错误。
@@ -168,7 +188,7 @@ try {
   restarted = await startLanPair({ root, instance: 'A', hidden: true }); // 只重开 A，B 的端口和状态保持运行。
   assert.equal((await api(restarted.configList[0], '/api/lan/settings')).settings.deviceId, firstSettings.deviceId); // 沿用 A 的同一个隔离资料库身份。
   await waitFor(async () => (await api(second, '/api/lan/devices')).devices, (list) => list.some((device) => device.deviceId === firstSettings.deviceId && device.status === 'online'), '重开 A 后上线'); // 自动重新发现，不手工插入联系人。
-  console.log('双实例验证通过：真实桌面隔离、UDP 发现、消息送达、原生拖入及字节核对、单端退出重连。'); // 只输出当前批次实际覆盖范围。
+  console.log('双实例验证通过：真实桌面隔离、UDP 发现、双向正文刷新、接收震动及历史不重播、两处实时速度与完成隐藏、真实系统定位及失效拒绝、原生拖入及字节核对、单端退出重连。'); // 只输出实际验证范围。
 } finally {
   for (const client of clients) { // client 为当前验证拥有的调试连接。
     client.close(); // 不操作用户其他浏览器或窗口。
