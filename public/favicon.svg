@@ -1,62 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<!-- flyNote飞笺：512 像素设计坐标，飞行的折纸便笺代表记录与传递灵感。 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">flyNote飞笺</title>
+  <desc id="desc">白色纸笺折成飞翼，在蓝色圆角底板上向右上方飞行。</desc>
+  <!-- 背景使用品牌蓝渐变；美术资源颜色独立于界面主题。 -->
   <defs>
-    <!-- 主底板清透科技蓝渐变 -->
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="52%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
-    </linearGradient>
-    <!-- 左上柔和微光高光层 -->
-    <radialGradient id="topGlow" cx="24%" cy="20%" r="70%">
-      <stop offset="0%" stop-color="#BFDBFE" stop-opacity="0.42"/>
-      <stop offset="55%" stop-color="#3B82F6" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="#1E3A8A" stop-opacity="0"/>
-    </radialGradient>
-    <!-- 文档柔和阴影 -->
-    <filter id="docShadow" x="-16%" y="-12%" width="136%" height="136%">
-      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.22"/>
-    </filter>
-    <!-- 羽毛柔和阴影 -->
-    <filter id="featherShadow" x="-20%" y="-20%" width="145%" height="145%">
-      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1E3A8A" flood-opacity="0.24"/>
-    </filter>
-    <!-- 折角浅蓝渐变 -->
-    <linearGradient id="foldGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#DBEAFE"/>
-      <stop offset="100%" stop-color="#BFDBFE"/>
-    </linearGradient>
-    <!-- 羽毛轻盈亮青蓝渐变 -->
-    <linearGradient id="featherGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#0284C7"/>
-      <stop offset="55%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#7DD3FC"/>
-    </linearGradient>
-    <!-- 首行强调横线渐变 -->
-    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#2563EB"/>
-      <stop offset="100%" stop-color="#60A5FA"/>
+    <!-- 渐变方向为左上到右下，导出各尺寸时保持一致。 -->
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#449AFF"/>
+      <stop offset="1" stop-color="#2854DC"/>
     </linearGradient>
   </defs>
-
-  <!-- 圆角矩形应用底板 -->
-  <rect x="24" y="24" width="464" height="464" rx="112" ry="112" fill="url(#bgGrad)"/>
-  <rect x="24" y="24" width="464" height="464" rx="112" ry="112" fill="url(#topGlow)"/>
-  <rect x="27" y="27" width="458" height="458" rx="109" ry="109" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="5"/>
-
-  <!-- 居中纯白折角几何文档 -->
-  <g filter="url(#docShadow)">
-    <path d="M144 100 H284 L368 184 V384 C368 399.464 355.464 412 340 412 H144 C128.536 412 116 399.464 116 384 V128 C116 112.536 128.536 100 144 100 Z" fill="#FFFFFF"/>
-    <path d="M284 100 V164 C284 175.046 292.954 184 304 184 H368 L284 100 Z" fill="url(#foldGrad)"/>
-  </g>
-
-  <!-- 文档内部极简排版横线 -->
-  <rect x="156" y="196" width="144" height="22" rx="11" fill="url(#lineGrad)"/>
-  <rect x="156" y="246" width="168" height="20" rx="10" fill="#93C5FD"/>
-  <rect x="156" y="294" width="112" height="20" rx="10" fill="#BFDBFE"/>
-
-  <!-- 右下角灵动飞羽元素 -->
-  <g filter="url(#featherShadow)">
-    <path d="M274 388 C290 314 336 252 424 224 C410 298 370 356 312 378 C298 383 286 386 274 388 Z" fill="url(#featherGrad)" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round"/>
-    <path d="M280 382 C310 344 350 298 398 250" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linecap="round"/>
-  </g>
+  <!-- 四周保留 24 像素透明边距；112 像素圆角适配桌面和标签页。 -->
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#blue)"/>
+  <!-- 主翼以大面积白色构成清晰轮廓，朝右上展开。 -->
+  <path d="M108 222 Q100 217 112 212 L394 121 Q405 117 400 132 L309 390 Q305 402 297 391 L236 305 L344 174 L210 278 Z" fill="#FFFFFF"/>
+  <!-- 浅蓝下折翼形成纸笺的页角，避免小尺寸出现过多细节。 -->
+  <path d="M210 278 L236 305 L217 365 Q214 376 207 367 L179 316 Z" fill="#BBDFFF"/>
+  <!-- 浅色折痕连接主翼与下翼，突出折纸质感。 -->
+  <path d="M210 278 L344 174 L236 305 Z" fill="#E1F0FF"/>
 </svg>

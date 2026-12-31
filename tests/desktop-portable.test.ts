@@ -120,7 +120,7 @@ async function startPortableServer(layout: PortableLayoutInfo): Promise<{ baseUr
 test('T02 便携路径解析：app/ 子目录布局、旧扁平布局与环境变量覆盖', async () => {
   const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'lark-t02-paths-')); // 创建隔离临时目录。
   try { // 测试结束后统一清理临时目录。
-    const standardExe = path.join(tempRoot, 'portable', 'app', 'FlyNote.exe'); // 标准 T02 可执行文件路径。
+    const standardExe = path.join(tempRoot, 'portable', 'app', 'flyNote.exe'); // 标准 T02 可执行文件路径。
     const standardLayout = portablePaths.resolvePortableLayout(standardExe, {}); // 解析标准布局。
 
     assert.equal(standardLayout.portableRoot, path.join(tempRoot, 'portable')); // 便携根目录应位于 app/ 上一级。
@@ -137,7 +137,7 @@ test('T02 便携路径解析：app/ 子目录布局、旧扁平布局与环境�
     assert.equal(fs.existsSync(standardLayout.backupsDir), true); // 验证 backups/ 已创建。
     assert.equal(fs.existsSync(standardLayout.userDataDir), true); // 验证 userData/ 已创建。
 
-    const flatExe = path.join(tempRoot, 'legacy-flat', 'FlyNote.exe'); // 旧版扁平布局路径。
+    const flatExe = path.join(tempRoot, 'legacy-flat', 'flyNote.exe'); // 旧版扁平布局路径。
     const flatLayout = portablePaths.resolvePortableLayout(flatExe, {}); // 解析扁平布局。
     assert.equal(flatLayout.portableRoot, path.join(tempRoot, 'legacy-flat')); // 兼容回退到 exe 所在目录。
     assert.equal(flatLayout.isAppSubdir, false); // 标记为非 app/ 子目录布局。
@@ -163,7 +163,7 @@ test('T02 便携包组装：生成 app/ 同级独立目录并拦截混入用户�
     const mockAppSrc = path.join(tempRoot, 'win-unpacked'); // 模拟 electron-builder 输出的纯程序目录。
     const portableOutput = path.join(tempRoot, 'portable-out'); // 目标便携输出目录。
     fs.mkdirSync(mockAppSrc, { recursive: true }); // 创建模拟程序源目录。
-    await writeFile(path.join(mockAppSrc, 'FlyNote.exe'), 'mock-binary-v1', 'utf8'); // 写入模拟主程序。
+    await writeFile(path.join(mockAppSrc, 'flyNote.exe'), 'mock-binary-v1', 'utf8'); // 写入模拟主程序。
 
     const result = await assemblePortableBundle({ // 执行便携目录组装。
       appSourceDir: mockAppSrc, // 程序源目录。
@@ -171,7 +171,7 @@ test('T02 便携包组装：生成 app/ 同级独立目录并拦截混入用户�
       version: '1.0.0', // 版本号。
     });
 
-    assert.equal(fs.existsSync(path.join(result.appDir, 'FlyNote.exe')), true); // 主程序位于 app/ 内。
+    assert.equal(fs.existsSync(path.join(result.appDir, 'flyNote.exe')), true); // 主程序位于 app/ 内。
     assert.equal(fs.existsSync(result.dataDir), true); // 同级存在 data/。
     assert.equal(fs.existsSync(result.uploadsDir), true); // 存在 data/uploads/。
     assert.equal(fs.existsSync(result.backupsDir), true); // 同级存在 backups/。
@@ -180,7 +180,7 @@ test('T02 便携包组装：生成 app/ 同级独立目录并拦截混入用户�
     assert.equal(fs.existsSync(result.readmePath), true); // 根目录存在说明文档。
 
     const launcherContent = await readFile(result.launcherPath, 'utf8'); // 读取启动脚本内容。
-    assert.match(launcherContent, /app\\FlyNote\.exe/); // 校验启动脚本指向 app/ 下主程序。
+    assert.match(launcherContent, /app\\flyNote\.exe/); // 校验启动脚本指向 app/ 下主程序。
 
     fs.mkdirSync(path.join(mockAppSrc, 'data'), { recursive: true }); // 人为在程序源目录塞入违规 data/。
     await assert.rejects( // 期望组装脚本明确拒绝包含用户数据的程序源目录。
@@ -206,9 +206,9 @@ test('T02 端到端验证：仅替换 app/ 升级与整目录跨机器复制后�
     const mockAppV2 = path.join(tempRoot, 'build-v2'); // 模拟 v2 升级程序构建源。
     fs.mkdirSync(mockAppV1, { recursive: true }); // 创建 v1 源目录。
     fs.mkdirSync(mockAppV2, { recursive: true }); // 创建 v2 源目录。
-    await writeFile(path.join(mockAppV1, 'FlyNote.exe'), 'binary-v1', 'utf8'); // 写入 v1 模拟程序。
+    await writeFile(path.join(mockAppV1, 'flyNote.exe'), 'binary-v1', 'utf8'); // 写入 v1 模拟程序。
     await writeFile(path.join(mockAppV1, 'version.txt'), '1.0.0', 'utf8'); // 写入 v1 版本标识。
-    await writeFile(path.join(mockAppV2, 'FlyNote.exe'), 'binary-v2', 'utf8'); // 写入 v2 模拟程序。
+    await writeFile(path.join(mockAppV2, 'flyNote.exe'), 'binary-v2', 'utf8'); // 写入 v2 模拟程序。
     await writeFile(path.join(mockAppV2, 'version.txt'), '2.0.0', 'utf8'); // 写入 v2 版本标识。
 
     const machineAPortable = path.join(tempRoot, 'machine-a', 'LarkPortable'); // 机器 A 便携根目录。
@@ -218,7 +218,7 @@ test('T02 端到端验证：仅替换 app/ 升级与整目录跨机器复制后�
       version: '1.0.0', // 版本号 1.0.0。
     });
 
-    const machineAExe = path.join(machineAPortable, 'app', 'FlyNote.exe'); // 机器 A 主程序路径。
+    const machineAExe = path.join(machineAPortable, 'app', 'flyNote.exe'); // 机器 A 主程序路径。
     const layoutA = portablePaths.resolvePortableLayout(machineAExe, {}); // 解析机器 A 布局。
     portablePaths.ensurePortableDirectories(layoutA); // 确保目录存在。
 
@@ -300,7 +300,7 @@ test('T02 端到端验证：仅替换 app/ 升级与整目录跨机器复制后�
     await cp(machineAPortable, machineBPortable, { recursive: true }); // 完整复制整个便携目录。
     await rm(machineAPortable, { recursive: true, force: true }); // 删除机器 A 原目录，验证零路径残留依赖。
 
-    const machineBExe = path.join(machineBPortable, 'app', 'FlyNote.exe'); // 机器 B 主程序路径。
+    const machineBExe = path.join(machineBPortable, 'app', 'flyNote.exe'); // 机器 B 主程序路径。
     const layoutB = portablePaths.resolvePortableLayout(machineBExe, {}); // 在机器 B 解析目录布局。
     assert.equal(layoutB.portableRoot, machineBPortable); // 确认新根目录指向机器 B。
 

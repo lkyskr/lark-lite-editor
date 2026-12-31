@@ -208,7 +208,7 @@ function setupSystemTray() {
     return; // 保持单托盘图标。
   }
   appTray = new Tray(appIcon || loadAppIcon()); // 使用应用图标初始化系统托盘。
-  appTray.setToolTip('飞笺 · FlyNote（后台运行中）'); // 设置悬停提示文案。
+  appTray.setToolTip('flyNote飞笺（后台运行中）'); // 设置悬停提示文案。
 
   const trayMenu = Menu.buildFromTemplate([ // 构造托盘右键菜单。
     {
@@ -283,7 +283,7 @@ async function startDesktop() {
     }
     const applicationOrigin = `http://127.0.0.1:${servicePortOrDefault()}`; // 唯一允许的应用页面来源。
     mainWindow = new BrowserWindow({ // 创建原生编辑窗口。
-      title: '飞笺 · FlyNote', // 初始原生窗口标题。
+      title: 'flyNote飞笺', // 初始原生窗口标题。
       width: 1280, // 初始宽度，单位为逻辑像素。
       height: 840, // 初始高度，单位为逻辑像素。
       icon: appIcon && !appIcon.isEmpty() ? appIcon : undefined, // 设置窗口任务栏图标。
@@ -342,7 +342,7 @@ async function startDesktop() {
         hasShownTrayHint = true; // 后续关窗不再重复弹出气泡。
         showWindowsTrayNotification( // 复用统一的 Windows 托盘系统通知通道。
           {
-            title: '飞笺 · FlyNote 已最小化到托盘', // 提示标题。
+            title: 'flyNote飞笺 已最小化到托盘', // 提示标题。
             body: '任务到期将继续通过 Windows 系统通知提醒，右键托盘图标可彻底退出。', // 提示正文。
           },
           null, // 此提示不关联具体任务。

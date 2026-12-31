@@ -28,6 +28,6 @@ await writeFile(path.join(outputDirectory, 'package.json'), JSON.stringify({ // 
   name: 'flynote-desktop', // 稳定的内部应用名称。
   version: packageInfo.version, // 与仓库发布版本保持一致。
   main: 'main.cjs', // Electron 原生启动入口。
-  description: '飞笺 · FlyNote 本地优先轻量级办公套件', // Windows 程序描述。
-  author: 'FlyNote', // 分发元数据，不含个人信息。
+  description: 'flyNote飞笺 本地优先轻量级办公套件', // Windows 程序描述。
+  author: 'flyNote', // 分发元数据，不含个人信息。
 }, null, 2)); // 使用双空格缩进便于检查构建结果。
