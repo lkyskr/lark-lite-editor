@@ -336,7 +336,7 @@ export function sendConversationMessage(
     }
     const self = getLanSettings(); // 读取本机身份。
     const peerDeviceId = convRow.peer_device_id ? String(convRow.peer_device_id) : null; // 读取对端设备 ID。
-    let status: LanMessageStatus = 'delivered'; // 默认助手或在线直达。
+    let status: LanMessageStatus = peerDeviceId && kind !== 'file' ? 'pending' : 'delivered'; // 私聊等待对端回执，文件卡片由传输队列独立跟踪。
     if (peerDeviceId) { // 私聊检查对端是否离线，离线时标记等待上线（LAN-05）。
       const peerRow = db.prepare('SELECT status FROM lan_devices WHERE device_id = ?').get(peerDeviceId) as { status?: string } | undefined; // 查询对端状态。
       if (peerRow?.status === 'offline') { // 对端离线则留在本机待补发。
@@ -564,8 +564,21 @@ export function searchLanMessages(params: {
 export function flushWaitingMessagesForDevice(peerDeviceId: string): number {
   const db = getDb(); // 获取连接。
   const convId = `dm:${peerDeviceId}`; // 定位私聊会话。
-  const res = db.prepare( // 将等待上线消息推进为已送达。
-    "UPDATE lan_messages SET status = 'delivered' WHERE conversation_id = ? AND status = 'waiting_online'",
+  const res = db.prepare( // 上线仅恢复排队，不能代替对端确认。
+    "UPDATE lan_messages SET status = 'pending' WHERE conversation_id = ? AND status = 'waiting_online'",
   ).run(convId);
   return Number(res.changes ?? 0); // 返回补发条数。
+}
+
+/** 读取每个私聊最早一条待发消息，返回按会话隔离的队列头，数据库异常交调度层处理。 */
+export function pendingDirectMessages(): LanMessage[] {
+  const rows = getDb().prepare( // rows 为未被删除且仍待确认的本机消息。
+    "SELECT * FROM lan_messages WHERE is_self=1 AND deleted_local=0 AND status='pending' AND kind!='file' GROUP BY conversation_id HAVING seq=MIN(seq)",
+  ).all(); // 每轮每个设备只发送最早一条，避免同会话乱序。
+  return rows.map(mapMessageRow); // 复用元数据解析逻辑。
+}
+
+/** id 为对端已持久化的消息号，仅更新仍在排队的记录，无返回值，数据库异常向上传递。 */
+export function acknowledgeDirectMessage(id: string): void {
+  getDb().prepare("UPDATE lan_messages SET status='delivered' WHERE id=? AND status='pending'").run(id); // 不覆盖已撤回的消息。
 }

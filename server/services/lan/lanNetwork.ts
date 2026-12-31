@@ -1,3 +1,4 @@
+import { peerPort, startPeerService, stopPeerService } from './lanPeer'; // 独立接收服务与发现服务共享生命周期。
 /** 局域网网卡枚举与基于 node:dgram 的 UDP 设备发现引擎（SET-02 / LAN-05）。 */
 import dgram, { type Socket } from 'node:dgram'; // 引入原生 UDP 套接字实现局域网广播与单播响应。
 import os from 'node:os'; // 引入系统网卡与主机信息读取工具。
@@ -5,7 +6,7 @@ import type { LanDiagnosticsResInfo, LanNetworkInterface, LanOnlineStatus } from
 import { log } from '../../logger'; // 引入脱敏日志记录器。
 import { getLanSettings, listLanDevices, markStaleDevicesOffline, upsertDiscoveredDevice } from './lanStore'; // 引入设置与设备存储。
 import { flushWaitingMessagesForDevice } from './lanMessages'; // 对端重新上线时解除离线等待消息标记（LAN-05）。
-import { resumeTransfersForOnlinePeer } from './lanTransfers'; // 对端重新上线时恢复等待上线的文件传输任务（FILE-07）。
+import { freezeTransfersForOfflinePeer, resumeTransfersForOnlinePeer } from './lanTransfers'; // 对端重新上线时恢复等待上线的文件传输任务（FILE-07）。
 
 /** 局域网发现协议版本号。 */
 const DISCOVERY_PROTOCOL_VERSION = 1; // 协议版本，用于兼容升级。
@@ -131,7 +132,7 @@ function buildDiscoveryPacket(type: 'discover' | 'announce'): Buffer {
     department: settings.department, // 所属部门。
     hostname: os.hostname(), // 主机名。
     appVersion: '1.0.0', // 当前应用版本。
-    port: Number(process.env.API_PORT || 3001), // 服务端口。
+    port: peerPort, // 服务端口。
     status: settings.status, // 当前状态。
   };
   return Buffer.from(JSON.stringify(payload), 'utf8'); // 转为 UDP 发送缓冲。
@@ -142,7 +143,7 @@ function buildDiscoveryPacket(type: 'discover' | 'announce'): Buffer {
  * @returns 本次扫描后的设备总数与在线数。
  */
 export function triggerLanScan(): { totalDevices: number; onlineDevices: number } {
-  markStaleDevicesOffline(DEVICE_OFFLINE_TIMEOUT_MS); // 先将长期未响应设备转为离线。
+  expirePeers(); // 先将长期未响应设备转为离线。
   const settings = getLanSettings(); // 读取当前配置。
   if (udpSocket && udpBound && settings.status !== 'invisible') { // 隐身状态不主动对外公布在线信息。
     const activeIf = resolveActiveInterface(settings.selectedInterface); // 解析目标网卡。
@@ -165,6 +166,7 @@ export function startLanDiscovery(): void {
   if (udpSocket) { // 避免重复启动。
     return; // 已在运行。
   }
+  startPeerService(resolveActiveInterface(getLanSettings().selectedInterface).address); // 限于本机所选网卡。
   const socket = dgram.createSocket({ type: 'udp4', reuseAddr: true }); // 创建可复用地址的 IPv4 UDP 套接字。
   udpSocket = socket; // 保存句柄。
 
@@ -232,7 +234,7 @@ export function startLanDiscovery(): void {
       if (latest.autoDiscover) { // 仅开启自动发现时定期扫描。
         triggerLanScan(); // 执行周期扫描。
       } else { // 未开启自动发现时仍清理超时离线设备。
-        markStaleDevicesOffline(DEVICE_OFFLINE_TIMEOUT_MS); // 更新离线状态。
+        expirePeers(); // 更新离线状态。
       }
     }, intervalMs);
   });
@@ -242,6 +244,7 @@ export function startLanDiscovery(): void {
  * 停止 UDP 局域网设备发现服务并释放定时器与套接字。
  */
 export function stopLanDiscovery(): void {
+  stopPeerService(); // 同步释放独立收件服务。
   if (scanTimer !== null) { // 清理扫描定时器。
     clearInterval(scanTimer); // 停止周期回调。
     scanTimer = null; // 置空句柄。
@@ -277,4 +280,15 @@ export function getLanDiagnostics(): LanDiagnosticsResInfo {
     onlineDevices, // 在线设备数。
     checkedAt: Date.now(), // 诊断时间戳。
   };
+}
+
+/** 无参更新超时设备并冻结对应传输，不改变手动暂停任务，数据库异常交上层处理。 */
+function expirePeers(): void {
+  if (markStaleDevicesOffline(DEVICE_OFFLINE_TIMEOUT_MS)) { // 仅设备刚离线时执行。
+    for (const device of listLanDevices()) { // device 为清理后的通讯录记录。
+      if (device.status === 'offline') { // 只冻结离线对端。
+        freezeTransfersForOfflinePeer(device.deviceId); // 保留断点。
+      }
+    }
+  }
 }

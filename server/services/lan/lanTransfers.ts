@@ -11,7 +11,7 @@ import type {
   LanTransferStatus,
 } from '../../../src/types/lan'; // 引入共享传输类型。
 import { getLanSettings, LanValidationError } from './lanStore'; // 读取默认保存目录与校验异常。
-import { sendConversationMessage } from './lanMessages'; // 同步在聊天中生成文件卡片消息（E2E-04）。
+import { receivePeerMessage, sendConversationMessage } from './lanMessages'; // 同步在聊天中生成文件卡片消息（E2E-04）。
 
 /** 允许的传输状态集合。 */
 const VALID_STATUS_SET = new Set<LanTransferStatus>([
@@ -141,9 +141,10 @@ export function getLanTransferById(id: string): LanFileTransfer | null {
 /**
  * 创建一个文件或文件夹传输任务，并同步在对应会话中插入共享同一 transferId 的文件消息卡片（FILE-01 / FILE-02 / E2E-04）。
  * @param params 创建参数。
+ * @param incomingId 由接收端从发送设备和任务编号生成的幂等编号，仅供内部接收流程使用。
  * @returns 新建的文件传输任务对象。
  */
-export function createLanTransfer(params: CreateLanTransferReqParams): LanFileTransfer {
+export function createLanTransfer(params: CreateLanTransferReqParams, incomingId?: string): LanFileTransfer {
   const name = String(params.name ?? '').trim(); // 清洗名称。
   if (!name) { // 拦截空文件名。
     throw new LanValidationError('文件或文件夹名称不能为空'); // 抛出 400。
@@ -158,7 +159,7 @@ export function createLanTransfer(params: CreateLanTransferReqParams): LanFileTr
 
   const settings = getLanSettings(); // 读取默认保存目录。
   const defaultSavePath = path.join(settings.saveDir, name); // 拼接默认保存位置。
-  const id = `xfer_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`; // 生成唯一任务 ID。
+  const id = incomingId ?? `xfer_${Date.now().toString(36)}_${crypto.randomUUID().slice(0, 8)}`; // 生成唯一任务 ID。
 
   const created = runInTransaction((db) => { // 原子插入传输任务。
     let initialStatus: LanTransferStatus = direction === 'receive' ? 'pending_accept' : 'transferring'; // 接收端先待确认，发送端直接进入传输中。
@@ -169,10 +170,7 @@ export function createLanTransfer(params: CreateLanTransferReqParams): LanFileTr
       }
     }
     const now = Date.now(); // 当前时间。
-    const transferredBytes = params.conversationId === 'assistant:self' && direction === 'send' ? totalBytes : 0; // 发给本机助手立即完成。
-    if (params.conversationId === 'assistant:self' && direction === 'send') { // 助手文件直接完成。
-      initialStatus = 'completed'; // 标记完成。
-    }
+    const transferredBytes = 0; // 含助手在内，必须实际保存字节后才能完成。
     db.prepare( // 写入任务记录。
       `INSERT INTO lan_transfers
        (id, conversation_id, peer_device_id, peer_name, direction, is_folder, name, total_bytes, transferred_bytes, status, save_path, manifest_json, error_message, favorited, created_at, updated_at)
@@ -198,6 +196,18 @@ export function createLanTransfer(params: CreateLanTransferReqParams): LanFileTr
   });
 
   // 在对应会话中写入关联同一 transferId 的文件卡片消息（E2E-04）。
+  if (direction === 'receive' && params.peerDeviceId) { // 收件卡必须由对方发出。
+    receivePeerMessage({ // 写入私聊并更新未读数。
+      id: 'card_' + id, // 卡片编号与任务一一对应。
+      conversationId: params.conversationId, // 收件人本机私聊。
+      senderDeviceId: params.peerDeviceId, // 从已发现设备获取身份。
+      senderName: created.peerName, // 使用本机通讯录名称。
+      kind: 'file', // 渲染文件卡片。
+      content: name, // 摘要展示文件名。
+      meta: { transferId: id }, // 关联本机接收队列。
+    });
+    return created; // 避免重复写入本人消息。
+  }
   sendConversationMessage(params.conversationId, {
     kind: 'file', // 文件卡片类型。
     content: name, // 卡片展示文件名。
@@ -208,7 +218,7 @@ export function createLanTransfer(params: CreateLanTransferReqParams): LanFileTr
 }
 
 /**
- * 执行传输任务状态机动作（接收/另存为/拒绝/暂停/继续/取消/重试/推进进度/模拟失败 FILE-03 ~ FILE-07）。
+ * 执行传输任务状态机动作（接收/另存为/拒绝/暂停/继续/取消/重试/推进进度/失败 FILE-03 ~ FILE-07）。
  * @param id 任务编号。
  * @param action 目标动作名称。
  * @param options 附加参数（如另存为路径、进度增量字节、失败原因）。

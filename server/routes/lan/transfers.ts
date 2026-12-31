@@ -1,3 +1,4 @@
+import { stageSource } from '../../services/lan/lanFileStorage'; // 真实文件内容单独流式暂存。
 /** 局域网文件直传任务 HTTP 路由（阶段 D）。 */
 import { Router, type Request, type Response } from 'express'; // Express 路由容器。
 import { log } from '../../logger'; // 脱敏日志记录器。
@@ -60,8 +61,8 @@ lanTransfersRouter.post('/api/lan/transfers/:id/action', (req: Request, res: Res
       transferredBytes?: number;
       errorMessage?: string;
     };
-    if (!body.action) { // 校验必填动作。
-      res.status(400).json({ error: '缺少传输操作类型' }); // 返回 400。
+    if (!body.action || body.action === 'progress' || body.action === 'fail') { // 校验必填动作。
+      res.status(400).json({ error: '不允许的传输操作' }); // 返回 400。
       return; // 终止。
     }
     const transfer = applyTransferAction(id, body.action, {
@@ -77,5 +78,19 @@ lanTransfersRouter.post('/api/lan/transfers/:id/action', (req: Request, res: Res
     }
     log('error', '更新文件传输状态失败', err); // 记录脱敏日志。
     res.status(500).json({ error: '更新文件传输状态失败' }); // 返回 500。
+  }
+});
+
+/** req 携带用户选择的文件流与任务号，res 返回上传后的真实状态。失败时不泄露磁盘路径。 */
+lanTransfersRouter.post('/api/lan/transfers/:id/source', async (req, res) => {
+  try {
+    if (!req.is('application/octet-stream')) { // 防止表单或已解析的 JSON 被当作文件。
+      res.sendStatus(415); // 仅允许二进制流。
+      return; // 拒绝错误请求。
+    }
+    const transfer = await stageSource(String(req.params.id), req); // 等待完整暂存。
+    res.json({ transfer }); // 更新本机状态。
+  } catch { // 上传中断或空间不足。
+    res.status(400).json({ error: '文件暂存失败，请检查文件与可用空间' }); // 返回可读错误。
   }
 });
