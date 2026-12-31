@@ -145,10 +145,10 @@ class TestBackendController { // 定义后端进程控制器类
   } // 请求方法结束
 
   /**
-   * 清理临时数据目录
+   * 清理临时数据目录（Windows 下子进程退出后文件句柄释放偶有短暂延迟，启用重试避免偶发 EPERM）
    */
   public cleanup(): void { // 定义清理方法
-    fs.rmSync(this.dataDir, { recursive: true, force: true }); // 递归删除临时目录
+    fs.rmSync(this.dataDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }); // 带重试递归删除临时目录
   } // 清理方法结束
 } // 后端进程控制器类结束
 

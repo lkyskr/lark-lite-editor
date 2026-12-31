@@ -358,6 +358,6 @@ test('T02 端到端验证：仅替换 app/ 升级与整目录跨机器复制后�
     if (activeStop) { // 若中途断言失败仍有运行子进程，先停止释放文件锁。
       await activeStop(); // 关闭子进程。
     }
-    await rm(tempRoot, { recursive: true, force: true }); // 清理隔离测试目录。
+    await rm(tempRoot, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 }); // 带重试清理隔离测试目录，避免 Windows 句柄短暂延迟释放导致 EBUSY。
   }
 });
