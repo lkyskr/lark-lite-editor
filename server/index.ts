@@ -63,6 +63,11 @@ export async function startServer(): Promise<Server> { // 无参数；初始化�
     process.exitCode = 1; // 通知启动方服务异常。
   });
 
+  server.once('close', () => { // 桌面宿主或验证脚本主动关闭 HTTP 服务时同步释放后台定时任务与局域网监听。
+    clearInterval(timer); // 停止后台备份定时器。
+    stopLanDiscovery(); // 关闭 UDP 发现、对端接收服务及投递队列定时器。
+  });
+
   const shutdown = (signal: string): void => { // 定义优雅关闭函数（D06）
     clearInterval(timer); // 在数据库关闭前停止新任务。
     stopLanDiscovery(); // 关闭局域网 UDP 发现监听与定时器。
