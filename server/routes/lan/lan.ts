@@ -31,16 +31,21 @@ lanRouter.post('/api/lan/folder-picker', (req: Request, res: Response) => {
     res.status(400).json({ error: '请使用桌面客户端选择本机文件夹' }); // 提供支持的操作方式。
     return; // 避免调用不存在的系统工具。
   }
-  const picker = [ // 固定脚本仅负责打开原生目录选择框，所选内容只通过标准输出返回。
+  const picker = [ // 固定脚本仅负责打开置顶原生目录选择框，所选内容只通过标准输出返回。
     'Add-Type -AssemblyName System.Windows.Forms', // 加载系统自带目录对话框。
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8', // 中文目录使用统一编码。
+    '$owner = New-Object System.Windows.Forms.Form', // 创建不可见置顶宿主窗体，防止对话框被浏览器遮挡在后台。
+    '$owner.TopMost = $true', // 强制对话框位于前台可见。
     '$picker = New-Object System.Windows.Forms.FolderBrowserDialog', // 创建本次选择器。
-    'try { if ($picker.ShowDialog() -eq "OK") { [Console]::Write($picker.SelectedPath) } } finally { $picker.Dispose() }', // 确认时输出路径并释放对话框。
+    '$picker.Description = "请选择文件默认接收目录"', // 提供清晰中文引导文案。
+    'try { if ($picker.ShowDialog($owner) -eq "OK") { [Console]::Write($picker.SelectedPath) } } finally { $picker.Dispose(); $owner.Dispose() }', // 确认时输出路径并释放窗体资源。
   ].join('; '); // 各条固定命令按顺序运行。
-  // error 为系统异常，stdout 为本机用户所选目录，回调只发送一次响应。
-  execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', picker], { windowsHide: true }, (error, stdout) => {
-    if (error) { // 系统组件不可用时明确报错。
-      res.status(500).json({ error: '无法打开系统文件夹选择器' }); // 不暴露系统内部命令。
+  // error 为系统异常或超时，stdout 为本机用户所选目录，回调只发送一次响应。
+  execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', picker], { windowsHide: true, timeout: 120000 }, (error, stdout) => {
+    if (error) { // 区分超时与系统组件异常并记录脱敏日志。
+      log('warn', '打开系统文件夹选择器失败', error); // 脱敏记录原因。
+      const timedOut = Boolean((error as { killed?: boolean }).killed); // 判断是否因等待超时被系统终止。
+      res.status(timedOut ? 408 : 500).json({ error: timedOut ? '文件夹选择超时，请重试' : '无法打开系统文件夹选择器' }); // 不暴露内部命令细节。
       return; // 不再返回路径。
     }
     res.json({ folder: stdout.trim() }); // 取消时返回空字符串。
