@@ -4,6 +4,7 @@ import path from 'node:path'; // 组装本机路径。
 import { pipeline } from 'node:stream/promises'; // 等待字节流写入结束。
 import type { Readable } from 'node:stream'; // 请求正文只需可读流能力。
 import { getActiveDbPaths, getDb } from '../../db/connection'; // 使用隔离库对应的数据目录。
+import { getLanSettings } from './lanStore'; // 读取本机同名文件冲突策略配置。
 import { applyTransferAction, getLanTransferById } from './lanTransfers'; // 复用进度与失败状态。
 import type { LanFileTransfer } from '../../../src/types/lan'; // 文件与目录任务契约。
 
@@ -40,10 +41,27 @@ export async function finishFile(task: LanFileTransfer): Promise<void> {
     }
     const requested = path.resolve(task.savePath); // 由本机接收设置或另存为指定。
     fs.mkdirSync(path.dirname(requested), { recursive: true }); // 创建本机指定的接收目录。
+    const sameNamePolicy = getLanSettings().sameNamePolicy; // 读取用户配置的同名冲突策略（rename/overwrite/ask）。
     const parsed = path.parse(requested); // 保留扩展名供重名时改名。
     let target = requested; // 默认使用选定位置。
-    for (let index = 1; fs.existsSync(target); index += 1) { // index 是避免覆盖已有文件的递增序号。
-      target = path.join(parsed.dir, parsed.name + ' (' + index + ')' + parsed.ext); // 默认不破坏已有数据。
+    if (fs.existsSync(target)) { // 仅在目标路径已存在时按策略分流处理。
+      if (sameNamePolicy === 'ask') { // 「每次询问」策略下禁止静默覆盖或擅自改名，保留暂存并提示另存为。
+        applyTransferAction(task.id, 'fail', { errorMessage: '目标位置已存在同名文件，请使用「另存为」选择其他路径' }); // 标记冲突原因。
+        return; // 保留暂存文件，等待用户另存为或切换策略。
+      }
+      if (sameNamePolicy === 'rename') { // 「自动重命名」策略：递增序号寻找首个空闲路径。
+        for (let index = 1; fs.existsSync(target); index += 1) { // index 是避免覆盖已有文件的递增序号。
+          target = path.join(parsed.dir, parsed.name + ' (' + index + ')' + parsed.ext); // 不破坏已有数据。
+        }
+      } else if (sameNamePolicy === 'overwrite') { // 「覆盖」策略：仅允许同类型覆盖，防止普通文件误删同名目录。
+        const stat = fs.statSync(target); // 检查已有目标类型。
+        if (!task.isFolder && stat.isDirectory()) { // 拦截单文件覆盖目录的危险操作。
+          throw new Error('目标路径是已有目录，无法直接覆盖'); // 保护用户目录。
+        }
+        if (task.isFolder) { // 文件夹覆盖前先清理旧目录。
+          fs.rmSync(target, { recursive: true, force: true }); // 清理旧同名目录以重新解包。
+        }
+      }
     }
     if (task.isFolder) { // 目录内每个成员从合并流的指定区间读取。
       fs.mkdirSync(target); // 独占新目录，拒绝合并进外部已有目录。
@@ -63,8 +81,10 @@ export async function finishFile(task: LanFileTransfer): Promise<void> {
         }
         offset += entry.sizeBytes; // 推进到下一文件。
       }
+    } else if (sameNamePolicy === 'overwrite') { // 覆盖模式下允许替换同名普通文件。
+      await fs.promises.copyFile(staged, target); // 覆盖写入目标文件。
     } else {
-      await fs.promises.copyFile(staged, target, fs.constants.COPYFILE_EXCL); // 独占写入避免覆盖用户文件。
+      await fs.promises.copyFile(staged, target, fs.constants.COPYFILE_EXCL); // 非覆盖模式强制独占写入。
     }
     getDb().prepare('UPDATE lan_transfers SET save_path=? WHERE id=?').run(target, task.id); // 保存最终真实位置。
     applyTransferAction(task.id, 'progress', { transferredBytes: task.totalBytes }); // 写入成功后才上报完成。
