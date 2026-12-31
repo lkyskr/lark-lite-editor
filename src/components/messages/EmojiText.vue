@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'; // 正文变化时重新拆分白名单图案。
-import { getEmojiUrl, splitEmojiSegments } from '@/features/lan/emojiCatalog'; // 仅使用随包资源，不执行消息中的 HTML。
+import { getEmojiToken, getEmojiUrl, splitEmojiSegments } from '@/features/lan/emojiCatalog'; // 仅使用随包资源，并以无前缀名称提供图片替代文本。
 
 const props = defineProps<{
   text: string; // 已经过行内格式分段的原始纯文本。
@@ -17,7 +17,7 @@ const segmentList = computed(() => splitEmojiSegments(props.text)); // 未知表
       v-if="segment.emoji"
       class="lan-inline-emoji"
       :src="getEmojiUrl(segment.emoji)"
-      :alt="segment.text"
+      :alt="getEmojiToken(segment.emoji)"
       :title="segment.emoji.name"
       :draggable="false"
       decoding="async"

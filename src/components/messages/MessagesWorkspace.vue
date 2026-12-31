@@ -32,7 +32,7 @@ import ActionButton from '@/components/common/ActionButton.vue'; // 公共按钮
 import EmojiPicker from '@/components/messages/EmojiPicker.vue'; // 独立表情面板拥有滚动分类和短期 DOM 监听。
 import EmojiText from '@/components/messages/EmojiText.vue'; // 正文只渲染本机白名单图案，不插入 HTML。
 import type { LanEmojiItem } from '@/types/emoji'; // 表情选择只接收随包元数据。
-import { getEmojiToken, loadCommonEmojiIds, recordEmojiUse } from '@/features/lan/emojiCatalog'; // 复用本地标记和本机常用统计。
+import { formatEmojiPreview, getEmojiToken, loadCommonEmojiIds, recordEmojiUse } from '@/features/lan/emojiCatalog'; // 复用会话预览格式、本地标记和本机常用统计。
 import FileSendDialog from '@/components/messages/FileSendDialog.vue'; // 文件与目录发送前的收件人确认卡片。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 公共右键上下文菜单。
 import { formatTransferStatusLabel, getTransferStatusTone, isWaitingPeerAccept, openTransferDirectory } from '@/features/lan/transferHelpers'; // 复用传输展示和真实目录定位。
@@ -662,7 +662,7 @@ const deviceMap = computed<Map<string, LanDevice>>(() => {
 const currentDraft = computed<string>({
   get() { // 读取当前激活会话的草稿。
     const id = props.activeConversation?.id; // 当前会话 ID。
-    return id ? (props.draftMap[id] ?? '') : ''; // 严格按会话隔离。
+    return id ? formatEmojiPreview(props.draftMap[id] ?? '') : ''; // 严格按会话隔离，并将历史草稿表情转为无前缀名称供编辑。
   },
   set(nextText: string) { // 写入当前激活会话草稿。
     const id = props.activeConversation?.id; // 当前会话 ID。
@@ -1193,7 +1193,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
               <span>{{ hit.conversationTitle }}</span>
               <small>{{ formatMsgTime(hit.message.createdAt) }}</small>
             </div>
-            <div class="lan-hit-preview">{{ hit.message.senderName }}：{{ hit.message.content }}</div>
+            <!-- 历史搜索结果沿用统一表情名称，兼容旧消息标记。 -->
+            <div class="lan-hit-preview">{{ hit.message.senderName }}：{{ formatEmojiPreview(hit.message.content) }}</div>
           </button>
         </div>
 
@@ -1228,7 +1229,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             </span>
             <span class="lan-conv-sub">
               <span v-if="draftMap[conv.id]?.trim()" class="lan-draft-tag">[草稿]</span>
-              <span class="lan-conv-preview">{{ draftMap[conv.id]?.trim() || conv.lastMessagePreview || '暂无消息' }}</span>
+              <!-- 会话摘要及草稿中的已知表情显示为 [名称]，隐藏来源前缀且保留原始消息数据。 -->
+              <span class="lan-conv-preview">{{ formatEmojiPreview(draftMap[conv.id]?.trim() || conv.lastMessagePreview || '暂无消息') }}</span>
               <BellOff v-if="conv.muted" :size="12" class="lan-conv-mute-icon" />
             </span>
           </span>
@@ -1374,7 +1376,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                 </div>
                 <div class="lan-bubble">
                   <div v-if="msg.meta.replyTo" class="lan-reply-quote">
-                    <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ msg.meta.replyTo.preview }}
+                    <!-- 引用旧消息时隐藏历史表情来源前缀。 -->
+                    <strong>{{ msg.meta.replyTo.senderName }}</strong>：{{ formatEmojiPreview(msg.meta.replyTo.preview) }}
                   </div>
                   <!-- 文件消息卡片：与文件中心共用同一 transferId 实时同步中文状态、进度条与操作（E2E-04） -->
                   <div v-if="msg.kind === 'file' && msg.meta.transferId && transferMap[msg.meta.transferId]" class="lan-file-card">
@@ -1488,7 +1491,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   <div v-else-if="msg.kind === 'merged' && msg.meta.mergedItems" class="lan-file-card">
                     <strong>{{ msg.content }}</strong>
                     <div v-for="(entry, idx) in msg.meta.mergedItems" :key="idx" class="lan-file-card-sub">
-                      {{ entry.senderName }}：{{ entry.preview }}
+                      <!-- 合并转发中的历史摘要同样只显示表情名称。 -->
+                      {{ entry.senderName }}：{{ formatEmojiPreview(entry.preview) }}
                     </div>
                   </div>
                   <!-- 普通文本/广播/震动消息（IN-05 安全行内渲染，不执行外部 HTML） -->
@@ -1600,7 +1604,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
             <button type="button" class="lan-tool-chip" @click="applyComposerFormat('[链接](', ')', 'https://example.com')">链接</button>
           </div>
           <div v-if="replyingTo" class="lan-reply-bar">
-            <span class="lan-reply-bar-text">回复 {{ replyingTo.senderName }}：{{ replyingTo.preview }}</span>
+            <!-- 输入区引用预览与会话摘要使用相同的无前缀格式。 -->
+            <span class="lan-reply-bar-text">回复 {{ replyingTo.senderName }}：{{ formatEmojiPreview(replyingTo.preview) }}</span>
             <button type="button" class="lan-reply-close" aria-label="取消引用" @click="replyingTo = null">
               <X :size="13" />
             </button>

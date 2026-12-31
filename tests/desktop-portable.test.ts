@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'; // 引入严格断言工具。
 import { spawn, type ChildProcess } from 'node:child_process'; // 启动独立隔离后端子进程验证跨路径运行。
 import fs from 'node:fs'; // 同步文件存在性与目录检查。
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'; // 异步创建临时目录、复制便携包与读写测试文件。
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'; // 异步创建资料及临时目录、复制便携包与读写测试文件。
 import { createRequire } from 'node:module'; // 从 ESM 测试文件加载 CommonJS 便携路径模块。
 import net from 'node:net'; // 分配本机临时空闲端口避免端口冲突。
 import os from 'node:os'; // 获取系统临时目录隔离测试数据。
@@ -195,6 +195,31 @@ test('T02 便携包组装：生成 app/ 同级独立目录并拦截混入用户�
     );
   } finally { // 清理临时目录。
     await rm(tempRoot, { recursive: true, force: true }); // 删除测试目录。
+  }
+});
+
+/** 无参数异步回调；验证重复组装替换程序、清理旧程序文件且保留四类用户资料。 */
+test('重复组装固定目录自动覆盖程序并保留用户资料', async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'portable-overwrite-')); // 隔离目录，避免接触真实用户资料。
+  const appSourceDir = path.join(tempRoot, 'source'); // 模拟新程序源目录。
+  const outputDir = path.join(tempRoot, 'portable'); // 两次构建共用的固定输出路径。
+  try { // 成功或失败都清理测试创建的目录。
+    await mkdir(appSourceDir, { recursive: true }); // 创建隔离程序源目录。
+    await writeFile(path.join(appSourceDir, 'flyNote.exe'), 'new-app'); // 新程序内容，用来验证覆盖结果。
+    await assemblePortableBundle({ appSourceDir, outputDir, version: '1.0.0' }); // 首次构建生成标准布局。
+    await writeFile(path.join(outputDir, 'app', 'obsolete.txt'), 'old-app'); // 模拟新版已移除的旧程序资源。
+    for (const directoryName of ['data', 'backups', 'userData', 'lan-test']) { // directoryName 为每类必须保留的资料目录名。
+      await mkdir(path.join(outputDir, directoryName), { recursive: true }); // 补齐隔离测试目录。
+      await writeFile(path.join(outputDir, directoryName, 'keep.txt'), directoryName); // 写入可核验的用户资料样本。
+    }
+    await assemblePortableBundle({ appSourceDir, outputDir, version: '1.0.1' }); // 原地重建，不要求用户迁移或删除资料。
+    assert.equal(await readFile(path.join(outputDir, 'app', 'flyNote.exe'), 'utf8'), 'new-app'); // 新程序写入固定路径。
+    assert.equal(fs.existsSync(path.join(outputDir, 'app', 'obsolete.txt')), false); // 旧程序资源被清理，避免新旧文件混用。
+    for (const directoryName of ['data', 'backups', 'userData', 'lan-test']) { // 逐类确认重复组装没有修改用户资料。
+      assert.equal(await readFile(path.join(outputDir, directoryName, 'keep.txt'), 'utf8'), directoryName); // 文件字节内容保持原样。
+    }
+  } finally {
+    await rm(tempRoot, { recursive: true, force: true }); // 只删除本测试创建的临时根目录。
   }
 });
 

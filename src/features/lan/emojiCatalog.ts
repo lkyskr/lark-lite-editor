@@ -8,7 +8,7 @@ export const FEISHU_EMOJI_LIST: readonly LanEmojiItem[] = catalog as LanEmojiIte
 const emojiById = new Map(FEISHU_EMOJI_LIST.map((emoji) => [emoji.id, emoji])); // 常用区与选择操作按编号查找。
 /** emoji 为索引项；返回名称及对应图案，不产生副作用。 */
 const emojiByName = new Map(FEISHU_EMOJI_LIST.map((emoji) => [emoji.name, emoji])); // 消息仅按已知名称解析，未知名称保持普通文字。
-const EMOJI_TOKEN_PATTERN = /\[飞书:([^\[\]\r\n]{1,40})\]/g; // 独立前缀避免误把普通方括号文本当作图片。
+const EMOJI_TOKEN_PATTERN = /\[(?:飞书:)?([^\[\]\r\n]{1,40})\]/g; // 新标记只含名称，同时兼容历史前缀；仍须通过名称白名单才能显示图片。
 const USAGE_STORAGE_KEY = 'lark_lite_feishu_emoji_usage_v1'; // 每个 A/B 源与桌面配置分别保存，不进入聊天数据库。
 const DEFAULT_COMMON_NAMES = [ // 首次打开沿用参考图的常用组合，不凭空新增资源。
   'OK', '捂脸', '笑哭', '了解', '看', '泣不成声', '流泪', '比心', '赞',
@@ -27,7 +27,14 @@ export function getEmojiUrl(emoji: LanEmojiItem): string {
 
 /** emoji 为可信图案；返回可在现有纯文本协议、草稿和历史中保存的稳定标记，无副作用。 */
 export function getEmojiToken(emoji: LanEmojiItem): string {
-  return `[飞书:${emoji.name}]`; // 对端缺少该资源时仍能显示可读文字，不插入 HTML。
+  return `[${emoji.name}]`; // 输入、草稿与新消息统一使用无来源前缀的可读名称，不插入 HTML。
+}
+
+/** text 为会话正文或草稿；返回隐藏已知表情来源前缀的纯文本预览，不修改存储或传输内容。 */
+export function formatEmojiPreview(text: string): string {
+  return splitEmojiSegments(text).map((segment) => // segment 为按原顺序解析的白名单表情或普通文本片段。
+    segment.emoji ? `[${segment.emoji.name}]` : segment.text, // 已知表情仅显示名称；普通文本与未知标记原样保留。
+  ).join(''); // 无分隔拼回预览，保留原有空格、换行及连续表情顺序。
 }
 
 /** text 为现有消息正文；返回仅含纯文本和本机白名单图案的片段，未知或恶意标记原样保留。 */
