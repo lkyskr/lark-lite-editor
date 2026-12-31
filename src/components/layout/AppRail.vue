@@ -15,8 +15,12 @@ import {
   BarChart3, // 我的任务统计图标
   X, // 悬浮关闭单条文档记录图标
   ArrowDown, // 批量关闭历史栏图标
+  CirclePlus, // 头像右侧圆圈加号入口。
+  Send, // 既有群发操作图标。
+  Megaphone, // 既有广播操作图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库
 import type { AppModuleKey } from '@/types/document'; // 引入一级应用模块联合类型（NAV-01）
+import type { LanCollabAction } from '@/types/lan'; // 加号菜单仅传递现有协作动作，不持有业务表单。
 
 /**
  * 一级应用栏历史区展示的已打开文档条目结构
@@ -46,11 +50,53 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
   (e: 'close-doc', docId: string): void; // 点击悬浮关闭按钮移除单条已打开文档
   (e: 'close-all-docs'): void; // 点击分隔线右侧“↓关闭”清空全部已打开文档记录
   (e: 'open-task-stats'): void; // 快捷打开我的任务统计仪表盘
+  (e: 'open-collab', action: LanCollabAction): void; // 由应用层切到消息并打开现有协作弹窗。
 }>(); // Emits 结束
 
 const TASK_STATS_HISTORY_KEY = 'lark_lite_task_stats_history_v1'; // 统计历史入口的本地显示偏好键，不涉及任务数据。
 const taskStatsHistoryVisible = ref(loadTaskStatsHistoryVisible()); // 访问统计后才显示快捷历史。
 const historyContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 一级栏历史项右键菜单状态。
+const createMenu = ref<{ x: number; y: number; trigger: HTMLElement } | null>(null); // 当前加号菜单锚点与关闭后焦点来源。
+const createMenuItemList: ContextMenuEntry[] = [ // 只迁移用户指定的三个既有功能。
+  {
+    id: 'create-group', // 建群入口稳定编号。
+    label: '创建群组', // 沿用截图中的创建群组文案。
+    icon: Users, // 左侧群组线性图标。
+    /** 无参数点击回调；请求现有建群弹窗，不创建默认群或自动发送。 */
+    onClick: () => {
+      emit('open-collab', 'create_group'); // 业务逻辑继续留在消息模块。
+    },
+  },
+  {
+    id: 'mass-send', // 群发入口编号。
+    label: '群发', // 保留现有功能名称。
+    icon: Send, // 群发线性图标。
+    /** 无参数点击回调；请求现有独立群发弹窗，不自动发送。 */
+    onClick: () => {
+      emit('open-collab', 'mass_send'); // 复用原收件人选择与提交路径。
+    },
+  },
+  {
+    id: 'broadcast', // 广播入口编号。
+    label: '广播', // 保留现有功能名称。
+    icon: Megaphone, // 广播线性图标。
+    /** 无参数点击回调；请求现有广播弹窗，不新增其他入口。 */
+    onClick: () => {
+      emit('open-collab', 'broadcast'); // 实际发送仍需用户确认。
+    },
+  },
+];
+
+/** event 为加号按钮点击；根据按钮视口位置开关菜单，并复用公共菜单的键盘、外点关闭和防溢出行为。 */
+function handleToggleCreateMenu(event: MouseEvent): void {
+  if (createMenu.value) { // 再次点击同一加号关闭菜单。
+    createMenu.value = null; // 卸载浮层并清理公共菜单监听。
+    return; // 不重新打开。
+  }
+  const trigger = event.currentTarget as HTMLElement; // 当前原生加号按钮，用于定位及返回焦点。
+  const rect = trigger.getBoundingClientRect(); // 在紧凑模式和宽栏模式下均按真实按钮定位。
+  createMenu.value = { x: rect.right + 8, y: rect.top, trigger }; // 向按钮右侧展开，接近屏幕边界时由公共菜单修正。
+}
 
 /** 读取统计历史入口偏好；浏览器存储不可用时沿用默认显示行为。 */
 function loadTaskStatsHistoryVisible(): boolean {
@@ -131,19 +177,30 @@ watch(() => props.isTaskStatsActive, (active) => {
 
 <template>
   <nav :class="['lark-app-rail', { 'is-compact': compact }]" aria-label="应用导航">
-    <button
-      v-if="profileName"
-      type="button"
-      class="rail-profile-chip"
-      :title="`${profileName}（点击进入个人设置）`"
-      @click="emit('select-module', 'settings')"
-    >
-      <span class="rail-profile-avatar">
-        {{ profileName.slice(0, 1) }}
-        <span :class="['rail-status-dot', `is-${profileStatus || 'online'}`]" />
-      </span>
-      <span v-if="!compact" class="rail-profile-name rail-ellipsis">{{ profileName }}</span>
-    </button>
+    <div v-if="profileName" class="rail-profile-header">
+      <button
+        type="button"
+        class="rail-profile-chip"
+        :title="`${profileName}（点击进入个人设置）`"
+        @click="emit('select-module', 'settings')"
+      >
+        <span class="rail-profile-avatar">
+          {{ profileName.slice(0, 1) }}
+          <span :class="['rail-status-dot', `is-${profileStatus || 'online'}`]" />
+        </span>
+      </button>
+      <!-- 与截图一致：只保留头像及其右侧的圆圈加号，不展示用户名字。 -->
+      <button
+        type="button"
+        class="rail-create-btn"
+        aria-label="新建与发送"
+        aria-haspopup="menu"
+        :aria-expanded="Boolean(createMenu)"
+        @click="handleToggleCreateMenu"
+      >
+        <CirclePlus :size="22" />
+      </button>
+    </div>
 
     <div class="rail-module-list">
       <button
@@ -323,6 +380,15 @@ watch(() => props.isTaskStatsActive, (active) => {
       </button>
     </div>
 
+    <ContextMenu
+      v-if="createMenu"
+      :x="createMenu.x"
+      :y="createMenu.y"
+      :items="createMenuItemList"
+      :return-focus="createMenu.trigger"
+      :toggle-trigger="true"
+      @close="createMenu = null"
+    />
     <ContextMenu
       v-if="historyContextMenu"
       :x="historyContextMenu.x"

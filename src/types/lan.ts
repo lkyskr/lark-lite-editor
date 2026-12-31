@@ -417,6 +417,9 @@ export interface BroadcastReqParams {
   content: string; // 广播正文。
 }
 
+/** 一级导航加号菜单可以发起的现有消息协作动作，不包含群管理或新增功能。 */
+export type LanCollabAction = 'create_group' | 'mass_send' | 'broadcast'; // 复用既有建群、群发和广播弹窗。
+
 /** 共享可见范围枚举（FILE-09）。 */
 export type LanShareScope = 'all' | 'starred' | 'selected'; // 全部同事 / 仅星标 / 指定设备。
 

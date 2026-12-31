@@ -244,13 +244,40 @@
 .lark-app-rail.is-compact .rail-item-close-btn:hover { /* 仅指针进入关闭热区时显示圆角底。 */
   background-color: var(--border-color); /* 使用随明暗主题切换的中性灰突出当前按钮。 */
 }
-.rail-profile-chip { /* 一级导航栏顶部的本机用户身份入口（SET-01） */
-  display: flex; /* 横向排布头像与姓名 */
+.rail-profile-header { /* 头像与圆圈加号同一行，姓名只作为头像提示保留。 */
+  display: flex; /* 横向排列头像及右侧入口。 */
+  align-items: center; /* 两个按钮垂直居中。 */
+  justify-content: space-between; /* 头像靠左，加号靠右。 */
+  gap: 4px; /* 窄栏中也保留最小间距。 */
+  margin-bottom: 24px; /* 延续身份区与模块列表的原有留白。 */
+}
+.rail-create-btn { /* 参考截图的无底色圆圈加号。 */
+  display: inline-flex; /* 让图标在按钮中居中。 */
+  align-items: center; /* 垂直居中。 */
+  justify-content: center; /* 水平居中。 */
+  width: 28px; /* 给圆圈图标保留点击热区。 */
+  height: 32px; /* 与头像区协调高度。 */
+  padding: 0; /* 不让浏览器默认内边距挤压图标。 */
+  flex-shrink: 0; /* 侧栏变窄时仍可点击。 */
+  border: none; /* 截图为图标按钮，无外框。 */
+  border-radius: 6px; /* 悬停底色圆角。 */
+  background: transparent; /* 默认显示侧栏原背景。 */
+  color: var(--text-secondary); /* 中性灰线条，适配明暗主题。 */
+  cursor: pointer; /* 明确可点击。 */
+}
+.rail-create-btn:hover,
+.rail-create-btn[aria-expanded='true'] { /* 打开时维持截图中的浅色高亮。 */
+  background: var(--bg-hover); /* 复用主题悬停底色。 */
+}
+.rail-create-btn:focus-visible { /* 键盘访问保留可见焦点。 */
+  outline: 2px solid var(--brand-primary); /* 品牌色焦点轮廓。 */
+}
+.rail-profile-chip { /* 一级导航栏顶部的头像设置入口（SET-01）。 */
+  display: flex; /* 头像作为独立设置入口。 */
   align-items: center; /* 垂直居中 */
-  gap: 8px; /* 头像与姓名间距 */
-  width: 100%; /* 占满导航栏宽度 */
+  gap: 8px; /* 保留头像内部图标间距。 */
+  width: auto; /* 姓名移除后只占头像宽度，给右侧加号留空间。 */
   padding: 6px 8px; /* 内边距 */
-  margin-bottom: 24px; /* 分开身份入口和主要导航。 */
   border: none; /* 无边框 */
   border-radius: 8px; /* 圆角 */
   background: transparent; /* 透明底 */
@@ -265,6 +292,13 @@
   justify-content: center; /* 水平居中 */
   padding: 6px 2px; /* 紧凑内边距 */
 }
+.lark-app-rail.is-compact .rail-profile-header { /* 紧凑模式仍保持头像与加号左右布局。 */
+  gap: 0; /* 两个入口完整放入六十八像素侧栏。 */
+}
+.lark-app-rail.is-compact .rail-profile-avatar { /* 紧凑模式略缩头像，避免加号溢出。 */
+  width: 30px; /* 为右侧二十八像素按钮留出位置。 */
+  height: 30px; /* 保持头像正圆。 */
+}
 .rail-profile-avatar { /* 本机用户首字头像 */
   position: relative; /* 作为在线状态点锚点 */
   width: 40px; /* 对齐原型头像直径。 */
@@ -278,11 +312,6 @@
   align-items: center; /* 垂直居中 */
   justify-content: center; /* 水平居中 */
   flex-shrink: 0; /* 禁止压缩 */
-}
-.rail-profile-name { /* 本机用户姓名 */
-  font-size: 13px; /* 常规字号 */
-  font-weight: 600; /* 半粗体 */
-  white-space: nowrap; /* 单行不换行 */
 }
 .rail-status-dot { /* 头像右下角在线状态指示点 */
   position: absolute; /* 绝对定位 */

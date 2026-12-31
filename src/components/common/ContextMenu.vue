@@ -25,6 +25,7 @@ const props = defineProps<{ // 声明组件接收的属性
   y: number; // 右键点击的视口 Y 坐标
   items: ContextMenuEntry[]; // 菜单条目数组
   returnFocus?: HTMLElement; // 键盘打开菜单时的触发元素，鼠标和编辑器菜单默认不转移焦点。
+  toggleTrigger?: boolean; // 仅加号菜单将来源按钮交给调用方切换，默认不改变其他菜单外点关闭。
 }>(); // Props 结束
 
 const emit = defineEmits<{ // 声明关闭事件
@@ -52,7 +53,8 @@ async function adjustPosition(): Promise<void> { // 定义边界修正函数
  * 监听外部点击以关闭右键菜单
  */
 function handlePointerDown(event: MouseEvent): void { // 定义外部点击检测函数
-  if (menuRef.value && !menuRef.value.contains(event.target as Node)) { // 点击在菜单外部
+  if (menuRef.value && !menuRef.value.contains(event.target as Node)
+    && !(props.toggleTrigger && props.returnFocus?.contains(event.target as Node))) { // 仅加号触发按钮自行开关，其他菜单照常外点关闭。
     emit('close'); // 通知关闭
   } // 判断结束
 } // 检测函数结束

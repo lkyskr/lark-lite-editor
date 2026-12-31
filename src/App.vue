@@ -20,6 +20,7 @@ import type {
   CreateLanShareReqParams,
   LanDevice,
   LanFileShare,
+  LanCollabAction, // 一级栏请求的现有消息协作动作。
   LanMessage,
   LanMessageSearchHit,
   MassSendReqParams,
@@ -137,6 +138,22 @@ async function handleAddManualLanDevice(
 // 局域网消息与会话状态管理器（阶段 C）。
 const lanMessages = useLanMessages(); // 初始化会话与消息管理 Hook。
 const nudgeMessageId = ref(''); // 已定位且待播放一次动画的实时震动编号，组件播放后立即消费。
+const pendingCollabAction = ref<LanCollabAction | null>(null); // 消息组件尚未挂载时保留一级栏操作，打开后立即消费。
+
+/** action 为加号菜单选择；先经过原有编辑器离开保护切到消息页，再交给消息组件打开原弹窗。 */
+async function handleOpenRailCollab(action: LanCollabAction): Promise<void> {
+  await handleSwitchAppModule('messages'); // 保存失败或冲突时沿用原导航阻断。
+  if (activeView.value === 'messages') { // 只有导航成功才发出业务请求。
+    pendingCollabAction.value = action; // 异步组件挂载后也能消费，不依赖固定延迟。
+  }
+}
+
+/** action 为消息组件已打开的操作；只清除对应请求，不覆盖更新的菜单选择。 */
+function handleRailCollabHandled(action: LanCollabAction): void {
+  if (pendingCollabAction.value === action) { // 确认消费的是当前请求。
+    pendingCollabAction.value = null; // 防止返回消息页时再次打开旧弹窗。
+  }
+}
 let latestNudgeMessageId = ''; // 最新实时提醒的处理令牌，隔离切页和网络请求期间的旧响应。
 let stopReceivedNudge: (() => void) | undefined; // 工作区拥有的桌面震动订阅，卸载时解绑。
 
@@ -1333,6 +1350,7 @@ onBeforeUnmount(() => {
       :profile-name="lanSettings?.displayName"
       :profile-status="lanSettings?.status"
       @select-module="handleSwitchAppModule"
+      @open-collab="handleOpenRailCollab"
       :theme="theme"
       @toggle-theme="handleToggleTheme"
       @toggle-compact="railCompact = !railCompact"
@@ -1440,6 +1458,8 @@ onBeforeUnmount(() => {
         :scroll-top-map="lanMessages.scrollTopMap.value"
         :highlight-message-id="lanMessages.highlightMessageId.value"
         :nudge-message-id="nudgeMessageId"
+        :collab-action="pendingCollabAction"
+        @collab-handled="handleRailCollabHandled"
         @nudge-handled="handleNudgeHandled"
         :device-list="lanDeviceList"
         :transfer-map="lanTransfers.transferMap.value"

@@ -14,7 +14,6 @@ import {
   Forward, // 转发消息图标（MSG-08）。
   Image as ImageIcon, // 图片与截图图标（IN-09）。
   Maximize2, // 展开长文输入框图标。
-  Megaphone, // 局域网广播图标（LAN-10）。
   Minimize2, // 收起长文输入框图标。
   Pin, // 置顶图标。
   Plus, // 附件菜单加号图标（IN-08）。
@@ -38,6 +37,7 @@ import type {
   BroadcastReqParams,
   CreateLanGroupReqParams,
   LanConversation,
+  LanCollabAction, // 一级栏可以请求的三种现有协作弹窗。
   LanDevice,
   LanFileTransfer,
   LanMessage,
@@ -84,10 +84,12 @@ const props = defineProps<{
   allowWindowNudge: boolean; // 是否允许窗口震动（SET-05 / MSG-13）。
   localIp: string; // 本机当前生效 IPv4（SET-02 联动）。
   sidebarOpen: boolean; // 独立会话侧栏展开态（NAV-02）。
+  collabAction?: LanCollabAction | null; // 一级栏发起的一次性弹窗请求，异步挂载也能消费。
 }>();
 
 /** 消息工作区向上派发的业务事件。 */
 const emit = defineEmits<{
+  (event: 'collab-handled', action: LanCollabAction): void; // 弹窗打开后清除请求，避免重新进入消息页时重播。
   (event: 'nudge-handled', id: string): void; // 通知工作区消费本次震动请求，防止页面重挂载重播。
   (event: 'select-conversation', id: string, highlightMsgId?: string): void; // 选中会话并可选定位消息。
   (event: 'update-draft', conversationId: string, text: string): void; // 更新会话独立草稿。
@@ -505,6 +507,14 @@ function openCollabModal(mode: 'create_group' | 'mass_send' | 'broadcast' | 'man
   collabAnnouncementInput.value = '';
   collabSelectedIds.value = mode === 'broadcast' ? onlineDeviceList.value.map((d) => d.deviceId) : []; // 广播默认锁定全部在线/忙碌设备。
 }
+
+/** action 为一级栏选择的现有协作操作；打开原弹窗并确认消费，无请求时不改变页面。 */
+watch(() => props.collabAction, (action) => {
+  if (action) { // 包括异步消息组件首次挂载时的待处理请求。
+    openCollabModal(action); // 复用原联系人选择、校验和确认提交入口。
+    emit('collab-handled', action); // 父级立即消费，不随下次挂载保留。
+  }
+}, { immediate: true });
 
 /** 切换多选框勾选某位同事（LAN-06）。 */
 function toggleCollabSelect(deviceId: string): void {
@@ -1056,18 +1066,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
       <div class="lan-conv-top">
         <div class="lan-conv-title-row">
           <h2 class="lan-conv-title">消息</h2>
-          <div class="lan-conv-quick-btns">
-            <button type="button" class="lan-tool-chip" title="新建群聊" @click="openCollabModal('create_group')">
-              <Users :size="12" />
-              <span>建群</span>
-            </button>
-            <button type="button" class="lan-tool-chip" title="独立群发" @click="openCollabModal('mass_send')">
-              <span>群发</span>
-            </button>
-            <button type="button" class="lan-tool-chip" title="局域网广播" @click="openCollabModal('broadcast')">
-              <Megaphone :size="12" />
-            </button>
-          </div>
         </div>
         <div class="lan-conv-ip-row">本机 IP：{{ localIp }}</div>
         <div class="lan-search-box">
