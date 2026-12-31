@@ -39,7 +39,9 @@ export function useLanWorkbench() {
   const deviceList = ref<LanDevice[]>([]); // 按星标、在线与活跃时间排序。
 
   // 是否正在保存设置。
-  const settingsSaving = ref(false); // 防止表单重复提交。
+  const settingsSaving = ref(false); // 任一设置请求正在持久化时为真。
+  let settingsSaveQueue = Promise.resolve(true); // 跨设置页面生命周期串行提交，后续修改不会因忙碌而丢弃。
+  let settingsSaveCount = 0; // 尚未结束的设置请求数量，包含等待队列，供全局离开保护使用。
 
   // 是否正在执行局域网扫描。
   const scanLoading = ref(false); // 扫描按钮加载态。
@@ -89,21 +91,27 @@ export function useLanWorkbench() {
    * @param patch 待保存的配置补丁。
    * @returns 保存是否成功。
    */
-  async function saveLanSettings(patch: UpdateLanSettingsReqParams): Promise<boolean> {
-    if (settingsSaving.value) { // 防重复提交。
-      return false; // 忽略重入。
-    }
-    settingsSaving.value = true; // 开启保存加载态。
+  function saveLanSettings(patch: UpdateLanSettingsReqParams): Promise<boolean> {
+    const snapshot = { ...patch }; // 固定本次补丁，调用方后续编辑不改变排队内容。
+    settingsSaveCount += 1; // 调用时立即登记，避免排队微任务尚未启动就关闭窗口。
+    settingsSaving.value = true; // 队列中还有请求即属于尚未保存完成。
+    /** 无参数队列回调；前一请求结束后保存本次快照，返回是否持久化成功。 */
+    settingsSaveQueue = settingsSaveQueue.then(() => persistLanSettings(snapshot)); // 成败均返回布尔值，失败不阻断下一请求。
+    return settingsSaveQueue; // 调用方可以等待自身修改实际完成。
+  }
+
+  /** patch 为排队后的独立设置补丁；返回成功标记，更新全局设置和加载态，失败保留旧配置并提示。 */
+  async function persistLanSettings(patch: UpdateLanSettingsReqParams): Promise<boolean> {
     try { // 调用后端校验并持久化。
       const saved = await updateLanSettingsApi(patch); // 写入 SQLite。
       lanSettings.value = saved; // 同步最新配置。
-      showMessage('设置已保存', 'success'); // 展示保存成功反馈。
       return true; // 返回成功标记。
     } catch (err) { // 校验失败或网络异常提示一次明确原因。
       showMessage(err instanceof Error ? err.message : '保存设置失败', 'error'); // 展示可读原因。
       return false; // 返回失败标记，调用方据此保留原值或表单。
     } finally { // 释放保存态。
-      settingsSaving.value = false; // 关闭加载态。
+      settingsSaveCount -= 1; // 当前请求成功或失败都离开队列。
+      settingsSaving.value = settingsSaveCount > 0; // 等待中的后续请求仍需要全局关闭保护。
     }
   }
 

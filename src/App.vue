@@ -1140,11 +1140,12 @@ function handleReloadPage(): void {
 // -------------------- 全局事件与工作区生命周期 --------------------
 
 /**
- * 页面关闭或刷新前冲刷未落盘修改，存在未同步内容或导入任务时拦截提醒。
+ * 页面关闭或刷新前冲刷未落盘修改，存在文档、设置保存或导入任务时拦截提醒。
  * @param event 浏览器卸载前事件。
  */
 function handleBeforeUnload(event: BeforeUnloadEvent): void {
-  if (saveManager.hasAnyUnsavedChanges() || documentImport.importLoading.value || documentImport.uploadPaused.value) { // 未保存文档或未结束上传需要离开确认，暂停不代表已经完成。
+  if (saveManager.hasAnyUnsavedChanges() || lanSettingsSaving.value
+    || documentImport.importLoading.value || documentImport.uploadPaused.value) { // 设置页离开后仍保护排队中的保存，暂停上传也不代表完成。
     void saveManager.flushAll(); // 尽力触发异步冲刷保存。
     event.preventDefault(); // 触发浏览器默认离开确认提示。
     event.returnValue = ''; // 兼容旧版浏览器拦截协议。
@@ -1411,7 +1412,7 @@ onBeforeUnmount(() => {
         :devices="lanDeviceList"
         :scanning="lanScanLoading"
         @scan="scanLanDevices"
-        @save="saveLanSettings"
+        :on-save="saveLanSettings"
         @refresh-diagnostics="refreshLanDiagnostics"
         @open-backup="handleOpenBackupModal"
       />

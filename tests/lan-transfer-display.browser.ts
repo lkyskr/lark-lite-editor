@@ -5,6 +5,13 @@ import { useLanTransfers } from '../src/features/lan/useLanTransfers'; // 验证
 import type { LanFileTransfer } from '../src/types/lan'; // 明确合成任务的共享契约。
 import { browserAvailable, runBrowserFixture } from './browserHarness'; // 使用隔离浏览器验证真实文件中心组件。
 
+/** 无参数异步回调；用独立浏览器验证设置五个页面的自动保存、并发修改、失败重试与离页保存。 */
+test('设置所有页面修改后自动保存且连续输入不丢失', {
+  skip: browserAvailable ? false : '未找到 Chromium 浏览器', // 明确标识无法运行浏览器的环境。
+}, async () => {
+  await runBrowserFixture('tests/settings-autosave.browser.ts'); // 运行生产组件及生产业务 Hook，HTTP 使用隔离桩。
+});
+
 /** 无参数异步回调；验证选择、取消、失败重试和离页清理，宿主能力使用测试桩，不读取用户文件。 */
 test('文件中心共享通过选择文件或目录发布', {
   skip: browserAvailable ? false : '未找到 Chromium 浏览器', // 缺少本地浏览器时明确报告未验证。
