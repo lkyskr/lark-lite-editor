@@ -24,6 +24,33 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
   // 传输队列加载态。
   const transfersLoading = ref(false); // 拉取中标记。
 
+  const transferSpeedMap = ref<Record<string, number>>({}); // 各任务当前速度，单位字节/秒，仅供两处界面展示，不写入数据库。
+  const speedSamples = new Map<string, { bytes: number; time: number }>(); // bytes 为上次实际进度，time 为单调时钟毫秒，暂停或终态删除样本。
+
+  /** list 为最新任务列表；按实际字节增量更新速度，无返回值，不改变任务状态。 */
+  function updateTransferSpeeds(list: LanFileTransfer[]): void {
+    const now = performance.now(); // 统一本轮采样时间，避免系统时钟校准影响速度。
+    const speeds: Record<string, number> = {}; // 仅保留本轮仍在传输的任务，防止残留旧速度。
+    const activeIds = new Set<string>(); // 本轮有效采样编号，用于清理删除或停止的任务。
+    for (const item of list) { // item 为服务端提供的真实传输进度。
+      if (item.status !== 'transferring') { // 暂停、离线及终态不沿用旧样本。
+        continue; // 恢复后重新建立基线。
+      }
+      activeIds.add(item.id); // 登记当前有效任务。
+      const previous = speedSamples.get(item.id); // 读取上次字节数和时间。
+      speeds[item.id] = previous && now > previous.time && item.transferredBytes >= previous.bytes // 仅在时间前进且进度未回退时计算。
+        ? Math.round((item.transferredBytes - previous.bytes) * 1000 / (now - previous.time)) // 字节增量除以毫秒差后转为字节/秒。
+        : 0; // 首次或重试进度回退时显示零，绝不把历史字节当成瞬时速度。
+      speedSamples.set(item.id, { bytes: item.transferredBytes, time: now }); // 保存下一轮采样基线。
+    }
+    for (const id of speedSamples.keys()) { // id 为历史采样编号。
+      if (!activeIds.has(id)) { // 不再传输的任务无需继续占用采样内存。
+        speedSamples.delete(id); // 清除样本，恢复后不会跨暂停时长计算速度。
+      }
+    }
+    transferSpeedMap.value = speeds; // 同步聊天卡片与文件中心的速度。
+  }
+
   // 按 transferId 建立快速查找表，供聊天气泡实时读取状态与进度（E2E-04）。
   const transferMap = computed<Record<string, LanFileTransfer>>(() => {
     const map: Record<string, LanFileTransfer> = {}; // 构建映射表。
@@ -43,6 +70,10 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
    * @param updated 最新任务实体。
    */
   function upsertLocalTransfer(updated: LanFileTransfer): void {
+    if (updated.status !== 'transferring') { // 手动暂停或结束时立即清除速度，不等待下一轮刷新。
+      speedSamples.delete(updated.id); // 丢弃旧进度基线。
+      delete transferSpeedMap.value[updated.id]; // 立即隐藏实时速度。
+    }
     const exists = transferList.value.some((item) => item.id === updated.id); // 检查是否已有记录。
     if (exists) { // 更新原记录，不新建重复项。
       transferList.value = transferList.value.map((item) => (item.id === updated.id ? updated : item)); // 替换。
@@ -57,7 +88,9 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
   async function refreshTransfers(): Promise<void> {
     transfersLoading.value = true; // 开启加载态。
     try { // 拉取列表。
-      transferList.value = await fetchLanTransfersApi(); // 同步任务队列。
+      const list = await fetchLanTransfersApi(); // 读取本机真实任务队列。
+      updateTransferSpeeds(list); // 用相邻轮次字节差计算实际速度。
+      transferList.value = list; // 同步任务队列。
     } catch (err) { // 调试记录不打扰主工作区。
       console.error('加载文件传输列表失败:', err); // 打印日志。
     } finally { // 释放加载态。
@@ -176,6 +209,7 @@ export function useLanTransfers(onAfterTransferCreated?: (conversationId: string
   return {
     transferList, // 全量任务列表。
     transferMap, // 按 ID 查找表（聊天卡共享）。
+    transferSpeedMap, // 按任务编号共享的实际字节/秒速率。
     transfersLoading, // 加载态。
     pendingAcceptCount, // 待接收数。
     refreshTransfers, // 拉取列表。

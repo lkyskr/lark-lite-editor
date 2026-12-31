@@ -76,6 +76,7 @@ const props = defineProps<{
   highlightMessageId: string; // 搜索定位需要高亮的消息编号。
   deviceList: LanDevice[]; // 通讯录设备列表（用于展示对端 IP 检索与状态）。
   transferMap: Record<string, LanFileTransfer>; // 按 transferId 共享的传输任务字典（E2E-04）。
+  transferSpeedMap: Record<string, number>; // 按任务编号共享的实时速度，单位字节/秒。
   documentList: DocItem[]; // 云文档列表（用于分享文档副本或只读卡 E2E-03）。
   taskList: TaskItem[]; // 全量任务列表（用于实时同步聊天任务卡完成状态 E2E-01）。
   allowWindowNudge: boolean; // 是否允许窗口震动（SET-05 / MSG-13）。
@@ -1204,6 +1205,11 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
                   </div>
                   <div class="lan-file-card-sub">
                     <span>{{ formatByteSize(transferMap[msg.meta.transferId].totalBytes) }}</span>
+                    <!-- 只有正在传输时展示实际字节增量速度，暂停及终态隐藏。 -->
+                    <span
+                      v-if="transferMap[msg.meta.transferId].status === 'transferring' && !isWaitingPeerAccept(transferMap[msg.meta.transferId])"
+                      class="lan-file-card-speed"
+                    >{{ formatByteSize(transferSpeedMap[msg.meta.transferId] ?? 0) }}/s</span>
                     <span class="lan-file-card-pct">{{ getCardPercent(transferMap[msg.meta.transferId]) }}%</span>
                   </div>
                   <div

@@ -1384,6 +1384,7 @@ onBeforeUnmount(() => {
         :highlight-message-id="lanMessages.highlightMessageId.value"
         :device-list="lanDeviceList"
         :transfer-map="lanTransfers.transferMap.value"
+        :transfer-speed-map="lanTransfers.transferSpeedMap.value"
         :document-list="documents"
         :task-list="tasks"
         :allow-window-nudge="lanSettings?.allowWindowNudge ?? true"
@@ -1419,6 +1420,7 @@ onBeforeUnmount(() => {
       <FilesWorkspace
         v-else-if="activeView === 'files'"
         :transfer-list="lanTransfers.transferList.value"
+        :transfer-speed-map="lanTransfers.transferSpeedMap.value"
         :pending-accept-count="lanTransfers.pendingAcceptCount.value"
         :share-list="lanShareList"
         :self-device-id="lanSettings?.deviceId ?? ''"

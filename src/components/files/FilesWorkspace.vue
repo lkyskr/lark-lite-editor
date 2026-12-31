@@ -34,6 +34,7 @@ type TransferCategoryKey = 'all' | 'pending_accept' | 'transferring' | 'paused' 
 /** 文件中心接收的只读状态。 */
 const props = defineProps<{
   transferList: LanFileTransfer[]; // 全量传输任务列表。
+  transferSpeedMap: Record<string, number>; // 与聊天卡片共享的实际传输速度，单位字节/秒。
   pendingAcceptCount: number; // 待接收数量。
   shareList: LanFileShare[]; // 局域网有效共享列表（FILE-09 / FILE-10）。
   selfDeviceId: string; // 本机设备编号，用于区分我的共享与他人共享。
@@ -339,6 +340,8 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
                   {{ item.direction === 'send' ? '发送给' : '来自' }} {{ item.peerName }}
                 </span>
                 <span>· {{ formatByteSize(item.transferredBytes) }} / {{ formatByteSize(item.totalBytes) }}（{{ calcProgressPercent(item) }}%）</span>
+                <!-- 与聊天卡片读取同一个速度样本，等待接收和暂停期间不展示实时速度。 -->
+                <span v-if="item.status === 'transferring' && !isWaitingPeerAccept(item)">· {{ formatByteSize(transferSpeedMap[item.id] ?? 0) }}/s</span>
                 <span v-if="item.isFolder && item.manifest.length > 0">· 共 {{ item.manifest.length }} 个文件</span>
                 <span v-if="isWaitingPeerAccept(item)">· 等待对方点击「接收」</span>
               </div>

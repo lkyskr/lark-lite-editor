@@ -43,6 +43,7 @@ async function connectPage(config) {
   const socket = new WebSocket(page.webSocketDebuggerUrl); // 对应单个隐藏测试窗口。
   const waiters = new Map(); // 当前 CDP 在途命令与超时资源。
   let sequence = 0; // 关联命令和响应的递增编号。
+  await waitFor(() => clientB.evaluate('Boolean(document.querySelector(".lan-file-card-speed"))'), (visible) => !visible, '完成后隐藏实时速度'); // 终态不保留旧速率。
   await new Promise((resolve, reject) => { // resolve/reject 对应调试连接成功或失败。
     socket.addEventListener('open', resolve, { once: true }); // 连接后才能发送操作。
     socket.addEventListener('error', reject, { once: true }); // 传播实际连接错误。
@@ -128,8 +129,9 @@ try {
     await waitFor(() => receiver.evaluate(`Array.from(document.querySelectorAll('.lan-bubble')).some((item) => item.textContent.includes(${JSON.stringify(text)}))`), Boolean, '当前聊天正文刷新'); // 必须出现在聊天正文，侧栏摘要不算收到。
     console.log(`${text}：${Math.round(performance.now() - startedAt)}ms`); // 记录实际观察延迟，不宣称网络保证。
   }
+  await api(second, '/api/lan/settings', { speedLimitMbps: 1 }, 'PUT'); // 仅限隔离实例限速为每秒一 MB，确保能观察活动速度。
   const sourcePath = path.join(root, 'dual-instance-synthetic.bin'); // 只生成本次验证合成来源。
-  const content = Buffer.alloc(131072, 83); // 一百二十八 KiB 固定合成字节。
+  const content = Buffer.alloc(4 * 1024 * 1024, 83); // 四 MiB 合成内容，限速后留出多个真实测速周期。
   await fs.writeFile(sourcePath, content); // 不读取用户文件。
   const point = await clientA.evaluate('(() => { const rect = document.querySelector("[data-lan-drop]").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + 30 }; })()'); // 坐标来自实际消息区域，避免依赖显示器分辨率。
   const drag = { items: [], files: [sourcePath], dragOperationsMask: 1 }; // Chromium 真正提供 File，preload 保持沙箱解析。
@@ -140,6 +142,11 @@ try {
   await clientA.evaluate('document.querySelector(\'dialog.app-dialog button[value="confirm"]\')?.click(); true;'); // 按实际确认按钮发起发送。
   await waitFor(() => clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).some((button) => button.textContent.trim() === "接收")'), Boolean, '文件接收卡'); // B 的 UI 展示实际待接收任务。
   await clientB.evaluate('Array.from(document.querySelectorAll(".lan-tool-chip")).find((button) => button.textContent.trim() === "接收")?.click(); true;'); // 实际点击 B 的接收按钮。
+  const speedText = await waitFor(() => clientB.evaluate('document.querySelector(".lan-file-card-speed")?.textContent ?? ""'), (text) => /[1-9]/.test(text) && text.includes('/s'), '接收卡片实时速度'); // 验证真实 Vue 界面显示非零速率，不只检查 API。
+  console.log(`实际接收卡片速度：${speedText}`); // 记录本次实际展示内容。
+  await clientB.evaluate('document.querySelector(\'button[title="文件"]\')?.click(); true;'); // 验证文件中心也读取同一速率状态。
+  await waitFor(() => clientB.evaluate('Array.from(document.querySelectorAll(".lan-xfer-meta")).some((item) => /[1-9].*\\/s/.test(item.textContent))'), Boolean, '文件中心实时速度'); // 实际 DOM 必须显示非零速度。
+  await openConversation(clientB, conversationB.id, firstSettings.displayName); // 返回原私聊，继续核对完成卡片。
   await waitFor(async () => (await api(second, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.name === 'dual-instance-synthetic.bin' && task.status === 'completed'), '接收完成'); // 真实落盘后才能成功。
   await waitFor(async () => (await api(first, '/api/lan/transfers')).transfers, (list) => list.some((task) => task.status === 'completed'), '发送完成回执'); // 确认双方状态收敛。
   assert.deepEqual(await fs.readFile(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')), content); // 接收目录和字节内容均正确。
