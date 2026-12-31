@@ -22,6 +22,10 @@ interface DesktopFocusTaskPayload { // 点击通知定位任务载荷接口
  * Electron 预加载脚本通过 contextBridge 暴露的受限桌面能力接口
  */
 interface LarkDesktopBridge { // 桌面桥接接口
+  /** 无参选择本机接收文件夹，返回绝对路径，取消返回空串，系统异常时拒绝。 */
+  chooseFolder: () => Promise<string>;
+  /** name 为下载文件名，仅定位本窗口已完成下载的文件，返回是否找到记录。 */
+  revealDownload: (name: string) => Promise<boolean>;
   readonly isDesktop: true; // 桌面宿主标识常量
   showTaskNotification: (payload: DesktopTaskNotificationPayload) => Promise<boolean>; // 派发 Windows 系统通知
   focusWindow: () => Promise<void>; // 唤醒并置顶主窗口

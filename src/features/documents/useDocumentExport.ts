@@ -325,13 +325,25 @@ export function useDocumentExport(options: DocumentExportOptions) {
     panelVisible.value = false; // 隐藏任务面板。
   }
 
-  /** 点击「打开所在目录」时提示保存位置说明（浏览器安全沙盒无法直接拉起系统资源管理器），无返回值。 */
-  function handleOpenTaskDirectory(task: DownloadTaskItem): void {
+  /** task 为导出任务。桌面端定位已完成下载，浏览器说明实际保存位置，无返回值。 */
+  async function handleOpenTaskDirectory(task: DownloadTaskItem): Promise<void> {
+    const desktop = (globalThis as { larkDesktop?: { revealDownload(name: string): Promise<boolean> } }).larkDesktop; // 可选宿主桥，服务端测试不依赖浏览器全局对象。
+    if (desktop && task.status === 'initiated' && task.format !== 'pdf') { // 只定位系统下载器接管的文件。
+      try { // 主进程记录实际保存路径。
+        if (await desktop.revealDownload(task.fileName)) { // 已在系统中定位文件。
+          return; // 不重复显示提示。
+        }
+        options.onMessage?.('文件尚未下载完成或已被移动', 'info'); // 不用猜测的目录代替真实路径。
+      } catch { // 桌面桥接异常时提示用户。
+        options.onMessage?.('无法打开下载位置', 'error'); // 保持下载记录可用。
+      }
+      return; // 桌面处理结束。
+    }
     if (task.status === 'success') { // 已写入用户选定目录。
       options.onMessage?.(`文件已保存至所选目录「${task.directoryLabel}」，请在系统文件管理器中查看`, 'info'); // 告知明确目录名。
       return; // 结束处理。
     }
-    options.onMessage?.('浏览器受安全限制无法直接打开本地文件夹，请在浏览器下载管理器中打开所在目录', 'info'); // 说明浏览器边界。
+    options.onMessage?.('请按 Ctrl+J 查看浏览器下载记录，点击文件旁的文件夹图标定位', 'info'); // 说明浏览器边界。
   }
 
   /** 卸载时清理在途导出请求与暂存文件引用，无返回值。 */

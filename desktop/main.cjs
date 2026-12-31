@@ -1,5 +1,5 @@
 /** Electron 主进程：按 T02 独立数据目录布局启动内置服务、提供系统托盘后台常驻、Windows 原生任务通知与点击唤醒；不依赖系统 Node.js。 */
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage } = require('electron'); // 引入 Electron 主进程核心模块。
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, shell, ipcMain, nativeImage } = require('electron'); // 引入 Electron 主进程核心模块。
 const fs = require('node:fs'); // 检测内置图标文件是否存在。
 const path = require('node:path'); // 根据可执行文件位置解析资源与数据路径。
 const { once } = require('node:events'); // 等待服务真正完成监听后再打开窗口。
@@ -296,6 +296,38 @@ async function startDesktop() {
     });
     mainWindow.setMenuBarVisibility(false); // 隐藏默认开发菜单。
 
+    // completedDownloads 将当前窗口下载名称映射到系统最终保存位置，仅本次运行有效。
+    const completedDownloads = new Map();
+    // event 为下载事件，item 为系统下载任务，source 为发起窗口，仅记录本窗口成功下载的文件。
+    mainWindow.webContents.session.on('will-download', (_event, item, source) => {
+      if (source !== mainWindow?.webContents) { // 忽略无关窗口。
+        return; // 不处理其他来源的下载。
+      }
+      const name = item.getFilename(); // 保存重命名前的文件名以匹配前端记录。
+      // state 表示完成、取消或中断，只有完成才登记最终路径。
+      item.once('done', (_doneEvent, state) => {
+        if (state === 'completed') { // 取消或失败不得标记成功。
+          completedDownloads.set(name, item.getSavePath()); // 使用系统确认的实际路径。
+        }
+      });
+    });
+    // event 为调用方身份，返回所选目录或空串，原生对话框错误向上传递。
+    ipcMain.handle('desktop:choose-folder', async (event) => {
+      if (event.senderFrame !== mainWindow?.webContents.mainFrame || new URL(event.senderFrame.url).origin !== applicationOrigin) { // 只允许本机正式页面。
+        return ''; // 拒绝其它来源。
+      }
+      const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] }); // 仅选目录。
+      return result.filePaths[0] ?? ''; // 取消时不改原值。
+    });
+    // event 为调用窗口，name 为原下载名，返回是否在系统中定位文件。
+    ipcMain.handle('desktop:reveal-download', (event, name) => {
+      const saved = completedDownloads.get(name); // 不把来自页面的字符串直接交给系统。
+      if (event.senderFrame !== mainWindow?.webContents.mainFrame || !saved || !fs.existsSync(saved)) { // 验证记录和来源。
+        return false; // 文件尚未完成或已移走。
+      }
+      shell.showItemInFolder(saved); // 使用资源管理器选中本次下载。
+      return true; // 通知页面已发起定位。
+    });
     setupSystemTray(); // 初始化系统托盘图标与右键退出菜单。
 
     /** event 为窗口关闭事件；非主动退出时隐藏到系统托盘以保持任务提醒持续运行，无返回值。 */

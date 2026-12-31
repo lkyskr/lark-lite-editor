@@ -1,4 +1,4 @@
-/** Electron 预加载桥接脚本：在 contextIsolation 与 sandbox 开启下仅暴露受限的系统通知与窗口唤醒接口。 */
+/** Electron 预加载桥接脚本：在 contextIsolation 与 sandbox 开启下仅暴露受限的系统通知、文件夹操作与窗口唤醒接口。 */
 const { contextBridge, ipcRenderer } = require('electron'); // 引入上下文桥接与受限 IPC 通道。
 
 const CHANNEL_NOTIFY_TASK = 'desktop:notify-task'; // 渲染进程请求主进程发送 Windows 系统通知的通道名。
@@ -31,6 +31,14 @@ function sanitizeNotificationPayload(payload) {
  * 向主世界注入只读的桌面能力桥接对象 window.larkDesktop。
  */
 contextBridge.exposeInMainWorld('larkDesktop', Object.freeze({ // 冻结导出对象防止页面脚本篡改。
+  /** 请求原生目录选择，无参数，返回路径或取消时的空串，异常交由页面显示。 */
+  chooseFolder() {
+    return ipcRenderer.invoke('desktop:choose-folder'); // 不允许页面传入任意起始路径。
+  },
+  /** name 为导出文件名，返回是否定位到本次会话已下载文件。 */
+  revealDownload(name) {
+    return ipcRenderer.invoke('desktop:reveal-download', name); // 只按主进程登记的文件名查找。
+  },
   isDesktop: true, // 显式标识当前运行于 Electron 桌面宿主内。
 
   /**
