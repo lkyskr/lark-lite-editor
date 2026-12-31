@@ -6,7 +6,7 @@
 - [BackupModal.vue](BackupModal.vue) · 本地数据库备份与恢复弹窗
 - [ConflictModal.vue](ConflictModal.vue) · 多窗口编辑冲突对比与决策弹窗
 - [DocRefModal.vue](DocRefModal.vue) · 插入文档引用选择弹窗
-- [DocumentImport.vue](DocumentImport.vue) · 本地文档导入弹窗
+- [DocumentImport.vue](DocumentImport.vue) · 手动选择文件的本地文档导入确认；不再渲染全局拖放遮罩，拖入自动上传由区域组件和右下角队列展示
 - [DraftRecoveryModal.vue](DraftRecoveryModal.vue) · 未提交本地草稿预览与恢复弹窗
 - [GlobalSearchModal.vue](GlobalSearchModal.vue) · 全局全文搜索弹窗
 

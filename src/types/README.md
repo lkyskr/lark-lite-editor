@@ -2,6 +2,8 @@
 
 统一收口跨文件共享的业务领域模型与接口请求/响应契约，禁止在 `src/features/` 内另建 `types.ts`。
 
+`DocumentImportItem.uploadedBytes` 是按真实请求上传比例换算的源文件等效字节，仅用于当前内存队列，不写数据库。网络进度到 100% 仍可能等待服务端响应，只有 `status: success` 才表示实际完成；暂停保留原始 File 与幂等编号供继续。
+
 桌面桥契约位于 `src/env.d.ts`：`DesktopNudgePayload` 只包含本机实时接收消息的会话编号和消息编号；`onReceivedNudge` 注册工作区级监听并返回解绑方法，不包含正文、系统事件或任意路径。
 
 - [document.ts](document.ts) · 文档、历史版本、大纲、批量操作、导入、标签与反向链接类型定义

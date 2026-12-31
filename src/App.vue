@@ -8,7 +8,9 @@ import AppRail from '@/components/layout/AppRail.vue'; // 引入最左侧一级�
 import Sidebar from '@/components/documents/sidebar/Sidebar.vue'; // 引入知识库多层级目录侧边栏。
 import DocumentWorkspace from '@/components/documents/editor/DocumentWorkspace.vue'; // 引入文档编辑主工作区组件。
 import DocumentHome from '@/components/documents/home/DocumentHome.vue'; // 引入飞书风格云文档主页组件。
-import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 全局拖入提示及确认弹窗始终挂载，覆盖所有工作区。
+import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 手动选择文件的导入确认，保留原解析与目标设置。
+import DocumentDropZone from '@/components/documents/DocumentDropZone.vue'; // 只在云文档主页和编辑区绑定拖放事件。
+import DocumentUploadPanel from '@/components/documents/DocumentUploadPanel.vue'; // 拖入自动上传的后台任务列表。
 import TasksWorkspace from '@/components/tasks/TasksWorkspace.vue'; // 引入任务主工作区组件。
 import ReminderToast from '@/components/tasks/modals/ReminderToast.vue'; // 引入右下角站内任务提醒浮窗。
 import type { AppModuleKey, WorkspaceView } from '@/types/document'; // 引入一级应用模块与主工作区视图联合类型。
@@ -751,10 +753,10 @@ const {
   handleCreateBackup, // 创建完整热备份方法。
   handleRestoreBackup, // 校验并恢复备份方法。
 } = useBackup(workspace, initialLoading, refreshTasksData, invalidateContentLoad, () => {
-  return documentImport.importLoading.value; // 备份恢复与外部导入互斥。
+  return documentImport.importLoading.value || documentImport.uploadPaused.value; // 上传及暂停队列与整库恢复互斥，避免继续时复用失效目录缓存。
 });
 
-// 全局文件与文件夹导入队列管理。
+// 云文档文件与文件夹导入队列，拖放监听由实际接收区域拥有。
 const documentImport = useDocumentImport({
   getDefaultParentId: () => { // 确定当前导入的默认目标目录。
     if (activeView.value !== 'editor') { // 非文档编辑页默认导入根目录。
@@ -1140,7 +1142,7 @@ function handleReloadPage(): void {
  * @param event 浏览器卸载前事件。
  */
 function handleBeforeUnload(event: BeforeUnloadEvent): void {
-  if (saveManager.hasAnyUnsavedChanges() || documentImport.importLoading.value) { // 存在脏数据或导入任务时拦截离开。
+  if (saveManager.hasAnyUnsavedChanges() || documentImport.importLoading.value || documentImport.uploadPaused.value) { // 未保存文档或未结束上传需要离开确认，暂停不代表已经完成。
     void saveManager.flushAll(); // 尽力触发异步冲刷保存。
     event.preventDefault(); // 触发浏览器默认离开确认提示。
     event.returnValue = ''; // 兼容旧版浏览器拦截协议。
@@ -1189,7 +1191,6 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
 // 挂载后启动全局监听、首屏加载文档目录与任务数据，并开启工作区级提醒调度。
 onMounted(async () => {
   narrowQuery.addEventListener('change', handleViewportChange); // 监听视口宽度跨越断点。
-  documentImport.start(); // 安装全局文件拖拽导入监听。
   window.addEventListener('beforeunload', handleBeforeUnload); // 注册关闭前未保存保护。
   window.addEventListener('keydown', handleGlobalKeydown); // 注册全局快捷键。
   window.addEventListener('lark:open-doc-ref', handleOpenDocRefPicker); // 注册编辑器斜杠命令引用选择事件。
@@ -1264,10 +1265,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 全局导入入口独立于加载态与当前视图，避免切换任务或回收站后拖入监听失效。 -->
+  <!-- 队列的手动确认与上传列表可独立于页面显示，本身不监听窗口拖放。 -->
   <DocumentImport
     :state="documentImport"
     :document-list="documents"
+    @open-document="handleSelectDoc"
+  />
+  <DocumentUploadPanel
+    :state="documentImport"
     @open-document="handleSelectDoc"
   />
 
@@ -1362,6 +1367,12 @@ onBeforeUnmount(() => {
 
     <Sidebar
       v-else-if="activeModule === 'docs'"
+      data-document-drop
+      @dragenter.capture="documentImport.handleDragEnter"
+      @dragover.capture="documentImport.handleDragOver"
+      @dragleave.capture="documentImport.handleDragLeave"
+      @drop.capture="documentImport.handleDrop"
+      @dragend="documentImport.resetDrag"
       ref="sidebarRef"
       :documents="documents"
       :active-doc-id="activeView === 'editor' ? activeDoc.id : ''"
@@ -1517,73 +1528,81 @@ onBeforeUnmount(() => {
         @purge-items="handlePurgeTrashItems"
       />
 
-      <DocumentHome
+      <DocumentDropZone
         v-else-if="activeView === 'home'"
-        :documents="documents"
-        :recent-entries="openedDocs.recentBrowseDocList.value"
-        :theme="theme"
-        :backup-busy="backupBusy"
-        @select-doc="handleSelectDoc"
-        @create-doc="handleCreateDoc"
-        @create-folder="handleCreateFolder"
-        @import-files="documentImport.openFiles($event)"
-        @import-folder="documentImport.openFiles($event, true)"
-        @create-from-template="handleCreateFromTemplate"
-        @toggle-pin="handleTogglePin"
-        @duplicate-doc="handleDuplicateDoc"
-        @export-doc="handleExportSpecificDoc"
-        @delete-doc="handleDeleteDoc"
-        @toggle-theme="handleToggleTheme"
-        @open-backup="handleOpenBackupModal"
-      />
+        :state="documentImport"
+      >
+        <DocumentHome
+          :documents="documents"
+          :recent-entries="openedDocs.recentBrowseDocList.value"
+          :theme="theme"
+          :backup-busy="backupBusy"
+          @select-doc="handleSelectDoc"
+          @create-doc="handleCreateDoc"
+          @create-folder="handleCreateFolder"
+          @import-files="documentImport.openFiles($event)"
+          @import-folder="documentImport.openFiles($event, true)"
+          @create-from-template="handleCreateFromTemplate"
+          @toggle-pin="handleTogglePin"
+          @duplicate-doc="handleDuplicateDoc"
+          @export-doc="handleExportSpecificDoc"
+          @delete-doc="handleDeleteDoc"
+          @toggle-theme="handleToggleTheme"
+          @open-backup="handleOpenBackupModal"
+        />
+      </DocumentDropZone>
 
-      <DocumentWorkspace
+      <DocumentDropZone
         v-else
-        ref="documentWorkspaceRef"
-        v-model:failed-popover-visible="failedPopoverVisible"
-        v-model:more-menu-visible="moreMenuVisible"
-        :active-doc="activeDoc"
-        :breadcrumb-folder-list="breadcrumbFolderList"
-        :active-save-snapshot="activeSaveSnapshot"
-        :active-save-label="activeSaveLabel"
-        :other-issue-doc-list="otherIssueDocList"
-        :document-revision="documentRevision"
-        :sidebar-visible="sidebarVisible"
-        :outline-visible="outlineVisible"
-        :wide-reading="wideReading"
-        :large-reading="largeReading"
-        :theme="theme"
-        :content-loaded="loadedContentIds.has(activeDoc.id)"
-        :migration-issue="migrationIssue"
-        :retrying-migration="retryingMigration"
-        :draft-candidate-count="draftCandidates.length"
-        :draft-modal-visible="draftModalVisible"
-        @close-drawer="handleCloseDrawer"
-        @toggle-sidebar="handleToggleReading('sidebar')"
-        @toggle-outline="handleToggleReading('outline')"
-        @toggle-wide="handleToggleReading('wide')"
-        @toggle-large="handleToggleReading('large')"
-        @toggle-theme="handleToggleTheme"
-        @open-conflict="setConflictModalDocId($event)"
-        @retry-save="handleRetrySave"
-        @locate-issue-doc="handleLocateIssueDoc"
-        @open-global-search="globalSearchVisible = true"
-        @import-files="documentImport.openFiles($event)"
-        @export-markdown="handleExportCurrentMarkdown"
-        @download-as="handleDownloadCurrentAs"
-        @save-manual-version="handleSaveManualVersion"
-        @open-history="handleOpenHistoryViewer"
-        @open-backup="handleOpenBackupModal"
-        @open-trash="handleEnterTrashPage"
-        @retry-migration="handleRetryLegacyMigration"
-        @dismiss-migration="setMigrationIssue(null)"
-        @open-draft-modal="setDraftModalVisible(true)"
-        @reload-content="ensureDocContentLoaded($event, { forActiveSwitch: true })"
-        @update-doc="updateActiveDoc"
-        @open-doc-ref="handleOpenDocRef"
-        @request-insert-doc-ref="docRefModalVisible = true"
-        @open-backlink-source="handleSelectDoc"
-      />
+        :state="documentImport"
+      >
+        <DocumentWorkspace
+          ref="documentWorkspaceRef"
+          v-model:failed-popover-visible="failedPopoverVisible"
+          v-model:more-menu-visible="moreMenuVisible"
+          :active-doc="activeDoc"
+          :breadcrumb-folder-list="breadcrumbFolderList"
+          :active-save-snapshot="activeSaveSnapshot"
+          :active-save-label="activeSaveLabel"
+          :other-issue-doc-list="otherIssueDocList"
+          :document-revision="documentRevision"
+          :sidebar-visible="sidebarVisible"
+          :outline-visible="outlineVisible"
+          :wide-reading="wideReading"
+          :large-reading="largeReading"
+          :theme="theme"
+          :content-loaded="loadedContentIds.has(activeDoc.id)"
+          :migration-issue="migrationIssue"
+          :retrying-migration="retryingMigration"
+          :draft-candidate-count="draftCandidates.length"
+          :draft-modal-visible="draftModalVisible"
+          @close-drawer="handleCloseDrawer"
+          @toggle-sidebar="handleToggleReading('sidebar')"
+          @toggle-outline="handleToggleReading('outline')"
+          @toggle-wide="handleToggleReading('wide')"
+          @toggle-large="handleToggleReading('large')"
+          @toggle-theme="handleToggleTheme"
+          @open-conflict="setConflictModalDocId($event)"
+          @retry-save="handleRetrySave"
+          @locate-issue-doc="handleLocateIssueDoc"
+          @open-global-search="globalSearchVisible = true"
+          @import-files="documentImport.openFiles($event)"
+          @export-markdown="handleExportCurrentMarkdown"
+          @download-as="handleDownloadCurrentAs"
+          @save-manual-version="handleSaveManualVersion"
+          @open-history="handleOpenHistoryViewer"
+          @open-backup="handleOpenBackupModal"
+          @open-trash="handleEnterTrashPage"
+          @retry-migration="handleRetryLegacyMigration"
+          @dismiss-migration="setMigrationIssue(null)"
+          @open-draft-modal="setDraftModalVisible(true)"
+          @reload-content="ensureDocContentLoaded($event, { forActiveSwitch: true })"
+          @update-doc="updateActiveDoc"
+          @open-doc-ref="handleOpenDocRef"
+          @request-insert-doc-ref="docRefModalVisible = true"
+          @open-backlink-source="handleSelectDoc"
+        />
+      </DocumentDropZone>
     </div>
 
     <!-- 按需加载的草稿恢复、冲突处理、备份、历史、搜索、引用与提醒弹窗 -->

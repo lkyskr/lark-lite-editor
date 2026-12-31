@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { getFolderOptions } from '@/features/documents/folderOptions'; // 生成目标目录路径选项。
 import { getImportRelativePath } from '@/features/documents/droppedFolder'; // 统一读取文件夹选择器或拖入文件夹的相对路径。
-/** 全局拖入提示与导入确认界面，业务队列由工作区 Hook 提供。 */
+/** 手动选择文件的导入确认界面；拖放区域和自动上传列表由独立云文档组件展示。 */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'; // 弹窗焦点和展示派生值留在组件。
 import {
   AlertCircle, // 批次与文件异常提示图标。
@@ -25,7 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'open-document', id: string): void; // 用户从成功结果主动打开文档。
 }>();
-const { itemList, importVisible, dropVisible, importLoading, selectedParentId, importMode, errorMessage,
+const { itemList, importVisible, importLoading, selectedParentId, importMode, errorMessage,
   completedCount, processedCount, pendingCount } = props.state; // 只读展示，通过控制器公开方法更新。
 const dialogRef = ref<HTMLDialogElement | null>(null); // 原生 dialog 提供焦点圈定、Esc 和背景隔离。
 let previousFocus: HTMLElement | null = null; // 关闭后恢复到进入导入前的操作位置。
@@ -84,16 +84,6 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 提示层不接收鼠标事件，保证子元素进出不会触发额外拖拽抖动。 -->
-  <div v-if="dropVisible" class="document-drop-overlay" role="status" aria-live="polite">
-    <div class="document-drop-card">
-      <span class="document-drop-icon">
-        <Upload :size="28" />
-      </span>
-      <strong>松开以导入文档或文件夹</strong>
-      <span>支持 Markdown（.md / .markdown）、TXT 及本地文件夹，松开后确认导入位置</span>
-    </div>
-  </div>
   <!-- dialog 常驻，打开时再由浏览器管理焦点，避免首次拖入丢失模态引用。 -->
   <dialog ref="dialogRef" class="document-import-dialog" aria-labelledby="document-import-title" @cancel.prevent="handleClose">
     <div class="document-import-shell">

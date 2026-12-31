@@ -1,10 +1,12 @@
 /** K15 浏览器夹具：真实 Vue 弹窗、全局拖拽和 File API，所有 HTTP 都在本页面隔离模拟。 */
 import { createApp, h, nextTick } from 'vue'; // 渲染实际组件并等待响应式 DOM 更新。
 import DocumentImport from '@/components/documents/modals/DocumentImport.vue'; // 不复制模板或导入控制逻辑。
+import DocumentDropZone from '@/components/documents/DocumentDropZone.vue'; // 验证区域组件的真实 DOM 事件绑定。
+import DocumentUploadPanel from '@/components/documents/DocumentUploadPanel.vue'; // 验证自动上传、暂停和成功列表。
 import { useDocumentImport } from '@/features/documents/useDocumentImport'; // 覆盖生产队列及监听的完整生命周期。
 import { convertImportFile, validateImportFile } from '@/features/documents/importFiles'; // 覆盖类型与空文件边界。
 import { htmlToMarkdown } from '@/features/documents/editor/markdown'; // 从实际编辑器 HTML 导出，再经文件导入入口回读。
-import type { DocItem } from '@/types/document'; // 模拟 API 返回的明确结构。
+import type { DocItem, ImportNodeReqParams } from '@/types/document'; // 模拟 API 返回与上传提交的明确结构。
 import '@/styles/common/theme.css'; // 使用实际明暗主题变量。
 import '@/styles/documents/import.css'; // 核对实际弹窗布局和拖入遮罩。
 
@@ -90,9 +92,9 @@ async function runImportChecks(): Promise<void> {
   const focusButton = document.createElement('button'); // 导入前的焦点位置，关闭后应恢复。
   focusButton.textContent = '原操作';
   document.body.append(focusButton, root);
-  const app = createApp({ render: () => h(DocumentImport, { state: controller, documentList: [folder] }) }); // 使用实际确认弹窗。
+  const app = createApp({ render: () => h('div', [h(DocumentImport, { state: controller, documentList: [folder] }), h(DocumentDropZone, { state: controller })]) }); // 实际手动确认与云文档区域共用一个控制器。
   app.mount(root);
-  controller.start(); // 与工作区组件相同的显式启动入口。
+  const zone = root.querySelector('[data-document-drop]')!; // 仅该真实区域绑定拖入事件，工作区外不再注册全局监听。
   try {
     verify(!validateImportFile({ name: '边界.MD', size: 100 * 1024 * 1024 }), '大文件或大写扩展名不应被拒绝');
     verify(Boolean(validateImportFile({ name: '空.txt', size: 0 })), '空文件未拒绝');
@@ -111,16 +113,18 @@ async function runImportChecks(): Promise<void> {
     const mdResult = convertImportFile(markdown.name, await markdown.arrayBuffer());
     verify(mdResult.title === '测试标题' && mdResult.content.includes('<strong>') && Boolean(mdResult.warning), 'Markdown 格式、标题或图片提示丢失');
     focusButton.focus();
-    root.dispatchEvent(drag([markdown], 'dragenter')); // 外部文件进入页面。
-    root.dispatchEvent(drag([markdown], 'dragenter')); // 进入子元素不应闪烁。
-    root.dispatchEvent(drag([markdown], 'dragleave'));
+    root.dispatchEvent(drag([markdown], 'drop')); // 云文档区域以外不能触发上传或确认。
+    verify(!controller.importVisible.value && !controller.uploadVisible.value, '区域外仍触发全局导入'); // 验证旧全局监听已删除。
+    zone.dispatchEvent(drag([markdown], 'dragenter')); // 文件只在云文档区域出现提示。
+    zone.dispatchEvent(drag([markdown], 'dragenter')); // 进入子元素不应闪烁。
+    zone.dispatchEvent(drag([markdown], 'dragleave')); // 区域事件由真实组件接收。
     verify(controller.dropVisible.value, '经过子元素时提示消失');
-    root.dispatchEvent(drag([markdown], 'dragleave'));
+    zone.dispatchEvent(drag([markdown], 'dragleave')); // 离开最后一层时隐藏。
     verify(!controller.dropVisible.value, '拖出后提示残留');
     const enter = drag([markdown], 'dragover');
-    root.dispatchEvent(enter);
+    zone.dispatchEvent(enter); // 只在云文档区域阻止浏览器文件导航。
     verify(enter.defaultPrevented, '浏览器默认文件导航未被阻止');
-    root.dispatchEvent(drag([markdown], 'drop'));
+    controller.openFiles([markdown]); // 手动选择文件仍走既有确认，不混用自动拖入上传。
     await nextTick();
     await nextTick(); // 等待原生 dialog.showModal 完成焦点迁移。
     const dialog = root.querySelector('dialog')!; // 真实原生模态弹窗。
@@ -131,7 +135,7 @@ async function runImportChecks(): Promise<void> {
     cancelButton!.click();
     await nextTick();
     verify(!dialog.open && document.activeElement === focusButton && !sentIdList.length, '取消未恢复焦点或发生写入');
-    root.dispatchEvent(drag([markdown, plain, invalid], 'drop'));
+    controller.openFiles([markdown, plain, invalid]); // 继续覆盖原有手动导入的部分失败与重试。
     await controller.submit();
     verify(createdList.length === 1 && controller.itemList.value[1]?.status === 'error'
       && controller.itemList.value[2]?.status === 'invalid', '混合文件或部分失败状态错误');
@@ -176,7 +180,7 @@ async function runImportChecks(): Promise<void> {
     root.dispatchEvent(internalDrag);
     verify(!internalDrag.defaultPrevented, '应用内拖动被全局导入拦截');
     const imageDrag = drag([new File(['image'], '图.png', { type: 'image/png' })], 'drop');
-    root.dispatchEvent(imageDrag);
+    zone.dispatchEvent(imageDrag); // 云文档编辑器内的纯图片仍交还原有插入流程。
     verify(!imageDrag.defaultPrevented && !controller.importVisible.value, '纯图片拖入被导入入口接管');
     document.documentElement.dataset.theme = 'dark'; // 切换主题，确认原生 dialog 使用共享颜色。
     controller.openFiles([plain]);
@@ -197,7 +201,122 @@ async function runImportChecks(): Promise<void> {
   }
 }
 
-void runImportChecks().then(() => {
+/** condition 为异步队列的可观察条件；两秒内满足则返回，否则抛错，避免假定固定网络耗时。 */
+async function waitForUpload(condition: () => boolean): Promise<void> {
+  const deadline = performance.now() + 2000; // 当前状态等待上限，单位单调毫秒。
+  while (!condition()) { // 只观察生产队列状态，不直接修改它。
+    if (performance.now() > deadline) { // 异常必须使夹具失败。
+      throw new Error('等待上传队列状态超时'); // 保留明确诊断。
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10)); // resolve 为短暂让出事件循环后的继续回调。
+  }
+  await nextTick(); // 等真实上传面板完成对应 DOM 更新。
+}
+
+/** 无参数；用可控原生 XHR 子类验证实际公共上传接口、暂停及幂等继续，不访问真实网络或资料库。 */
+async function runScopedUploadChecks(): Promise<void> {
+  const NativeXHR = window.XMLHttpRequest; // 夹具结束后恢复浏览器构造器。
+  const nativeFetch = window.fetch; // 元数据预检也限定在本夹具内。
+  const sent: UploadRequest[] = []; // 当前真实 API 创建的可控请求对象。
+  const committed = new Map<string, DocItem>(); // 模拟服务端已提交但响应可能丢失的幂等记录。
+  const created: DocItem[] = []; // 工作区实际收到的成功通知。
+  let openedId = ''; // 自动拖入完成不应抢占页面，只有用户点击才打开。
+
+  /** 只替换传输边界，保留公共 request、JSON 响应解析及真实队列逻辑。 */
+  class UploadRequest extends NativeXHR {
+    payload: ImportNodeReqParams | null = null; // 该请求实际提交的固定编号和正文。
+    /** _method/_url 为生产 API 的方法和地址，其余参数为原生可选值；夹具不连接真实网络。 */
+    override open(_method: string, _url: string | URL, _async = true, _username?: string | null, _password?: string | null): void {
+      // 传输由测试显式完成，不调用原生网络打开方法。
+    }
+    /** _name/_value 为公共层设置的头；夹具无实际网络，因此不向原生未打开请求写头。 */
+    override setRequestHeader(_name: string, _value: string): void {
+      // 保留生产调用顺序，只隔离网络副作用。
+    }
+    /** 无参数；返回与真实导入接口相同的 JSON 响应类型。 */
+    override getAllResponseHeaders(): string {
+      return 'Content-Type: application/json\r\n'; // 仍经过公共 Response 构造和 readJson 解析。
+    }
+    /** body 为生产 API 提交的 JSON；保存请求并报告一半真实传输边界进度，等待测试完成或取消。 */
+    override send(body?: Document | XMLHttpRequestBodyInit | null): void {
+      const payload = JSON.parse(String(body)) as ImportNodeReqParams; // 测试只接受生产接口的 JSON 请求体。
+      this.payload = payload; // 保留提交编号用于后续幂等断言。
+      sent.push(this); // 记录真实队列发出的请求次数。
+      if (!committed.has(payload.id)) { // 模拟服务端已经写入、回执尚未返回。
+        committed.set(payload.id, { ...payload, icon: '', pinned: false, isFolder: false, createdAt: 1, updatedAt: 1 }); // 同编号永不创建第二份文档。
+      }
+      this.upload.dispatchEvent(new ProgressEvent('progress', { lengthComputable: true, loaded: 50, total: 100 })); // 公共层必须把上传比例送到真实面板。
+    }
+    /** 无参数；模拟用户取消当前网络请求，已提交的服务端记录仍保留。 */
+    override abort(): void {
+      this.dispatchEvent(new Event('abort')); // 触发公共层的 AbortError，禁止按业务错误处理。
+    }
+    /** 无参数；交付真实契约的成功响应，测试不直接更改队列或组件状态。 */
+    finish(): void {
+      if (!this.payload) { // 不允许完成尚未提交的请求。
+        throw new Error('测试请求缺少提交数据'); // 夹具故障也应明确失败。
+      }
+      Object.defineProperty(this, 'status', { value: 201, configurable: true }); // 服务端成功状态。
+      Object.defineProperty(this, 'responseText', { value: JSON.stringify({ doc: committed.get(this.payload.id) }), configurable: true }); // 返回同编号已提交的文档。
+      this.dispatchEvent(new Event('load')); // 由生产公共层解析后更新队列。
+    }
+  }
+
+  window.XMLHttpRequest = UploadRequest; // 所有上传请求只进入当前可控传输边界。
+  window.fetch = async () => Response.json({ docs: [] }); // 无参数元数据桩，只返回当前隔离根目录。
+  const state = useDocumentImport({ // 使用生产 Hook，不复制上传状态机。
+    getDefaultParentId: () => null, // 无参数，固定根目录，避免关联真实资料。
+    isBlocked: () => false, // 无参数，当前夹具没有备份或恢复操作。
+    onCreated: (doc) => created.push(doc), // doc 为服务端成功响应，记录实际合并次数。
+    onOpen: (id) => { openedId = id; }, // id 为单文件手动导入的自动导航，拖入不得调用。
+  });
+  const root = document.createElement('div'); // 本夹具独占挂载节点。
+  document.body.append(root); // 不复用其它测试节点。
+  const app = createApp({ render: () => h('div', [h(DocumentDropZone, { state }), h(DocumentUploadPanel, { state, onOpenDocument: (id: string) => { openedId = id; } })]) }); // id 为用户从完成列表主动打开的编号。
+  app.mount(root); // 渲染真实接收区域和上传面板。
+  const zone = root.querySelector('[data-document-drop]')!; // 只向该区域发送文件拖放。
+  const first = new File(['# 区域上传\n内容!'], 'SKILL.md'); // 偶数字节的 UTF-8 样本，能准确核对一半上传比例。
+  const second = new File(['另一个文档'], '第二份.txt'); // 第二项用于证明暂停后不继续提交。
+  try { // 所有资源成败均由 finally 恢复。
+    root.dispatchEvent(drag([first], 'drop')); // 模拟在其它模块或空白处松开。
+    verify(!state.uploadVisible.value && sent.length === 0, '区域外拖入仍发起上传'); // 旧全局入口必须消失。
+    zone.dispatchEvent(drag([first], 'dragenter')); // 进入真实云文档接收区。
+    await nextTick(); // 等遮罩实际渲染。
+    verify(root.textContent?.includes('上传到 云盘') === true, '缺少参考图上传目标'); // 核对可见提示。
+    zone.dispatchEvent(drag([first, second], 'drop')); // 松开直接自动上传，不打开原导入确认。
+    await waitForUpload(() => sent.length === 1); // 当前项开始后才能测试暂停。
+    verify(!state.importVisible.value && state.uploadVisible.value && root.textContent?.includes('50%') === true, '自动上传或真实比例进度错误'); // 验证真实面板消费进度。
+    state.closeUploadPanel(); // 上传进行中关闭列表不能取消任务或丢失文件。
+    verify(!state.uploadVisible.value && state.importLoading.value && state.itemList.value.length === 2, '关闭面板丢失在途队列'); // 区分隐藏面板和取消上传。
+    zone.dispatchEvent(drag([first], 'drop')); // 再次拖入找回旧上传列表，而不是覆盖在途批次。
+    verify(state.uploadVisible.value && sent.length === 1 && !state.errorMessage.value, '重新打开当前列表误建任务或污染成功状态'); // 不把操作提醒当作批次失败。
+    const id = sent[0].payload!.id; // 当前已经提交但尚无响应的幂等编号。
+    state.pauseUploads(); // 通过生产动作取消当前请求。
+    await waitForUpload(() => !state.importLoading.value); // 等取消清理完成，禁止并行继续。
+    verify(state.uploadPaused.value && sent.length === 1 && state.itemList.value[0].status === 'ready', '暂停仍提交下一项或误标失败'); // 暂停不能推进第二份文档。
+    state.resumeUploads(); // 恢复同一批次。
+    await waitForUpload(() => sent.length === 2); // 第一项必须用原编号重新提交。
+    verify(sent[1].payload?.id === id, '继续时修改编号导致重复创建'); // 回执丢失场景依靠相同 ID 保护。
+    sent[1].finish(); // 返回第一份已提交文档。
+    await waitForUpload(() => sent.length === 3); // 队列随后才处理第二份。
+    sent[2].finish(); // 返回第二份成功结果。
+    await waitForUpload(() => state.completedCount.value === 2 && !state.importLoading.value); // 只有真实响应都成功才完成。
+    verify(committed.size === 2 && created.length === 2 && !openedId, '重复创建、重复合并或上传完成抢占页面'); // 自动上传应留在列表。
+    verify(root.textContent?.includes('全部上传成功') === true && root.textContent.includes('已上传 2 个任务'), '成功汇总没有显示真实任务结果'); // 核对截图中的完成态。
+    (root.querySelector('.document-upload-open') as HTMLButtonElement).click(); // 实际点击完成项的打开按钮。
+    verify(openedId === id, '完成列表不能打开真实文档'); // 必须使用服务端编号。
+    state.closeUploadPanel(); // 完成后关闭可以释放原始文件引用。
+    verify(state.itemList.value.length === 0 && !state.uploadVisible.value, '关闭完成面板未释放文件引用'); // 防止隐藏状态残留旧批次。
+  } finally {
+    state.dispose(); // 中止可能仍在途的本夹具请求。
+    app.unmount(); // 移除区域监听及面板。
+    root.remove(); // 清理当前挂载节点。
+    window.XMLHttpRequest = NativeXHR; // 恢复原生网络构造器。
+    window.fetch = nativeFetch; // 恢复其它测试的请求边界。
+  }
+}
+
+void runImportChecks().then(runScopedUploadChecks).then(() => {
   document.body.dataset.result = 'passed'; // 只有全部异步断言完成后才报告成功。
 }).catch((error: unknown) => {
   document.body.dataset.result = 'failed';

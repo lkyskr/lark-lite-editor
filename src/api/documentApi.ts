@@ -7,11 +7,11 @@ import type {
 } from '@/types/document'; // 统一从 src/types/document 引入文档领域类型。
 
 /**
- * 从本地 SQLite 后端拉取文件夹与文档节点列表（支持 metaOnly 仅拉取目录元数据 M05）
+ * options.metaOnly 控制只读取目录元数据，signal 可取消上传前的目录预检；返回文档节点，网络或取消异常向调用方传播。
  */
-export async function fetchDocumentsApi(options?: { metaOnly?: boolean }): Promise<DocItem[]> { // 导出拉取节点列表接口
+export async function fetchDocumentsApi(options?: { metaOnly?: boolean }, signal?: AbortSignal): Promise<DocItem[]> { // 原有调用可省略取消信号。
   const query = options?.metaOnly ? '?metaOnly=1' : ''; // 拼接按需加载查询参数
-  const res = await request(`/api/docs${query}`); // 发起 GET 请求
+  const res = await request(`/api/docs${query}`, { signal }); // 上传暂停也能取消目录预检，不必等待慢请求返回。
   const data = (await readJson(res, '拉取文档列表失败')) as { docs: DocItem[] }; // 解析 JSON 响应体
   return data.docs; // 返回节点数组
 } // 拉取列表结束
@@ -363,12 +363,13 @@ export async function manageImagesApi(
   return readJson(response, '图片空间管理失败'); // 统一处理 HTTP 错误。
 }
 
-/** params 含导入编号、标题、正文及父目录，返回已创建节点，超限或服务失败时拒绝，重试使用同一编号。 */
-export async function submitImportNode(params: ImportNodeReqParams): Promise<DocItem> {
+/** params 为固定编号的导入节点；signal 用于暂停，onUploadProgress 报告请求体实际字节；返回已创建节点，失败拒绝，重试复用编号。 */
+export async function submitImportNode(params: ImportNodeReqParams, signal?: AbortSignal, onUploadProgress?: (loaded: number, total: number) => void): Promise<DocItem> {
   const response = await request('/api/docs/import-file', { // 复用服务端的重名保护。
     method: 'POST', // 每条节点单独提交，保留逐项重试能力。
     body: JSON.stringify(params), // 携带转换后的 HTML 正文与目标目录。
-  });
+    signal, // 暂停时中止当前提交，已提交内容由服务端幂等编号保护。
+  }, onUploadProgress); // 可选真实进度通过公共传输层提供。
   if (response.status === 413) { // 兼容服务端请求解析器返回的非 JSON 超限错误。
     throw new Error('文档请求超出服务器解析上限，请重试'); // 由导入队列显示原因。
   }

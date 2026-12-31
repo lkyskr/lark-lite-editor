@@ -36,6 +36,58 @@ async function dragChatFiles(client, files, captureName) {
   assert.equal(await client.evaluate('Boolean(document.querySelector("dialog.document-import-dialog[open]"))'), false); // 拖文件或目录均不得打开文档导入弹窗。
 }
 
+/** client/config 为本次发送实例，root 为合成资料根；验证上传仅限云文档、真实进度和暂停继续，并保存参考样式截图。 */
+async function verifyCloudUpload(client, config, root) {
+  const source = path.join(root, 'SKILL.md'); // 与参考图同名的合成 Markdown 文件，不读取用户技能文件。
+  const title = '云文档区域上传验收'; // 唯一标题用于核对实际落库数量。
+  await fs.writeFile(source, '# ' + title + '\n\nisolated cloud upload '.repeat(40000)); // 足够观察真实网络进度的 UTF-8 样本。
+  const before = (await api(config, '/api/docs?metaOnly=true')).docs.length; // 区域外拖入前的隔离文档数量。
+  for (const label of ['通讯录', '文件', '任务', '设置']) { // label 为不应接收云文档上传的实际模块。
+    await client.evaluate(`document.querySelector('button[title="${label}"]')?.click(); true;`); // 点击真实一级导航。
+    await waitFor(() => client.evaluate('document.title'), (text) => text.startsWith(label), '切换模块 ' + label); // 等待真实模块切换。
+    const point = await client.evaluate('(() => { const rect = document.querySelector(".lark-main-workspace").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()'); // 当前模块的真实落点。
+    for (const type of ['dragEnter', 'dragOver', 'drop']) { // type 为完整系统文件拖入阶段。
+      await client.command('Input.dispatchDragEvent', { type, ...point, data: { items: [], files: [source], dragOperationsMask: 1 } }); // 不使用页面合成事件替代原生拖入。
+    }
+    assert.equal(await client.evaluate('Boolean(document.querySelector(".document-drop-overlay, .document-upload-panel, dialog.document-import-dialog[open]"))'), false); // 其它模块不得显示上传或确认。
+    assert.equal((await api(config, '/api/docs?metaOnly=true')).docs.length, before); // 其它模块拖入不产生文档写入。
+  }
+  await waitFor(() => client.evaluate('Boolean(document.querySelector(".app-message"))'), (visible) => !visible, '上一项操作反馈自动关闭'); // 截图不混入文件传输验证的旧提示。
+  await client.evaluate('document.querySelector(\'button[title="云文档"]\')?.click(); true;'); // 打开真实云文档主页。
+  await waitFor(() => client.evaluate('Boolean(document.querySelector(".doc-home-page"))'), Boolean, '云文档主页'); // 确认工作区已实际挂载。
+  const point = await client.evaluate('(() => { const rect = document.querySelector(".document-drop-zone").getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()'); // 只有该区域拥有文件上传权限。
+  const data = { items: [], files: [source], dragOperationsMask: 1 }; // 本次合成源对应的原生拖拽数据。
+  for (const type of ['dragEnter', 'dragOver']) { // type 为松开前的实际拖入阶段。
+    await client.command('Input.dispatchDragEvent', { type, ...point, data }); // 真实提示来自区域 DOM 事件。
+  }
+  await waitFor(() => client.evaluate('document.querySelector(".document-drop-card")?.textContent ?? ""'), (text) => text.includes('上传到 云盘'), '云文档上传目标'); // 不接受旧全局导入提示。
+  await captureUI(client, 'cloud-drop-overlay.png'); // 保存参考图中的淡色遮罩及上传目标。
+  await client.command('Network.enable'); // 仅对本次隔离页面设置可观察的真实网络速度。
+  await client.command('Network.emulateNetworkConditions', { offline: false, latency: 100, downloadThroughput: 2 * 1024 * 1024, uploadThroughput: 128 * 1024 }); // 足够观察上传，不修改生产限速配置。
+  try { // 失败也恢复当前测试页面的网络条件。
+    await client.command('Input.dispatchDragEvent', { type: 'drop', ...point, data }); // 松开即开始上传，不点击导入确认。
+    await waitFor(() => client.evaluate('document.querySelector(".document-upload-percent")?.textContent ?? ""'), (text) => Number.parseInt(text, 10) > 0 && Number.parseInt(text, 10) < 100, '实际请求上传进度'); // 百分比必须来自真实发送事件。
+    assert.equal(await client.evaluate('Boolean(document.querySelector("dialog.document-import-dialog[open]"))'), false); // 拖入不能出现旧的二次确认。
+    await captureUI(client, 'cloud-upload-progress.png'); // 保存上传计数、速度、文件名和当前比例。
+    await client.evaluate('Array.from(document.querySelectorAll(".document-upload-summary button")).find((button) => button.textContent.trim() === "全部暂停")?.click(); true;'); // 通过真实面板暂停请求。
+    await waitFor(() => client.evaluate('Array.from(document.querySelectorAll(".document-upload-summary button")).some((button) => button.textContent.trim() === "全部继续" && !button.disabled)'), Boolean, '暂停请求完成清理'); // 不允许两个队列循环同时运行。
+    await client.evaluate('Array.from(document.querySelectorAll(".document-upload-summary button")).find((button) => button.textContent.trim() === "全部继续")?.click(); true;'); // 使用相同任务编号继续。
+    await waitFor(() => client.evaluate('document.querySelector(".document-upload-header")?.textContent ?? ""'), (text) => text.includes('全部上传成功'), '云文档自动上传完成'); // 真实成功响应才显示完成。
+  } finally {
+    await client.command('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); // 恢复该测试页面的正常网络，不影响用户其它窗口。
+  }
+  assert.equal(await client.evaluate('Boolean(document.querySelector(".doc-home-page"))'), true); // 自动上传完成后不强制打开文档。
+  const docs = (await api(config, '/api/docs?metaOnly=true')).docs; // 服务端实际目录结果。
+  assert.equal(docs.filter((doc) => doc.title === title).length, 1); // 暂停重试不能创建两份同名文档。
+  assert.equal(docs.length, before + 1); // 区域外和重试都没有额外写入。
+  await captureUI(client, 'cloud-upload-success.png'); // 保存绿色完成态、体积汇总与打开操作。
+  await client.evaluate('document.querySelector(".document-upload-open")?.click(); true;'); // 使用完成项的真实打开入口。
+  await waitFor(() => client.evaluate('Boolean(document.querySelector(".lark-content-stage"))'), Boolean, '打开已上传文档'); // 走原有工作区切换，不直接操纵 Vue。
+  await client.evaluate('document.querySelector(\'button[aria-label="关闭上传列表"]\')?.click(); true;'); // 完成后关闭列表，释放本批文件引用。
+  await waitFor(() => client.evaluate('Boolean(document.querySelector(".document-upload-panel"))'), (visible) => !visible, '关闭已完成上传列表'); // 不留废弃覆盖层。
+  console.log('云文档真实验收通过：其它模块不上传、区域内自动上传、实际进度、暂停继续不重复、完成列表及主动打开。'); // 只报告实际验证范围。
+}
+
 /** read 为异步观察方法，accept 为条件，label 为失败说明；返回满足条件的结果，二十秒超时抛错。 */
 async function waitFor(read, accept, label) {
   const end = Date.now() + 20000; // 当前观察最长等待二十秒。
@@ -301,6 +353,7 @@ try {
   assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), true); // 实际调用宿主 shell，唤起资源管理器定位合成文件，不运行文件内容。
   await fs.unlink(path.join(second.profileRoot, 'received', 'dual-instance-synthetic.bin')); // 只删除本次已经核对过的合成文件，模拟用户移走文件。
   assert.equal(await clientB.evaluate(`window.larkDesktop.revealTransfer(${JSON.stringify(receivedTask.id)})`), false); // 已移动文件不得显示假成功。
+  await verifyCloudUpload(clientA, first, root); // 用同一真实程序验证云文档区域与后台上传，不访问正式资料。
   await new Promise((resolve, reject) => { // resolve 在 A 完全退出后完成，reject 接收专用 IPC 错误。
     pair.childList[0].once('exit', resolve); // 先订阅退出，避免漏掉快速关闭。
     pair.childList[0].send('lan-test:quit', (error) => { // error 为当前测试子进程通道错误。

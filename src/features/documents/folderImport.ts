@@ -60,8 +60,9 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
     }
   }
 
-  /** 将 file 转换为普通导入项，plainTextOnly 为真时保持字面纯文本；读取、上传失败时拒绝以保留重试。 */
-  async function convert(file: File, plainTextOnly = false): Promise<ReturnType<typeof convertImportFile>> {
+  /** file 为源文档，plainTextOnly 保留字面文本，externalSignal 可暂停当前轮次的图片请求；失败拒绝并保留已成功资源缓存。 */
+  async function convert(file: File, plainTextOnly = false, externalSignal?: AbortSignal): Promise<ReturnType<typeof convertImportFile>> {
+    const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal; // 批次释放或用户暂停均中止本次资源请求。
     const bytes = await file.arrayBuffer(); // 已通过普通队列体积校验。
     if (plainTextOnly || /\.txt$/i.test(file.name)) { // 纯文本模式或 TXT 不解释图片与 Markdown 标记（DOC-06）。
       return convertImportFile(file.name, bytes, { plainTextOnly: true }); // 保留原有文本转义。
@@ -89,7 +90,7 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
       }
       let url = uploads.get(path); // 同批共享图片只上传一次。
       if (!url) { // 第一次遇到该图片。
-        url = await uploadImageApi(await readImage(image), controller.signal); // 使用服务端校验后的新地址。
+        url = await uploadImageApi(await readImage(image), signal); // 暂停当前轮次不会清空已上传图片缓存。
         uploads.set(path, url); // 单项失败重试也复用已上传资源。
       }
       lineList[index] = `![${match[1]}](${url})`; // 仅替换已成功上传的本地资源地址。
@@ -105,15 +106,16 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
     return converted; // 返回标题、正文和提示。
   }
 
-  /** 从 targetId 开始建立 file 的相对目录链，返回最终目录编号，创建失败时保留已成功父目录以便重试。 */
-  async function getParentId(file: File, targetId: string | null): Promise<string | null> {
+  /** file/targetId 固定相对目录与目标，externalSignal 暂停当前轮次；返回最终目录编号，失败保留幂等编号供继续。 */
+  async function getParentId(file: File, targetId: string | null, externalSignal?: AbortSignal): Promise<string | null> {
+    const signal = externalSignal ? AbortSignal.any([controller.signal, externalSignal]) : controller.signal; // 释放批次与暂停请求共用取消语义。
     let parentId = targetId; // 当前正要创建的目录所属位置。
     const relativePath = getImportRelativePath(file); // 读取当前文件的相对目录路径。
     for (const title of relativePath.split('/').slice(0, -1)) { // title 为从所选根目录到文件所在目录的分段。
       if (!title) { // 跳过空分段，兼容混合拖入的顶层单文件。
         continue; // 直接留在当前目标目录。
       }
-      if (controller.signal.aborted) { // 工作区已卸载。
+      if (signal.aborted) { // 工作区卸载或用户暂停后不再建立后续目录。
         throw new Error('文件夹导入已停止'); // 不再创建后续目录。
       }
       const key = JSON.stringify([parentId, title]); // 同名但不同父目录的节点不得混用。
@@ -126,7 +128,7 @@ export function createFolderImport(fileList: File[], onCreated: (folder: DocItem
           parentId, // 已验证的目标或前一层目录。
           content: '', // 文件夹没有正文。
           isFolder: true, // 请求创建目录节点。
-        });
+        }, signal); // 暂停时中止当前目录请求，继续时仍复用相同幂等编号。
         createdIds.add(folder.id); // 记录成功，便于下一篇复用。
         if (!controller.signal.aborted) { // 宿主仍存在才更新目录。
           onCreated(folder); // 保持工作区目录与已提交的服务端记录一致。

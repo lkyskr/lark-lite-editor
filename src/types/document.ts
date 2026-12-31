@@ -68,10 +68,11 @@ export interface ImportNodeReqParams extends Pick<DocItem, 'id' | 'title' | 'con
 /** 一项文件在确认、读取、提交及结果展示期间的全部状态。 */
 export interface DocumentImportItem {
   id: string; // 本批次固定请求 ID，用于响应丢失后的幂等重试。
-  file: File; // 原始文件仅保留到弹窗关闭，不持久化到本地草稿。
+  file: File; // 原文件保留至批次清理，供暂停或失败后重试，不持久化到本地草稿。
   status: 'ready' | 'invalid' | 'importing' | 'success' | 'error'; // invalid 为不可导入，error 可重试。
   message: string; // 校验、失败或图片未导入的可读原因。
   created?: DocItem; // 成功后的结果，用于打开文档及避免重复提交。
+  uploadedBytes?: number; // 原文件等效进度，按其提交请求的上传比例换算；只有服务端成功响应才标记完成。
 }
 
 /** 工作区注入导入队列的状态读取与结果同步回调。 */
@@ -79,7 +80,7 @@ export interface DocumentImportOptions {
   getDefaultParentId: () => string | null; // 松开文件时固定默认位置。
   isBlocked: () => boolean; // 启动加载或整库恢复期间禁止导入。
   onCreated: (doc: DocItem) => void; // 接收完整文档并同步正文缓存、版本基线。
-  onOpen: (id: string) => void; // 单文件成功后通过现有入口切换文档。
+  onOpen: (id: string) => void; // 手动导入单文件成功后切换文档，拖入上传完成不自动导航。
 }
 
 /** 反向链接接口返回的来源摘要，不携带整篇来源正文。 */

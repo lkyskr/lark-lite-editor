@@ -20,5 +20,5 @@
 @import './tasks/popovers.css';
 @import './common/responsive.css';
 @import './documents/references.css';
-@import './documents/import.css'; /* 全局文件拖入提示和导入确认，选择器仅作用于导入组件。 */
+@import './documents/import.css'; /* 手动导入确认样式；云文档区域拖放及上传列表样式由各自组件隔离。 */
 @import './documents/backlinks.css'; /* 反向链接来源及上下文，只影响独立弹窗。 */
