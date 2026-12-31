@@ -1,18 +1,16 @@
 <script setup lang="ts">
+// 使用应用层统一的拖动与宽度保存逻辑。
+import SidebarResize from '@/components/layout/SidebarResize.vue';
 /** 局域网工作台统一设置中心（覆盖 SET-01 个人资料、SET-02 网络设备、SET-03 文件传输、SET-04 通知快捷键、SET-05 隐私存储、SET-06 数值边界）。 */
 import { computed, ref, watch } from 'vue'; // 引入响应式与监听器工具。
 import {
-  Bell, // 通知与快捷键分类图标。
   FolderDown, // 文件传输分类图标。
-  Moon, // 暗黑主题图标。
-  Network, // 网络与设备分类图标。
   RefreshCw, // 刷新诊断图标。
-  Shield, // 隐私与存储分类图标。
-  Sun, // 浅色主题图标。
-  User, // 个人资料分类图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
+import { chooseLocalFolderApi } from '@/api/lanApi'; // 通过本地接口选择网页版保存目录。
 import ActionButton from '@/components/common/ActionButton.vue'; // 引入统一公共按钮组件。
 import type {
+  LanDevice, // 设备在线状态类型。
   LanDiagnosticsResInfo,
   LanNetworkInterface,
   LanSameNamePolicy,
@@ -84,14 +82,15 @@ const props = defineProps<{
   interfaceList: LanNetworkInterface[]; // 本机实时网卡列表。
   diagnostics: LanDiagnosticsResInfo | null; // 网络诊断摘要。
   saving: boolean; // 保存提交加载态。
-  theme: 'light' | 'dark'; // 当前明暗主题。
+  devices: LanDevice[]; // 真实设备列表，底部统计在线数量。
+  scanning: boolean; // 正在扫描时禁止重复点击。
 }>();
 
 /** 向父级工作区派发保存、诊断刷新与主题切换事件。 */
 const emit = defineEmits<{
   (event: 'save', patch: UpdateLanSettingsReqParams): void; // 提交完整表单补丁。
   (event: 'refresh-diagnostics'): void; // 刷新网络诊断信息。
-  (event: 'toggle-theme'): void; // 切换全局明暗主题。
+  (event: 'scan'): void; // 无参请求父级刷新真实设备列表。
   (event: 'open-backup'): void; // 快捷打开本地 SQLite 备份与恢复弹窗。
 }>();
 
@@ -106,6 +105,26 @@ const diagnosticsVisible = ref(false); // 点击“网络诊断”按钮展开�
 
 // 本地实时表单校验错误提示（用于拦截空姓名与负数边界 SET-01 / SET-06）。
 const formErrorText = ref(''); // 空串表示无错误。
+
+// onlineCount 为当前非离线设备数，随扫描结果变化自动重算。
+// 计算在线数，无参，返回设备总数，不改变原始列表。
+const onlineCount = computed(() => {
+  // device 为单台设备，返回其是否在线或忙碌。
+  return props.devices.filter((device) => device.status !== 'offline').length; // 仅统计可见的在线设备。
+});
+
+/** 选择接收目录，无参，无返回值。取消保留旧值，系统错误显示在表单中。 */
+async function chooseSaveFolder(): Promise<void> {
+  try { // 等待用户完成原生目录选择。
+    const folder = await chooseLocalFolderApi(); // 桌面与本地网页版共用目录选择入口。
+    if (folder) { // 取消选择时保持原值。
+      settingsFormData.value.saveDir = folder; // 暂存所选路径，点击保存后再提交。
+      formErrorText.value = ''; // 清理之前的选择错误。
+    }
+  } catch (error) { // error 为系统选择器或本地服务返回的错误。
+    formErrorText.value = error instanceof Error ? error.message : '无法选择文件夹'; // 明确展示失败原因。
+  }
+}
 
 // 根据持久化配置构建可编辑表单副本。
 function syncFormFromSettings(source: LanSettings | null): void {
@@ -179,15 +198,9 @@ function handleSubmitSettings(): void {
     return; // 终止提交。
   }
   formErrorText.value = ''; // 清空错误提示。
-  emit('save', structuredClone(form)); // 派发深拷贝后的配置补丁。
+  emit('save', { ...form }); // 复制基本类型字段，避免克隆 Vue 代理失败。
 }
 
-/**
- * 还原当前表单为上次已保存的配置。
- */
-function handleResetForm(): void {
-  syncFormFromSettings(props.settings); // 深拷贝恢复已保存值。
-}
 
 /**
  * 打开或刷新网络诊断卡片（SET-02）。
@@ -208,7 +221,6 @@ function handleOpenDiagnostics(): void {
         :class="['lan-settings-nav-btn', { 'is-active': activeTab === 'profile' }]"
         @click="activeTab = 'profile'"
       >
-        <User :size="16" />
         <span>个人资料</span>
       </button>
       <button
@@ -216,7 +228,6 @@ function handleOpenDiagnostics(): void {
         :class="['lan-settings-nav-btn', { 'is-active': activeTab === 'network' }]"
         @click="activeTab = 'network'"
       >
-        <Network :size="16" />
         <span>网络与设备</span>
       </button>
       <button
@@ -224,7 +235,6 @@ function handleOpenDiagnostics(): void {
         :class="['lan-settings-nav-btn', { 'is-active': activeTab === 'transfer' }]"
         @click="activeTab = 'transfer'"
       >
-        <FolderDown :size="16" />
         <span>文件传输</span>
       </button>
       <button
@@ -232,7 +242,6 @@ function handleOpenDiagnostics(): void {
         :class="['lan-settings-nav-btn', { 'is-active': activeTab === 'notification' }]"
         @click="activeTab = 'notification'"
       >
-        <Bell :size="16" />
         <span>通知与快捷键</span>
       </button>
       <button
@@ -240,10 +249,18 @@ function handleOpenDiagnostics(): void {
         :class="['lan-settings-nav-btn', { 'is-active': activeTab === 'privacy' }]"
         @click="activeTab = 'privacy'"
       >
-        <Shield :size="16" />
         <span>隐私与存储</span>
       </button>
+      <!-- 底部固定展示实际网络状态和扫描入口。 -->
+      <footer class="lan-network-summary">
+        <span>● {{ selectedInterfaceIp }}<br />{{ onlineCount }} 台在线</span>
+        <ActionButton type="button" :disabled="scanning" @click="emit('scan')">
+          {{ scanning ? '扫描中' : '扫描' }}
+        </ActionButton>
+      </footer>
     </aside>
+    <!-- 拖动边界与左侧菜单同步显示。 -->
+    <SidebarResize />
 
     <!-- 右侧配置表单主区 -->
     <div class="lan-settings-main">
@@ -262,16 +279,8 @@ function handleOpenDiagnostics(): void {
                       : '隐私与存储'
             }}
           </h2>
-          <p class="lan-settings-subtitle">
-            设备编号：{{ settings?.deviceId || '初始化中…' }} · 当前本机 IP：{{ selectedInterfaceIp }}
-          </p>
         </div>
-        <div class="lan-settings-header-actions">
-          <ActionButton type="button" @click="emit('toggle-theme')">
-            <Sun v-if="theme === 'dark'" :size="14" />
-            <Moon v-else :size="14" />
-            <span>{{ theme === 'dark' ? '浅色主题' : '暗黑主题' }}</span>
-          </ActionButton>
+        <div v-if="activeTab === 'privacy'" class="lan-settings-header-actions">
           <ActionButton type="button" @click="emit('open-backup')">
             备份与恢复
           </ActionButton>
@@ -381,18 +390,22 @@ function handleOpenDiagnostics(): void {
         <!-- 3. 文件传输（SET-03） -->
         <div v-else-if="activeTab === 'transfer'" class="lan-settings-group">
           <label class="lan-field">
-            <span class="lan-field-label">默认文件保存目录</span>
-            <input
-              v-model="settingsFormData.saveDir"
-              type="text"
-              class="lan-input"
-              placeholder="请输入本机默认接收目录路径"
-            />
+            <span class="lan-field-label">保存目录</span>
+            <!-- 原生选择目录，长路径可悬停查看全文。 -->
+            <button
+              type="button"
+              class="lan-input lan-folder-picker"
+              :title="settingsFormData.saveDir"
+              @click="chooseSaveFolder"
+            >
+              <span>{{ settingsFormData.saveDir || '选择文件夹' }}</span>
+              <FolderDown :size="16" />
+            </button>
           </label>
           <label class="lan-field">
-            <span class="lan-field-label">同名文件冲突处理策略</span>
+            <span class="lan-field-label">同名文件</span>
             <select v-model="settingsFormData.sameNamePolicy" class="lan-input">
-              <option value="rename">自动重命名（追加序号）</option>
+              <option value="rename">自动重命名</option>
               <option value="overwrite">覆盖同名文件</option>
               <option value="ask">每次接收时询问</option>
             </select>
@@ -409,7 +422,7 @@ function handleOpenDiagnostics(): void {
           </label>
           <label class="lan-checkbox-field">
             <input v-model="settingsFormData.autoAcceptStarred" type="checkbox" />
-            <span>自动接收星标联系人发来的文件</span>
+            <span>星标联系人自动接收</span>
           </label>
         </div>
 
@@ -475,17 +488,13 @@ function handleOpenDiagnostics(): void {
             />
           </label>
         </div>
+        <!-- 保存按钮和字段一起滚动，窄窗口不会遮挡表单。 -->
+        <footer class="lan-settings-footer">
+          <ActionButton type="button" class="is-primary" :disabled="saving || !settings" @click="handleSubmitSettings">
+            {{ saving ? '保存中…' : '保存设置' }}
+          </ActionButton>
+        </footer>
       </div>
-
-      <!-- 底部固定操作条 -->
-      <footer class="lan-settings-footer">
-        <ActionButton type="button" :disabled="saving" @click="handleResetForm">
-          重置更改
-        </ActionButton>
-        <ActionButton type="button" class="is-primary" :disabled="saving" @click="handleSubmitSettings">
-          {{ saving ? '保存中…' : '保存设置' }}
-        </ActionButton>
-      </footer>
     </div>
   </section>
 </template>
@@ -501,10 +510,11 @@ function handleOpenDiagnostics(): void {
 }
 
 .lan-settings-nav {
-  width: 210px;
+  width: var(--sidebar-width, 284px); /* 使用统一的可拖动宽度。 */
   flex-shrink: 0;
   border-right: 1px solid var(--border-color);
   background-color: var(--bg-sidebar);
+  overflow: auto; /* 小窗口允许滚动到扫描按钮。 */
   padding: 16px 10px;
   display: flex;
   flex-direction: column;
@@ -523,7 +533,7 @@ function handleOpenDiagnostics(): void {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 9px 12px;
+  padding: 12px 10px; /* 设置项保持原型的点击高度。 */
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -569,10 +579,16 @@ function handleOpenDiagnostics(): void {
   font-weight: 600;
 }
 
-.lan-settings-subtitle {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: var(--text-muted);
+.lan-network-summary {
+  margin-top: auto; /* 推至菜单底部。 */
+  display: flex; /* 状态和操作并排。 */
+  align-items: center; /* 按钮垂直居中。 */
+  justify-content: space-between; /* 两端对齐。 */
+  border-top: 1px solid var(--border-color); /* 分隔网络信息。 */
+  padding-top: 12px; /* 留出呼吸空间。 */
+  font-size: 12px; /* 次级信息字号。 */
+  line-height: 1.7; /* 区分地址和设备数。 */
+  color: var(--text-secondary); /* 使用主题辅助色。 */
 }
 
 .lan-settings-header-actions {
@@ -594,20 +610,24 @@ function handleOpenDiagnostics(): void {
 .lan-settings-content {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  padding: 22px 2.5%; /* 内容和标题栏留出边距。 */
 }
 
 .lan-settings-group {
-  max-width: 560px;
+  padding: 16px; /* 字段组内边距。 */
+  border: 1px solid var(--border-color); /* 围合配置项。 */
+  border-radius: 12px; /* 与原型的表单圆角一致。 */
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
 .lan-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: flex; /* 标签和控件横向排列。 */
+  align-items: center; /* 标签居中。 */
+  justify-content: space-between; /* 控件靠右对齐。 */
+  flex-wrap: wrap; /* 空间不足时控件另起一行。 */
+  gap: 10px; /* 避免挤压标签。 */
 }
 
 .lan-field-label {
@@ -617,7 +637,7 @@ function handleOpenDiagnostics(): void {
 }
 
 .lan-input {
-  width: 100%;
+  width: min(100%, 260px); /* 长路径有足够空间，窄屏不溢出。 */
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
@@ -637,6 +657,9 @@ function handleOpenDiagnostics(): void {
 }
 
 .lan-checkbox-field {
+  flex-direction: row-reverse; /* 勾选框统一在右侧。 */
+  justify-content: space-between; /* 文案靠左。 */
+  min-height: 32px; /* 保持舒适点击区域。 */
   display: flex;
   align-items: center;
   gap: 8px;
@@ -672,11 +695,17 @@ function handleOpenDiagnostics(): void {
 }
 
 .lan-settings-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 24px;
-  border-top: 1px solid var(--border-color);
-  background-color: var(--bg-page);
+  display: grid; /* 保存操作铺满表单宽度。 */
+  margin: 12px 16px; /* 对齐表单内容。 */
+}
+.lan-folder-picker {
+  display: flex; /* 目录图标和路径并排。 */
+  justify-content: space-between; /* 图标靠右。 */
+  cursor: pointer; /* 明示可选文件夹。 */
+}
+.lan-folder-picker span {
+  overflow: hidden; /* 路径过长时不挤压图标。 */
+  text-overflow: ellipsis; /* 长路径显示省略号。 */
+  white-space: nowrap; /* 避免撑高表单。 */
 }
 </style>

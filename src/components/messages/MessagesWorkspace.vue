@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 使用应用层统一的拖动与宽度保存逻辑。
+import SidebarResize from '@/components/layout/SidebarResize.vue';
 /** 局域网消息主工作区：覆盖私聊会话管理、分类过滤、独立草稿、输入法保护、快捷键切换、消息操作、历史检索定位与阅读位置记忆（阶段 C）。 */
 import { computed, nextTick, ref, watch } from 'vue'; // 引入 Vue 组合式 API。
 import {
@@ -1080,6 +1082,8 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
         </button>
       </div>
     </aside>
+    <!-- 拖动边界与左侧菜单同步显示。 -->
+    <SidebarResize v-if="sidebarOpen" />
 
     <!-- 右侧聊天消息流与输入区 -->
     <div :class="['lan-chat-main', { 'is-nudging': nudgingActive }]">
@@ -1642,7 +1646,7 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
 }
 
 .lan-conv-sidebar {
-  width: 290px;
+  width: var(--sidebar-width, 284px); /* 使用统一的可拖动宽度。 */
   flex-shrink: 0;
   border-right: 1px solid var(--border-color);
   background-color: var(--bg-sidebar);

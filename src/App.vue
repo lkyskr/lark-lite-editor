@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'; // 引入 Vue 组合式 API 与异步组件工具。
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'; // 引入 Vue 组合式 API 与异步组件工具。
 import { Database } from 'lucide-vue-next'; // 引入加载与连接异常屏图标。
 import ActionButton from '@/components/common/ActionButton.vue'; // 引入公共操作按钮组件。
+// 六个业务模块共享二级栏分隔条。
+import SidebarResize from '@/components/layout/SidebarResize.vue';
 import AppRail from '@/components/layout/AppRail.vue'; // 引入最左侧一级应用导航栏。
 import Sidebar from '@/components/documents/sidebar/Sidebar.vue'; // 引入知识库多层级目录侧边栏。
 import DocumentWorkspace from '@/components/documents/editor/DocumentWorkspace.vue'; // 引入文档编辑主工作区组件。
@@ -64,7 +66,7 @@ const NARROW_VIEWPORT_MEDIA_QUERY = '(max-width: 1024px)'; // 两侧面板同时
 const RAIL_COMPACT_INIT_WIDTH = 1100; // 初始窗口窄于此值时默认窄栏展示。
 const RAIL_WIDTH_STORAGE_KEY = 'lark_lite_rail_width_v1'; // 本地存储一级应用栏宽度的键名。
 const SIDEBAR_WIDTH_STORAGE_KEY = 'lark_lite_sidebar_width_v1'; // 本地存储二级目录侧栏宽度的键名。
-const RAIL_MIN_WIDTH = 132; // 一级应用栏展开态最小宽度（像素）。
+const RAIL_MIN_WIDTH = 112; // 一级应用栏展开态最小宽度（像素）。
 const RAIL_MAX_WIDTH = 280; // 一级应用栏最大宽度（像素）。
 const RAIL_COMPACT_DRAG_THRESHOLD = 104; // 向左拖过此阈值自动折叠为 68px 窄栏。
 const SIDEBAR_MIN_WIDTH = 196; // 二级目录侧栏最小宽度（像素）。
@@ -367,9 +369,15 @@ function loadSavedPaneWidth(storageKey: string, fallback: number, min: number, m
 }
 
 // 一级应用栏宽度与二级目录侧栏宽度（单位：像素，支持拖拽调宽与刷新记忆）。
-const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 166, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 一级应用栏宽度。
-const sidebarWidth = ref(loadSavedPaneWidth(SIDEBAR_WIDTH_STORAGE_KEY, 256, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)); // 二级目录侧栏宽度。
+const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 112, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 一级应用栏宽度。
+const sidebarWidth = ref(loadSavedPaneWidth(SIDEBAR_WIDTH_STORAGE_KEY, 284, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)); // 六个模块共用的二级侧栏宽度。
 const resizingPane = ref<'rail' | 'sidebar' | null>(null); // 当前正在拖动的边界标识，用于高亮蓝线。
+// 将拖动状态共享给所有分隔条，高亮随鼠标释放自动结束。
+provide('resizingPane', resizingPane);
+// event 为分隔条按下事件，启动二级栏拖动并由原有松手逻辑保存宽度，无返回值。
+provide('startSidebarResize', (event: MouseEvent) => {
+  handleStartPaneResize('sidebar', event); // 复用现有边界计算和监听清理。
+});
 let resizeStartX = 0; // 拖动按下时的鼠标横坐标（像素）。
 let resizeStartWidth = 0; // 拖动按下时的目标栏初始宽度（像素）。
 
@@ -1227,6 +1235,8 @@ onBeforeUnmount(() => {
       :profile-name="lanSettings?.displayName"
       :profile-status="lanSettings?.status"
       @select-module="handleSwitchAppModule"
+      :theme="theme"
+      @toggle-theme="handleToggleTheme"
       @toggle-compact="railCompact = !railCompact"
       @open-doc="handleRailOpenDoc"
       @close-doc="handleRailCloseDoc"
@@ -1285,15 +1295,7 @@ onBeforeUnmount(() => {
     />
 
     <!-- 二级侧栏右侧拖拽调宽分割条（悬停与拖动时亮起 2px 飞书蓝竖线） -->
-    <div
-      v-if="!narrowEditor && ((activeView === 'tasks' && sidebarOpen) || (activeModule === 'docs' && sidebarVisible))"
-      :class="['pane-resize-handle', { 'is-dragging': resizingPane === 'sidebar' }]"
-      title="左右拖动调节目录栏宽度"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="调节二级目录栏宽度"
-      @mousedown.prevent="handleStartPaneResize('sidebar', $event)"
-    />
+    <SidebarResize v-if="!narrowEditor && ((activeView === 'tasks' && sidebarOpen) || (activeModule === 'docs' && sidebarVisible))" />
 
     <!-- 第三栏主工作区：六大一级模块对称切换 -->
     <div class="lark-main-workspace">
@@ -1303,10 +1305,11 @@ onBeforeUnmount(() => {
         :interface-list="lanInterfaceList"
         :diagnostics="lanDiagnostics"
         :saving="lanSettingsSaving"
-        :theme="theme"
+        :devices="lanDeviceList"
+        :scanning="lanScanLoading"
+        @scan="scanLanDevices"
         @save="saveLanSettings"
         @refresh-diagnostics="refreshLanDiagnostics"
-        @toggle-theme="handleToggleTheme"
         @open-backup="handleOpenBackupModal"
       />
 

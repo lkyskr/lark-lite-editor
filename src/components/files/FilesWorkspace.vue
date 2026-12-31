@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 使用应用层统一的拖动与宽度保存逻辑。
+import SidebarResize from '@/components/layout/SidebarResize.vue';
 /** 局域网文件中心主工作区：覆盖传输队列分类、检索、收藏、批量接收、状态机操作与文件夹明细展开（阶段 D）。 */
 import { computed, ref } from 'vue'; // 引入响应式与计算属性工具。
 import {
@@ -231,6 +233,8 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
         <span class="lan-files-count">{{ shareList.length }}</span>
       </button>
     </aside>
+    <!-- 拖动边界与左侧菜单同步显示。 -->
+    <SidebarResize />
 
     <!-- 右侧传输队列主列表 -->
     <div class="lan-files-main">
@@ -455,7 +459,7 @@ function handleShowSaveLocation(item: LanFileTransfer): void {
 }
 
 .lan-files-nav {
-  width: 210px;
+  width: var(--sidebar-width, 284px); /* 使用统一的可拖动宽度。 */
   flex-shrink: 0;
   border-right: 1px solid var(--border-color);
   background-color: var(--bg-sidebar);

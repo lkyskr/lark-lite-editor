@@ -3,13 +3,15 @@ import { ref, watch } from 'vue'; // 管理仅属于导航栏的入口显示状�
 import OverflowTooltip from '@/components/common/OverflowTooltip.vue'; // 引入超长标题溢出深色小浮窗。
 import ContextMenu, { type ContextMenuEntry } from '@/components/common/ContextMenu.vue'; // 引入通用右键上下文菜单组件。
 import {
-  MessageSquare, // 消息模块图标（NAV-01）
+  MessageCircle, // 消息模块图标（NAV-01）
   Users, // 通讯录模块图标（NAV-01）
-  HardDrive, // 文件传输与共享模块图标（NAV-01）
+  Folder, // 文件传输与共享模块图标（NAV-01）
   FileText, // 云文档与已打开文档图标
   CheckSquare, // 任务模块图标
-  Settings, // 设置模块图标（NAV-01）
-  ChevronsLeft, // 宽窄切换双箭头图标
+  Sun, // 暗色下显示切换至浅色的图标。
+  Moon, // 浅色下显示切换至暗色的图标。
+  SlidersHorizontal, // 设置模块图标（NAV-01）
+  PanelLeftClose, // 折叠应用栏图标
   BarChart3, // 我的任务统计图标
   X, // 悬浮关闭单条文档记录图标
   ArrowDown, // 批量关闭历史栏图标
@@ -25,6 +27,7 @@ export interface RailOpenedDoc { // 导出已打开文档条目接口
 } // 接口定义结束
 
 const props = defineProps<{ // 声明一级应用栏接收的属性
+  theme: string; // 当前主题决定底部按钮图标。
   activeModule: AppModuleKey; // 当前激活的一级模块（回收站归属云文档选中态）
   activeDocId: string; // 当前正在编辑的文档 ID（用于高亮对应历史项）
   isTaskStatsActive: boolean; // 当前是否正处于“我的任务统计”仪表盘
@@ -37,6 +40,7 @@ const props = defineProps<{ // 声明一级应用栏接收的属性
 
 const emit = defineEmits<{ // 声明向上派发的导航事件
   (e: 'select-module', mod: AppModuleKey): void; // 切换一级业务模块
+  (e: 'toggle-theme'): void; // 无参数，通知外层切换并保存主题。
   (e: 'toggle-compact'): void; // 切换宽栏/窄栏模式
   (e: 'open-doc', docId: string): void; // 点击历史项打开对应文档
   (e: 'close-doc', docId: string): void; // 点击悬浮关闭按钮移除单条已打开文档
@@ -45,13 +49,13 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
 }>(); // Emits 结束
 
 const TASK_STATS_HISTORY_KEY = 'lark_lite_task_stats_history_v1'; // 统计历史入口的本地显示偏好键，不涉及任务数据。
-const taskStatsHistoryVisible = ref(loadTaskStatsHistoryVisible()); // 默认显示以兼容旧版，关闭后刷新仍保持隐藏。
+const taskStatsHistoryVisible = ref(loadTaskStatsHistoryVisible()); // 访问统计后才显示快捷历史。
 const historyContextMenu = ref<{ x: number; y: number; items: ContextMenuEntry[] } | null>(null); // 一级栏历史项右键菜单状态。
 
 /** 读取统计历史入口偏好；浏览器存储不可用时沿用默认显示行为。 */
 function loadTaskStatsHistoryVisible(): boolean {
   try {
-    return localStorage.getItem(TASK_STATS_HISTORY_KEY) !== 'hidden'; // 仅明确关闭过的入口隐藏。
+    return localStorage.getItem(TASK_STATS_HISTORY_KEY) === 'visible'; // 仅在访问过统计页后显示快捷记录。
   } catch {
     return true; // 存储受限时仍允许使用导航入口。
   }
@@ -150,7 +154,7 @@ watch(() => props.isTaskStatsActive, (active) => {
         @click="emit('select-module', 'messages')"
       >
         <span class="rail-icon-wrap">
-          <MessageSquare :size="19" class="rail-icon" />
+          <MessageCircle :size="19" class="rail-icon" />
           <span v-if="(unreadMessageCount ?? 0) > 0" class="rail-badge">
             {{ (unreadMessageCount ?? 0) > 99 ? '99+' : unreadMessageCount }}
           </span>
@@ -176,7 +180,7 @@ watch(() => props.isTaskStatsActive, (active) => {
         title="文件"
         @click="emit('select-module', 'files')"
       >
-        <HardDrive :size="19" class="rail-icon" />
+        <Folder :size="19" class="rail-icon" />
         <span class="rail-label">文件</span>
       </button>
 
@@ -193,7 +197,7 @@ watch(() => props.isTaskStatsActive, (active) => {
 
       <button
         type="button"
-        :class="['rail-btn', { 'is-active': activeModule === 'tasks' && !isTaskStatsActive }]"
+        :class="['rail-btn', { 'is-active': activeModule === 'tasks' }]"
         :aria-pressed="activeModule === 'tasks' && !isTaskStatsActive"
         title="任务"
         @click="emit('select-module', 'tasks')"
@@ -202,20 +206,11 @@ watch(() => props.isTaskStatsActive, (active) => {
         <span class="rail-label">任务</span>
       </button>
 
-      <button
-        type="button"
-        :class="['rail-btn', { 'is-active': activeModule === 'settings' }]"
-        :aria-pressed="activeModule === 'settings'"
-        title="设置"
-        @click="emit('select-module', 'settings')"
-      >
-        <Settings :size="19" class="rail-icon" />
-        <span class="rail-label">设置</span>
-      </button>
+
     </div>
 
     <!-- 历史操作栏上提至模块入口下方，附带分隔线与批量关闭入口 -->
-    <div class="rail-history-section">
+    <div v-if="openedDocs.length || taskStatsHistoryVisible" class="rail-history-section">
       <div class="rail-divider-row">
         <span class="rail-divider-line" />
         <button
@@ -299,6 +294,22 @@ watch(() => props.isTaskStatsActive, (active) => {
     </div>
 
     <div class="rail-bottom-fold">
+      <!-- 将全局操作固定在导航底部，收窄后保留图标。 -->
+      <button type="button" class="rail-btn" title="切换主题" @click="emit('toggle-theme')">
+        <Sun v-if="theme === 'dark'" :size="17" />
+        <Moon v-else :size="17" />
+        <span class="rail-label">主题</span>
+      </button>
+      <button
+        type="button"
+        :class="['rail-btn', { 'is-active': activeModule === 'settings' }]"
+        :aria-pressed="activeModule === 'settings'"
+        title="设置"
+        @click="emit('select-module', 'settings')"
+      >
+        <SlidersHorizontal :size="19" class="rail-icon" />
+        <span class="rail-label">设置</span>
+      </button>
       <button
         type="button"
         class="rail-btn rail-fold-btn"
@@ -307,8 +318,8 @@ watch(() => props.isTaskStatsActive, (active) => {
         :title="compact ? '展开应用栏' : '收起应用栏'"
         @click="emit('toggle-compact')"
       >
-        <ChevronsLeft :size="16" :class="['rail-icon', { 'is-rotated': compact }]" />
-        <span v-if="!compact" class="rail-wide-text">收起应用栏</span>
+        <PanelLeftClose :size="16" :class="['rail-icon', { 'is-rotated': compact }]" />
+        <span class="rail-label">{{ compact ? '展开' : '折叠' }}</span>
       </button>
     </div>
 

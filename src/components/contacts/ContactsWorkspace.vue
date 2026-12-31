@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// 使用应用层统一的拖动与宽度保存逻辑。
+import SidebarResize from '@/components/layout/SidebarResize.vue';
 /** 局域网通讯录主工作区：提供部门折叠树、多维度搜索、分类切换、联系人名片、本地维护与手动添加设备（LAN-01 ~ LAN-05）。 */
 import { computed, ref, watch } from 'vue'; // 引入响应式与计算属性工具。
 import {
@@ -305,6 +307,8 @@ function formatStatusLabel(status: LanDevice['status']): string {
         </div>
       </div>
     </aside>
+    <!-- 拖动边界与左侧菜单同步显示。 -->
+    <SidebarResize />
 
     <!-- 右侧联系人名片与本地资料维护区（LAN-02 / LAN-03） -->
     <div class="lan-contact-detail">
@@ -432,7 +436,7 @@ function formatStatusLabel(status: LanDevice['status']): string {
 }
 
 .lan-contacts-sidebar {
-  width: 300px;
+  width: var(--sidebar-width, 284px); /* 使用统一的可拖动宽度。 */
   flex-shrink: 0;
   border-right: 1px solid var(--border-color);
   background-color: var(--bg-sidebar);

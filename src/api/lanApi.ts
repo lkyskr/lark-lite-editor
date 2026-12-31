@@ -23,6 +23,17 @@ import type {
   UpdateLanSettingsReqParams,
 } from '@/types/lan'; // 引入共享局域网类型契约。
 
+/** 无参打开本机目录对话框，返回绝对路径或取消时的空串，接口错误交给设置页处理。 */
+export async function chooseLocalFolderApi(): Promise<string> {
+  if (window.larkDesktop) return (await window.larkDesktop.chooseFolder()) || ''; // 桌面版使用原生窗口，取消统一返回空串。
+  const response = await request('/api/lan/folder-picker', { // 本机用户主动点击后请求选择。
+    method: 'POST', // 选择器会触发本机窗口，不使用可缓存的读取请求。
+    headers: { 'X-Folder-Picker': 'local' }, // 禁止外站普通表单直接调用。
+  });
+  const result = await readJson<{ folder: string }>(response, '选择文件夹失败'); // folder 为用户确认后的完整目录。
+  return result.folder; // 由调用方决定是否保存。
+}
+
 /**
  * 读取本机局域网工作台完整配置。
  * @returns 当前已持久化的配置对象。

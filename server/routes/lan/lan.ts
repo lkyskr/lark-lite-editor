@@ -1,7 +1,8 @@
+import { execFile } from 'node:child_process'; // 仅运行固定的 Windows 文件夹选择器，不拼接用户输入。
 /** 局域网工作台设置、网卡诊断与设备通讯录 HTTP 路由（SET-01~06 / LAN-01~05）。 */
 import { Router, type Request, type Response } from 'express'; // 引入独立路由容器与请求响应类型。
 import { log } from '../../logger'; // 统一记录脱敏服务端异常。
-import { getLanDiagnostics, listIpv4Interfaces, triggerLanScan } from '../../services/lan/lanNetwork'; // 引入网卡、发现与诊断服务。
+import { getLanDiagnostics, listIpv4Interfaces, startLanDiscovery, stopLanDiscovery, triggerLanScan } from '../../services/lan/lanNetwork'; // 引入网卡、发现与诊断服务。
 import {
   addManualDevice,
   getLanSettings,
@@ -19,6 +20,33 @@ import type {
 /** 局域网设置与设备路由实例，由 server/index.ts 统一挂载。 */
 export const lanRouter = Router(); // 导出路由供服务入口装配。
 
+/** 本机浏览器请求原生目录选择。req 为请求，res 返回所选绝对路径，取消返回空串，系统异常返回错误。 */
+lanRouter.post('/api/lan/folder-picker', (req: Request, res: Response) => {
+  const origin = req.get('origin') ?? ''; // 取浏览器真实来源，限制为本机页面。
+  if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || req.get('x-folder-picker') !== 'local') { // 拦截外部页面的表单请求。
+    res.sendStatus(403); // 未经本机用户操作不得弹窗。
+    return; // 停止处理。
+  }
+  if (process.platform !== 'win32') { // 本机网页无法直接取得其他平台的绝对目录路径。
+    res.status(400).json({ error: '请使用桌面客户端选择本机文件夹' }); // 提供支持的操作方式。
+    return; // 避免调用不存在的系统工具。
+  }
+  const picker = [ // 固定脚本仅负责打开原生目录选择框，所选内容只通过标准输出返回。
+    'Add-Type -AssemblyName System.Windows.Forms', // 加载系统自带目录对话框。
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8', // 中文目录使用统一编码。
+    '$picker = New-Object System.Windows.Forms.FolderBrowserDialog', // 创建本次选择器。
+    'try { if ($picker.ShowDialog() -eq "OK") { [Console]::Write($picker.SelectedPath) } } finally { $picker.Dispose() }', // 确认时输出路径并释放对话框。
+  ].join('; '); // 各条固定命令按顺序运行。
+  // error 为系统异常，stdout 为本机用户所选目录，回调只发送一次响应。
+  execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', picker], { windowsHide: true }, (error, stdout) => {
+    if (error) { // 系统组件不可用时明确报错。
+      res.status(500).json({ error: '无法打开系统文件夹选择器' }); // 不暴露系统内部命令。
+      return; // 不再返回路径。
+    }
+    res.json({ folder: stdout.trim() }); // 取消时返回空字符串。
+  });
+});
+
 /** GET /api/lan/settings：读取本机局域网工作台完整配置。 */
 lanRouter.get('/api/lan/settings', (_req: Request, res: Response) => {
   try { // 读取配置并返回 JSON。
@@ -33,7 +61,12 @@ lanRouter.get('/api/lan/settings', (_req: Request, res: Response) => {
 lanRouter.put('/api/lan/settings', (req: Request, res: Response) => {
   try { // 校验并持久化配置。
     const patch = (req.body ?? {}) as UpdateLanSettingsReqParams; // 读取请求体补丁。
+    const previous = getLanSettings(); // 保留保存前的监听参数。
     const settings = updateLanSettings(patch); // 校验不通过抛出 LanValidationError。
+    if (previous.selectedInterface !== settings.selectedInterface || previous.scanIntervalSec !== settings.scanIntervalSec || previous.autoDiscover !== settings.autoDiscover) { // 仅网络参数变化时重建监听。
+      stopLanDiscovery(); // 关闭原网卡和定时器。
+      startLanDiscovery(); // 按已保存配置启动发现与接收服务。
+    }
     res.json({ settings }); // 返回保存后的完整配置。
   } catch (err) { // 区分 400 校验错误与 500 内部异常。
     if (err instanceof LanValidationError) { // 返回明确中文校验提示。
