@@ -1,4 +1,5 @@
 /* ==================== 一级应用栏与任务模块样式 ==================== */
+/* 新版头像、搜索与折叠布局在文件末尾覆盖历史定位规则。 */
 .lark-app-rail { /* 一级应用栏使用 180px 默认展开宽度和 68px 收起宽度。 */
   width: var(--rail-width, 180px); /* 跟随已保存的合法展开宽度。 */
   flex: none; /* 禁止被主内容区挤压 */
@@ -456,4 +457,130 @@
   font-weight: 600; /* 加粗数字 */
   line-height: 16px; /* 垂直居中 */
   text-align: center; /* 水平居中 */
+}
+.lark-app-rail {
+  display:grid; /* 顶部搜索和加号通过同一个网格排序。 */
+  grid-template-columns:1fr 32px; /* 顶部搜索和加号通过同一个网格排序。 */
+  grid-template-rows:32px 48px 1fr auto; /* 顶部搜索和加号通过同一个网格排序。 */
+  gap:4px; /* 顶部搜索和加号通过同一个网格排序。 */
+  padding:10px 6px; /* 顶部搜索和加号通过同一个网格排序。 */
+}
+.rail-profile-header {
+  display:contents; /* 头像和加号参与一级栏网格。 */
+}
+.rail-profile-chip {
+  position:static; /* 头像随网格正常布局。 */
+  transform:none; /* 释放旧头像定位偏移。 */
+  grid-column:1; /* 头像位于第一行左侧。 */
+  grid-row:1; /* 头像位于第一行左侧。 */
+  justify-self:start; /* 头像位于第一行左侧。 */
+  padding:0; /* 头像位于第一行左侧。 */
+  width:32px; /* 头像位于第一行左侧。 */
+  height:32px; /* 头像位于第一行左侧。 */
+}
+.rail-profile-avatar {
+  width:30px; /* 缩小首字并增加留白。 */
+  height:30px; /* 缩小首字并增加留白。 */
+  font-size:12px; /* 缩小首字并增加留白。 */
+}
+.rail-create-btn {
+  position:static; /* 网格负责定位，释放旧版绝对位置。 */
+  transform:none; /* 不沿用旧头像区的偏移。 */
+  grid-column:2; /* 展开时加号放在头像右边。 */
+  grid-row:1; /* 展开时加号放在头像右边。 */
+  justify-self:center; /* 展开时加号放在头像右边。 */
+}
+.rail-search-btn {
+  grid-column:1 / -1; /* 展开时搜索框占满一行。 */
+  grid-row:2; /* 展开时搜索框占满一行。 */
+  display:flex; /* 展开时搜索框占满一行。 */
+  align-items:center; /* 展开时搜索框占满一行。 */
+  gap:8px; /* 展开时搜索框占满一行。 */
+  height:32px; /* 展开时搜索框占满一行。 */
+  align-self:center; /* 展开时搜索框占满一行。 */
+  padding:0 10px; /* 展开时搜索框占满一行。 */
+  border:1px solid var(--border-color); /* 展开时搜索框占满一行。 */
+  border-radius:8px; /* 展开时搜索框占满一行。 */
+  background:color-mix(in srgb,var(--text-primary) 5%,transparent); /* 展开时搜索框占满一行。 */
+  color:var(--text-secondary); /* 展开时搜索框占满一行。 */
+  font-size:13px; /* 展开时搜索框占满一行。 */
+  cursor:pointer; /* 展开时搜索框占满一行。 */
+}
+.rail-module-list {
+  grid-column:1 / -1; /* 主导航独立占用剩余高度。 */
+  grid-row:3; /* 主导航独立占用剩余高度。 */
+  align-self:start; /* 主导航独立占用剩余高度。 */
+}
+.rail-bottom-fold {
+  grid-column:1 / -1; /* 底部工具留在窗口下方。 */
+  grid-row:4; /* 底部工具留在窗口下方。 */
+}
+.rail-module-list > .rail-btn {
+  height:32px; /* 展开行高与原型对齐。 */
+  min-height:32px; /* 展开行高与原型对齐。 */
+}
+.rail-btn.is-active {
+  font-weight:400; /* 选中项保持常规字重。 */
+  box-shadow:none; /* 选中项保持常规字重。 */
+  color:var(--text-primary); /* 选中项保持常规字重。 */
+}
+.lark-app-rail.is-compact {
+  display:grid; /* 折叠后顺序为头像搜索加号导航。 */
+  width:68px; /* 折叠后顺序为头像搜索加号导航。 */
+  grid-template-columns:1fr; /* 折叠后顺序为头像搜索加号导航。 */
+  grid-template-rows:42px 44px 44px 1fr auto; /* 折叠后顺序为头像搜索加号导航。 */
+  padding:10px 5px; /* 折叠后顺序为头像搜索加号导航。 */
+  gap:6px; /* 折叠后顺序为头像搜索加号导航。 */
+}
+.lark-app-rail.is-compact .rail-profile-header {
+  display:contents; /* 折叠时同样使用父级网格。 */
+}
+.lark-app-rail.is-compact .rail-profile-chip {
+  position:static; /* 网格负责窄栏头像对齐。 */
+  transform:none; /* 避免旧版左移半个头像宽度。 */
+  grid-column:1; /* 头像居中放置。 */
+  grid-row:1; /* 头像居中放置。 */
+  justify-self:center; /* 头像居中放置。 */
+  margin:0; /* 头像居中放置。 */
+}
+.lark-app-rail.is-compact .rail-search-btn {
+  grid-column:1; /* 圆形搜索按钮与加号等大。 */
+  grid-row:2; /* 圆形搜索按钮与加号等大。 */
+  width:32px; /* 圆形搜索按钮与加号等大。 */
+  height:32px; /* 圆形搜索按钮与加号等大。 */
+  padding:0; /* 圆形搜索按钮与加号等大。 */
+  border:0; /* 圆形搜索按钮与加号等大。 */
+  border-radius:50%; /* 圆形搜索按钮与加号等大。 */
+  justify-self:center; /* 圆形搜索按钮与加号等大。 */
+  justify-content:center; /* 圆形搜索按钮与加号等大。 */
+  background:var(--bg-surface); /* 圆形搜索按钮与加号等大。 */
+}
+.lark-app-rail.is-compact .rail-create-btn {
+  position:static; /* 收起后占据独立网格行。 */
+  transform:none; /* 圆形按钮按网格中心对齐。 */
+  grid-column:1; /* 加号位于搜索按钮下方。 */
+  grid-row:3; /* 加号位于搜索按钮下方。 */
+  justify-self:center; /* 加号位于搜索按钮下方。 */
+  width:32px; /* 加号位于搜索按钮下方。 */
+  height:32px; /* 加号位于搜索按钮下方。 */
+  padding:0; /* 加号位于搜索按钮下方。 */
+  border-radius:50%; /* 加号位于搜索按钮下方。 */
+  background:var(--bg-surface); /* 加号位于搜索按钮下方。 */
+}
+.lark-app-rail.is-compact .rail-module-list {
+  grid-row:4; /* 导航位于三个顶部入口下方。 */
+  grid-column:1; /* 导航位于三个顶部入口下方。 */
+  width:100%; /* 导航位于三个顶部入口下方。 */
+}
+.lark-app-rail.is-compact .rail-bottom-fold {
+  grid-row:5; /* 底部工具保持可见。 */
+  grid-column:1; /* 底部工具保持可见。 */
+  width:100%; /* 底部工具保持可见。 */
+}
+.lark-app-rail.is-compact .rail-module-list > .rail-btn > .rail-label {
+  opacity:1; /* 折叠标签在图标下保留。 */
+  visibility:visible; /* 折叠标签在图标下保留。 */
+  display:block; /* 折叠标签在图标下保留。 */
+  font-size:11px; /* 折叠标签在图标下保留。 */
+  transform:none; /* 标签自身占满按钮宽度，保持居中。 */
 }

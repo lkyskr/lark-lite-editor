@@ -66,7 +66,7 @@ import { showMessage } from '@/utils/ui/message'; // 引入轻量消息提示胶
 const NARROW_VIEWPORT_MEDIA_QUERY = '(max-width: 1024px)'; // 两侧面板同时占位会挤压正文的视口断点。
 
 // 一级应用栏初始自动收窄宽度阈值（单位：像素）。
-const RAIL_COMPACT_INIT_WIDTH = 1100; // 初始窗口窄于此值时默认窄栏展示。
+const RAIL_COMPACT_INIT_WIDTH = 1025; // 与1024px窗口自动折叠断点保持一致。
 const RAIL_WIDTH_STORAGE_KEY = 'lark_lite_rail_width_v1'; // 本地存储一级应用栏宽度的键名。
 const SIDEBAR_WIDTH_STORAGE_KEY = 'lark_lite_sidebar_width_v1'; // 本地存储二级目录侧栏宽度的键名。
 const RAIL_MIN_WIDTH = 160; // 展开栏最小逻辑宽度，避免头像和导航内容被挤成狭窄一列。
@@ -452,7 +452,7 @@ function loadSavedPaneWidth(storageKey: string, fallback: number, min: number, m
 }
 
 // 一级应用栏宽度与二级目录侧栏宽度（单位：像素，支持拖拽调宽与刷新记忆）。
-const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 180, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 默认与参考侧栏接近，旧的过窄宽度回退为 180px。
+const railWidth = ref(loadSavedPaneWidth(RAIL_WIDTH_STORAGE_KEY, 176, RAIL_MIN_WIDTH, RAIL_MAX_WIDTH)); // 首次使用原型的176px展开宽度。
 const sidebarWidth = ref(loadSavedPaneWidth(SIDEBAR_WIDTH_STORAGE_KEY, 284, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH)); // 六个模块共用的二级侧栏宽度。
 const resizingPane = ref<'rail' | 'sidebar' | null>(null); // 当前正在拖动的边界标识，用于高亮蓝线。
 // 将拖动状态共享给所有分隔条，高亮随鼠标释放自动结束。
@@ -842,6 +842,7 @@ function handleCloseDrawer(): void {
  */
 function handleViewportChange(event: MediaQueryListEvent): void {
   narrowViewport.value = event.matches; // 同步当前视口断点状态。
+  railCompact.value = event.matches; // 窗口跨断点自动收放一级栏。
   currentDrawer.value = null; // 跨断点时重置临时抽屉防遮挡正文。
 }
 
@@ -1354,6 +1355,7 @@ onBeforeUnmount(() => {
       :profile-status="lanSettings?.status"
       @select-module="handleSwitchAppModule"
       @open-collab="handleOpenRailCollab"
+      @open-search="globalSearchVisible = true"
       :theme="theme"
       @toggle-theme="handleToggleTheme"
       @toggle-compact="railCompact = !railCompact"

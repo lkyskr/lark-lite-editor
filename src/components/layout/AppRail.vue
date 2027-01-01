@@ -11,7 +11,7 @@ import {
   Sun, // 暗色下显示切换至浅色的图标。
   Moon, // 浅色下显示切换至暗色的图标。
   SlidersHorizontal, // 设置模块图标（NAV-01）
-  PanelLeftClose, // 折叠应用栏图标
+  Search, // 一级栏全局搜索入口。
   BarChart3, // 我的任务统计图标
   X, // 悬浮关闭单条文档记录图标
   ArrowDown, // 批量关闭历史栏图标
@@ -53,6 +53,7 @@ const emit = defineEmits<{ // 声明向上派发的导航事件
   (e: 'close-all-docs'): void; // 点击分隔线右侧“↓关闭”清空全部已打开文档记录
   (e: 'open-task-stats'): void; // 快捷打开我的任务统计仪表盘
   (e: 'open-collab', action: LanCollabAction): void; // 由应用层切到消息并打开现有协作弹窗。
+  (e: 'open-search'): void; // 从任意模块打开全局搜索。
 }>(); // Emits 结束
 
 const TASK_STATS_HISTORY_KEY = 'lark_lite_task_stats_history_v1'; // 统计历史入口的本地显示偏好键，不涉及任务数据。
@@ -237,6 +238,16 @@ watch(() => props.isTaskStatsActive, (active) => {
       </button>
     </div>
 
+    <button
+      type="button"
+      class="rail-search-btn"
+      aria-label="全局搜索"
+      title="搜索 (Ctrl + K)"
+      @click="emit('open-search')"
+    >
+      <Search :size="18" />
+      <span v-if="!compact">搜索 (Ctrl + K)</span>
+    </button>
     <div class="rail-module-list">
       <button
         type="button"
@@ -253,7 +264,6 @@ watch(() => props.isTaskStatsActive, (active) => {
         </span>
         <span class="rail-label">消息</span>
       </button>
-
       <button
         type="button"
         :class="['rail-btn', { 'is-active': activeModule === 'contacts' }]"
@@ -401,17 +411,6 @@ watch(() => props.isTaskStatsActive, (active) => {
       >
         <SlidersHorizontal :size="19" class="rail-icon" />
         <span class="rail-label">设置</span>
-      </button>
-      <button
-        type="button"
-        class="rail-btn rail-fold-btn"
-        :aria-expanded="!compact"
-        :aria-label="compact ? '展开应用栏' : '收起应用栏'"
-        :title="compact ? '展开应用栏' : '收起应用栏'"
-        @click="emit('toggle-compact')"
-      >
-        <PanelLeftClose :size="16" :class="['rail-icon', { 'is-rotated': compact }]" />
-        <span class="rail-label">{{ compact ? '展开' : '折叠' }}</span>
       </button>
     </div>
 
