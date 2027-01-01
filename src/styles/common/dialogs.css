@@ -1,4 +1,60 @@
 /* 统一弹窗控件：仅作用于模态区域，保持编辑器和工具栏的原有密度。 */
+.app-dialog.is-danger {
+  width:min(420px,calc(100vw - 32px)); /* 删除确认使用紧凑卡片布局。 */
+  padding:24px; /* 删除确认使用紧凑卡片布局。 */
+  border-radius:8px; /* 删除确认使用紧凑卡片布局。 */
+}
+.app-dialog.is-danger .lark-modal-header {
+  display:flex; /* 标题与关闭按钮顶边对齐。 */
+  align-items:flex-start; /* 标题与关闭按钮顶边对齐。 */
+  gap:16px; /* 标题与关闭按钮顶边对齐。 */
+  margin:0; /* 标题与关闭按钮顶边对齐。 */
+  padding:0; /* 标题与关闭按钮顶边对齐。 */
+  border:0; /* 标题与关闭按钮顶边对齐。 */
+}
+.app-dialog.is-danger h3 {
+  flex:1; /* 长文档名自然换行。 */
+  margin:0; /* 长文档名自然换行。 */
+  font-size:16px; /* 长文档名自然换行。 */
+  line-height:24px; /* 长文档名自然换行。 */
+  font-weight:400; /* 长文档名自然换行。 */
+  overflow-wrap:anywhere; /* 长文档名自然换行。 */
+}
+.app-dialog.is-danger .app-dialog-close {
+  flex:none; /* 关闭图标与标题首行居中。 */
+  width:20px; /* 关闭图标与标题首行居中。 */
+  height:24px; /* 关闭图标与标题首行居中。 */
+  padding:0; /* 关闭图标与标题首行居中。 */
+  line-height:24px; /* 关闭图标与标题首行居中。 */
+}
+.app-dialog.is-danger .lark-modal-desc {
+  margin:26px 0 24px; /* 说明与标题保持分段留白。 */
+  font-size:13px; /* 说明与标题保持分段留白。 */
+  line-height:20px; /* 说明与标题保持分段留白。 */
+  color:var(--text-primary); /* 说明与标题保持分段留白。 */
+}
+.app-dialog.is-danger .app-dialog-actions {
+  display:flex; /* 操作在卡片右下角横排。 */
+  justify-content:flex-end; /* 操作在卡片右下角横排。 */
+  gap:12px; /* 操作在卡片右下角横排。 */
+  margin:0; /* 操作在卡片右下角横排。 */
+}
+.app-dialog.is-danger .topbar-action-btn {
+  width:80px; /* 取消与删除按钮等宽。 */
+  height:32px; /* 取消与删除按钮等宽。 */
+  padding:0; /* 取消与删除按钮等宽。 */
+  border-radius:6px; /* 取消与删除按钮等宽。 */
+  font-size:14px; /* 取消与删除按钮等宽。 */
+}
+.app-dialog.is-danger .topbar-action-btn.is-primary {
+  background:var(--danger-color); /* 危险操作使用统一主题红色。 */
+  border-color:var(--danger-color); /* 危险操作使用统一主题红色。 */
+  color:var(--text-on-brand); /* 危险操作使用统一主题红色。 */
+}
+.app-dialog.is-danger .topbar-action-btn.is-primary:hover {
+  background:color-mix(in srgb,var(--danger-color) 88%,var(--text-primary)); /* 删除按钮悬停加深。 */
+  border-color:var(--danger-color); /* 删除按钮悬停加深。 */
+}
 .app-dialog { /* 原生顶层弹窗卡片，承担所有输入、确认和通知。 */
   width: min(440px, calc(100vw - 32px)); /* 普通输入与确认弹窗收为紧凑宽度，小屏保留安全边距。 */
   max-height: calc(100dvh - 40px); /* 使用动态视口避免移动端底部按钮被遮挡。 */

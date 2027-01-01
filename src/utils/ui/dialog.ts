@@ -1,4 +1,5 @@
 import { showMessage } from './message'; // 引入全局消息胶囊，统一通知展示。
+import type { ConfirmDialogOptions } from '@/types/dialog'; // 共享确认弹窗展示参数。
 
 /** 统一应用弹窗，使用原生 dialog 的焦点约束、Escape 关闭和关闭后焦点恢复能力。 */
 
@@ -7,12 +8,14 @@ import { showMessage } from './message'; // 引入全局消息胶囊，统一通
  * @param kind 弹窗类型：输入、确认或通知。
  * @param message 以纯文本展示的说明，保留换行，避免插入用户 HTML。
  * @param initialValue 输入框初始值，仅输入弹窗使用。
+ * @param options 可选标题、确认文字和危险样式，动态内容按纯文本赋值。
  * @returns 确认时返回输入内容或空字符串，取消时返回 null；创建期间 DOM 异常会使 Promise 拒绝。
  * 副作用：临时挂载顶层模态框，关闭后移除全部节点及其事件监听。
  */
-async function openDialog(kind: 'prompt' | 'confirm' | 'alert', message: string, initialValue = ''): Promise<string | null> {
+async function openDialog(kind: 'prompt' | 'confirm' | 'alert', message: string, initialValue = '', options: ConfirmDialogOptions = {}): Promise<string | null> {
   const dialog = document.createElement('dialog'); // 创建顶层模态框，避免被历史记录或其他遮罩挡住。
   dialog.className = 'app-dialog'; // 绑定统一卡片样式，沿用当前主题变量。
+  dialog.classList.toggle('is-danger', Boolean(options.danger)); // 危险确认复用统一结构，按需切换样式。
   dialog.innerHTML = `
     <form method="dialog" class="app-dialog-form">
       <div class="lark-modal-header">
@@ -31,6 +34,9 @@ async function openDialog(kind: 'prompt' | 'confirm' | 'alert', message: string,
   const input = dialog.querySelector('input')!; // 获取输入节点，保留空字符串与取消的区别。
   const cancel = dialog.querySelector<HTMLButtonElement>('.app-dialog-cancel')!; // 获取取消按钮，通知弹窗仅保留确认操作。
   title.textContent = kind === 'prompt' ? (message.includes('文件夹') ? '新建文件夹' : message.includes('版本名称') ? '另存为版本' : '设置链接') : kind === 'confirm' ? '操作确认' : '提示'; // 根据现有入口提供简短标题。
+  title.textContent = options.title ?? title.textContent; // 动态名称通过纯文本赋值，避免HTML注入。
+  const confirm = dialog.querySelector<HTMLButtonElement>('button[value="confirm"]')!; // 公共确认按钮。
+  confirm.textContent = options.confirmText ?? '确定'; // 普通调用保持原有文案。
   dialog.setAttribute('aria-label', title.textContent); // 为辅助技术提供与可见标题一致的名称。
   description.textContent = message; // 使用纯文本呈现完整操作说明与换行。
   input.hidden = kind !== 'prompt'; // 确认与通知不显示输入控件。
@@ -61,9 +67,9 @@ export function showPrompt(message: string, initialValue = ''): Promise<string |
   return openDialog('prompt', message, initialValue); // 复用统一弹窗并保持 prompt 的空值语义。
 }
 
-/** 确认弹窗：message 为操作说明；返回是否确认，临时挂载模态框，DOM 异常向上传递。 */
-export async function showConfirm(message: string): Promise<boolean> {
-  return (await openDialog('confirm', message)) !== null; // 将明确确认映射为 true，其余关闭方式映射为 false。
+/** message 为说明，options 为可选标题、按钮文字和危险样式；返回是否确认，关闭或取消返回false，DOM异常向上传递。 */
+export async function showConfirm(message: string, options: ConfirmDialogOptions = {}): Promise<boolean> {
+  return (await openDialog('confirm', message, '', options)) !== null; // 可选展示参数不改变确认和取消语义。
 }
 
 /** 通知入口：message 为纯文本；返回立即完成的 Promise<void>，显示非阻塞胶囊，DOM 异常向上传递。 */

@@ -784,10 +784,14 @@ export function useDocumentActions(options: UseDocumentActionsOptions) {
    */
   async function handleDeleteDoc(docId: string): Promise<void> {
     const target = documents.value.find((item) => item.id === docId); // 查找目标节点。
-    const confirmMsg = target?.isFolder // 区分文件夹与文档的提示文案。
-      ? `确定要将文件夹「${target.title}」及其内部所有子文件夹和文档移入回收站吗？可随时在回收站恢复。`
-      : `确定要将文档「${target?.title || '无标题文档'}」移入回收站吗？可随时在回收站恢复。`;
-    if (!(await showConfirm(confirmMsg))) { // 用户取消时直接退出。
+    const confirmMsg = target?.isFolder // 文件夹明确说明包含子项。
+      ? '文件夹及其内部所有子文件夹和文档将进入回收站，可在回收站恢复。'
+      : '删除的内容将进入回收站，可在回收站恢复。'; // 按现有回收站能力说明后果。
+    if (!(await showConfirm(confirmMsg, {
+      title: `是否删除：${target?.title || '无标题文档'}？`, // 标题安全展示完整名称。
+      confirmText: '删除', // 按钮明确表达操作。
+      danger: true, // 使用公共危险确认样式。
+    }))) { // 用户取消时直接退出。
       return; // 不执行删除。
     }
 
