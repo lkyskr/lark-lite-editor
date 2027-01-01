@@ -326,7 +326,7 @@
   border-radius: 50%; /* 圆形头像 */
   background-color: var(--brand-primary); /* 品牌主蓝背景 */
   color: var(--text-on-brand); /* 反白文字 */
-  font-size: 13px; /* 字号 */
+  font-size: 12px; /* 字号 */
   font-weight: 600; /* 半粗体 */
   display: inline-flex; /* 居中容器 */
   align-items: center; /* 垂直居中 */
@@ -477,11 +477,6 @@
   padding:0; /* 头像位于第一行左侧。 */
   width:32px; /* 头像位于第一行左侧。 */
   height:32px; /* 头像位于第一行左侧。 */
-}
-.rail-profile-avatar {
-  width:30px; /* 缩小首字并增加留白。 */
-  height:30px; /* 缩小首字并增加留白。 */
-  font-size:12px; /* 缩小首字并增加留白。 */
 }
 .rail-create-btn {
   position:static; /* 网格负责定位，释放旧版绝对位置。 */
