@@ -383,14 +383,6 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
         <span class="brand-logo"><img src="/favicon.svg" alt="飞笺图标" width="20" height="20" style="display: block; border-radius: 5px;" /></span>
         <span>FlyNote飞笺</span>
       </div>
-      <div class="sidebar-brand-actions">
-        <button type="button" class="sidebar-new-btn" title="新建文件夹" @click="emit('create-folder', null)">
-          <FolderPlus :size="16" />
-        </button>
-        <button type="button" class="sidebar-new-btn" title="新建文档" @click="emit('create-doc', null)">
-          <FilePlus2 :size="16" />
-        </button>
-      </div>
     </div>
 
     <button
