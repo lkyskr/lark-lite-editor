@@ -109,6 +109,9 @@ const nodeMap = computed(() => { // 构建 ID -> 节点映射表
 const childrenMap = computed(() => { // 按 parentId 构建树形邻接表
   const map = new Map<string, DocItem[]>(); // 初始化邻接表
   for (const item of props.documents) { // 遍历节点
+    if (item.deletedAt || (item.pinned && !item.isFolder)) { // 置顶文档只在专属区域展示，文件夹保留目录层级。
+      continue; // 不修改文档持久化的父目录关系。
+    }
     const parentKey = item.parentId && nodeMap.value.has(item.parentId) ? item.parentId : '__ROOT__'; // 孤儿节点归入根目录
     const bucket = map.get(parentKey) ?? []; // 取出同级分组
     bucket.push(item); // 加入分组
@@ -119,6 +122,8 @@ const childrenMap = computed(() => { // 按 parentId 构建树形邻接表
 }); // childrenMap 结束
 
 const rootNodes = computed(() => childrenMap.value.get('__ROOT__') ?? []); // 根目录顶层节点列表
+/** 无参数派生回调，收集所有有效置顶文档，复用现有排序和持久化标记。 */
+const pinnedNodes = computed(() => sortSiblingNodes(props.documents.filter((item) => item.pinned && !item.isFolder && !item.deletedAt))); // 跨文件夹集中展示，不复制文档。
 const docCount = computed(() => props.documents.filter((d) => !d.isFolder).length); // 普通文档总数
 
 /**
@@ -409,13 +414,6 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
       <span>主页</span>
     </button>
 
-    <div
-      :class="['sidebar-section-label', { 'is-root-drop-active': dragOverTargetId === '__ROOT__' }]"
-      @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"
-      @drop.prevent="handleDropIntoTarget(null)"
-    >
-      <span>{{ draggingId ? '拖放到此处移回根目录' : `知识库目录 (${docCount} 篇文档)` }}</span>
-    </div>
 
     <!-- 将目录容器绑定到当前侧栏，避免定位到正文或搜索结果。 -->
     <div
@@ -426,6 +424,44 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
       @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"
       @drop.prevent="handleDropIntoTarget(null)"
     >
+      <div class="sidebar-section-label">置顶文档</div>
+      <SidebarTreeNode
+        v-for="node in pinnedNodes"
+          :key="node.id"
+          :node="node"
+          :depth="0"
+          :children-map="childrenMap"
+          :active-doc-id="activeDocId"
+          :collapsed-ids="collapsedIds"
+          :dragging-id="draggingId"
+          :drag-over-target-id="dragOverTargetId"
+          :drag-over-position="dragOverPosition"
+          :editing-id="editingId"
+          :editing-title="editingTitle"
+          @select-doc="emit('select-doc', $event)"
+          @toggle-folder="handleSelectFolder"
+          @create-doc="handleCreateDocInFolder"
+          @create-folder="handleCreateFolderInFolder"
+          @start-rename="startInlineRename"
+          @update-editing-title="editingTitle = $event"
+          @commit-rename="commitInlineRename"
+          @cancel-rename="editingId = null"
+          @toggle-pin="emit('toggle-pin', $event)"
+          @delete-node="emit('delete-doc', $event)"
+          @drag-start="draggingId = $event"
+          @drag-end="draggingId = null; dragOverTargetId = null; dragOverPosition = null"
+          @drag-over-node="dragOverTargetId = $event.id; dragOverPosition = $event.position"
+          @drop-on-node="handleDropOnNode"
+        @node-contextmenu="handleNodeContextMenu"
+      />
+      <div v-if="!pinnedNodes.length" class="sidebar-pin-empty">右键文档可置顶</div>
+    <div
+      :class="['sidebar-section-label', { 'is-root-drop-active': dragOverTargetId === '__ROOT__' }]"
+      @dragover.prevent="draggingId && (dragOverTargetId = '__ROOT__')"
+      @drop.prevent="handleDropIntoTarget(null)"
+    >
+      <span>{{ draggingId ? '拖放到此处移回根目录' : `知识库目录 (${docCount} 篇文档)` }}</span>
+    </div>
       <SidebarTreeNode
         v-for="node in rootNodes"
           :key="node.id"
@@ -482,6 +518,11 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
 </template>
 
 <style scoped>
+.sidebar-pin-empty {
+  padding: 4px 18px 12px; /* 空状态与目录标签保持一致的缩进。 */
+  color: var(--text-muted); /* 置顶说明使用次级颜色。 */
+  font-size: 12px; /* 空状态不抢占文档标题层级。 */
+}
 .sidebar-home-nav { /* 飞书同款侧栏顶部「主页」导航按钮。 */
   display: flex; /* 横向排布图标与文字。 */
   align-items: center; /* 垂直居中。 */
