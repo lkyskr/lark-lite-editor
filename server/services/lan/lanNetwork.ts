@@ -3,6 +3,7 @@ import { FILE_PROTOCOL, notifyTransfers } from './lanTransferRuntime'; // 文件
 /** 局域网网卡枚举与基于 node:dgram 的 UDP 设备发现引擎（SET-02 / LAN-05）。 */
 import dgram, { type Socket } from 'node:dgram'; // 引入原生 UDP 套接字实现局域网广播与单播响应。
 import os from 'node:os'; // 引入系统网卡与主机信息读取工具。
+import { adapterPriority, readConnectedPhysicalAdapters } from './networkAdapters'; // 按实际物理连接优先选择默认网卡。
 import type { LanDiagnosticsResInfo, LanNetworkInterface, LanOnlineStatus } from '../../../src/types/lan'; // 引入共享局域网类型。
 import { log } from '../../logger'; // 引入脱敏日志记录器。
 import { APP_VERSION, getLanSettings, listLanDevices, markStaleDevicesOffline, upsertDiscoveredDevice } from './lanStore'; // 引入应用版本号、设置与设备存储。
@@ -66,6 +67,9 @@ function computeBroadcastAddress(ip: string, netmask: string): string {
  * @returns 网卡列表数组。
  */
 export function listIpv4Interfaces(): LanNetworkInterface[] {
+  if (LOCAL_LAN_TEST) { // 测试模式的展示和通信使用同一回环网卡。
+    return [resolveActiveInterface('')]; // 不显示与实际测试连接无关的网卡地址。
+  }
   const rawMap = os.networkInterfaces(); // 读取操作系统网卡字典。
   const externalList: LanNetworkInterface[] = []; // 非回环 IPv4 网卡列表。
   const internalList: LanNetworkInterface[] = []; // 回环网卡兜底列表。
@@ -92,7 +96,10 @@ export function listIpv4Interfaces(): LanNetworkInterface[] {
       }
     }
   }
-  return externalList.length > 0 ? externalList : internalList; // 优先返回非回环网卡。
+  const physical = readConnectedPhysicalAdapters(); // 操作系统确认的已联网物理网卡。
+  /** first、second 为有效IPv4项，保持相同优先级的原始系统顺序。 */
+  externalList.sort((first, second) => adapterPriority(first, physical) - adapterPriority(second, physical)); // 默认项与设置页展示保持一致。
+  return externalList.length > 0 ? externalList : internalList; // 无局域网地址时保留回环兜底。
 }
 
 /**
