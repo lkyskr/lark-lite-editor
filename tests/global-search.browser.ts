@@ -37,6 +37,10 @@ async function run(): Promise<void> {
     const modulesBottom = root.querySelector('.rail-module-list')!.getBoundingClientRect().bottom; // 模块菜单底部。
     const toolsTop = root.querySelector('.rail-bottom-fold')!.getBoundingClientRect().top; // 底部工具顶部。
     verify(historyTop >= modulesBottom && historyTop < toolsTop, '快捷导航必须位于模块之后和底部工具之前'); // 防止隐式网格将其排至底部。
+    const icons = root.querySelectorAll('.rail-bottom-fold > button > svg'); // 主题与设置的实际图标。
+    const themeRect = icons[0]!.getBoundingClientRect(); // 当前主题图标边界。
+    const settingsRect = icons[1]!.getBoundingClientRect(); // 设置图标边界。
+    verify(Math.abs(themeRect.left + themeRect.width / 2 - settingsRect.left - settingsRect.width / 2) < 1, '主题和设置图标中心线未对齐'); // 覆盖展开和折叠定位。
   }
   rail.unmount(); // 释放动画监听。
   let selected = ''; // 记录实际选择事件。

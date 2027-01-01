@@ -398,8 +398,9 @@ watch(() => props.isTaskStatsActive, (active) => {
     <div class="rail-bottom-fold">
       <!-- 将全局操作固定在导航底部，收窄后保留图标。 -->
       <button type="button" class="rail-btn" title="切换主题" @click="emit('toggle-theme')">
-        <Sun v-if="theme === 'dark'" :size="17" />
-        <Moon v-else :size="17" />
+        <!-- 明暗主题图标共用导航定位类，与设置按钮保持同一中心线。 -->
+        <Sun v-if="theme === 'dark'" :size="17" class="rail-icon" />
+        <Moon v-else :size="17" class="rail-icon" />
         <span class="rail-label">主题</span>
       </button>
       <button
