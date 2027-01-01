@@ -12,7 +12,6 @@ import {
   MessageSquare, // 发消息图标。
   Plus, // 手动添加设备图标。
   RefreshCw, // 扫描局域网图标。
-  Search, // 搜索图标。
   Share2, // 查看共享图标。
   Star, // 星标开关图标。
 } from 'lucide-vue-next'; // 引入 Lucide 图标库。
@@ -206,16 +205,6 @@ function formatStatusLabel(status: LanDevice['status']): string {
           </div>
         </div>
         <div class="lan-contacts-ip-hint">本机 IP：{{ localIp }} · 命中 {{ filteredTotalCount }} 人</div>
-        <div class="lan-search-box">
-          <Search :size="14" class="lan-search-icon" />
-          <input
-            v-model="searchKeyword"
-            type="search"
-            class="lan-search-input"
-            placeholder="搜姓名、备注、拼音首字母、主机、部门或 IP"
-            aria-label="搜索联系人"
-          />
-        </div>
         <div class="lan-category-tabs" role="tablist" aria-label="联系人分类">
           <button
             type="button"

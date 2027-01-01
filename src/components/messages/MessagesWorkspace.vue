@@ -1124,16 +1124,6 @@ function handleOpenMessageMenu(msg: LanMessage, event: MouseEvent): void {
           <h2 class="lan-conv-title">消息</h2>
         </div>
         <div class="lan-conv-ip-row">本机 IP：{{ localIp }}</div>
-        <div class="lan-search-box">
-          <Search :size="14" class="lan-search-icon" />
-          <input
-            v-model="sidebarSearch"
-            type="search"
-            class="lan-search-input"
-            placeholder="搜联系人、IP 或聊天记录…"
-            aria-label="搜索会话或历史消息"
-          />
-        </div>
         <div class="lan-filter-tabs" role="tablist" aria-label="会话分类">
           <button
             type="button"

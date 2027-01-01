@@ -89,7 +89,8 @@ const TaskSidebar = defineAsyncComponent(() => import('@/components/tasks/TaskSi
 const ReminderCenterModal = defineAsyncComponent(() => import('@/components/tasks/modals/ReminderCenterModal.vue')); // 首次打开提醒中心时加载。
 const TrashPage = defineAsyncComponent(() => import('@/components/documents/trash/TrashPage.vue')); // 首次打开回收站时加载。
 const HistoryViewer = defineAsyncComponent(() => import('@/components/documents/history/HistoryViewer.vue')); // 首次打开历史记录时加载。
-const GlobalSearchModal = defineAsyncComponent(() => import('@/components/documents/modals/GlobalSearchModal.vue')); // 首次打开全局搜索时加载。
+const GlobalSearchModal = defineAsyncComponent(() => import('@/components/layout/GlobalSearch.vue')); // 首次打开跨模块搜索时加载。
+import type { GlobalSearchResult } from '@/types/globalSearch'; // 搜索结果定位契约。
 const DocRefModal = defineAsyncComponent(() => import('@/components/documents/modals/DocRefModal.vue')); // 首次插入内部引用时加载。
 const BackupModal = defineAsyncComponent(() => import('@/components/documents/modals/BackupModal.vue')); // 首次打开备份管理时加载。
 const ConflictModal = defineAsyncComponent(() => import('@/components/documents/modals/ConflictModal.vue')); // 发生多窗口冲突时按需加载。
@@ -713,7 +714,6 @@ const {
   taskGroupMode, // 任务分组模式。
   taskSearchQuery, // 任务搜索关键词。
   taskNowMs, // 任务当前时间基准（毫秒）。
-  tasksWorkspaceRef, // 任务主工作区实例引用。
   reminderCenterOpen, // 提醒中心弹窗显隐状态。
   reminderInbox, // 提醒收件箱记录列表。
   desktopNotifPermission, // 桌面通知权限状态。
@@ -1122,6 +1122,63 @@ async function handleSelectSearchHit(payload: { id: string; keyword: string }): 
   }, SEARCH_LOCATE_DELAY_MS);
 }
 
+/** 无参数，提供当前联系人、群组、共享和任务摘要供搜索。 */
+const globalSearchItems = computed<GlobalSearchResult[]>(() => [
+  ...lanDeviceList.value.map((device) => ({
+    id: device.deviceId, // 联系人真实编号。
+    category: '联系人', // 所属类别。
+    title: device.remark || device.displayName, // 优先展示备注。
+    detail: [device.displayName, device.ip, device.hostname, device.department].join(' '), // 支持原名及地址检索。
+  })),
+  ...lanMessages.conversationList.value.filter((conversation) => conversation.kind === 'group').map((conversation) => ({
+    id: conversation.id, // 群会话编号。
+    category: '群组', // 所属类别。
+    title: conversation.title, // 群名。
+    detail: conversation.announcement, // 公告摘要。
+  })),
+  ...tasks.value.filter((task) => !taskLists.value.find((list) => list.id === task.listId)?.archived).map((task) => ({
+    id: task.id, // 任务编号。
+    category: '任务', // 所属类别。
+    title: task.title, // 任务标题。
+    detail: task.description || '', // 任务说明。
+  })),
+  ...lanShareList.value.map((share) => ({
+    id: share.id, // 共享编号。
+    category: '文件', // 文件搜索包含共享资源。
+    title: share.name, // 授权文件名。
+    detail: '局域网共享', // 来源说明。
+  })),
+]); // 各模块保留原数据所有权。
+
+/** result 为选中记录，keyword 为定位关键词，切页失败时保留搜索入口。 */
+async function handleGlobalSearchSelect(result: GlobalSearchResult, keyword: string): Promise<void> {
+  if (result.category === '云文档') {
+    await handleSelectSearchHit({ id: result.id, keyword }); // 复用文档保存和正文加载流程。
+  } else if (result.category === '任务') {
+    await handleOpenTaskFromCard(result.id); // 复用任务详情。
+  } else if (result.category === '联系人') {
+    const device = lanDeviceList.value.find((item) => item.deviceId === result.id); // 从当前通讯录核验目标。
+    if (!device) {
+      return; // 已删除设备不误跳转。
+    }
+    await handleStartChatWithDevice(device); // 打开该联系人的私聊。
+  } else if (result.category === '群组' || result.conversationId) {
+    await handleSwitchAppModule('messages'); // 按现有流程保存当前编辑。
+    if (activeView.value !== 'messages') {
+      return; // 保存失败时保留当前位置。
+    }
+    await lanMessages.selectConversation(result.conversationId || result.id, result.conversationId ? result.id : undefined); // 定位命中消息。
+  } else {
+    await handleSwitchAppModule('files'); // 共享文件在文件中心查看。
+    const share = lanShareList.value.find((item) => item.id === result.id); // 核验当前共享仍然存在。
+    if (activeView.value !== 'files' || !share) {
+      return; // 导航受阻时保留搜索结果。
+    }
+    lanShareOwnerFilter.value = share.ownerDeviceId; // 将共享列表定位到文件所有者。
+  }
+  globalSearchVisible.value = false; // 导航完成后关闭搜索。
+}
+
 /**
  * 从草稿恢复弹窗切换查看对应文档的服务端版本。
  * @param docId 目标文档编号。
@@ -1187,11 +1244,7 @@ function handleGlobalKeydown(event: KeyboardEvent): void {
   const key = event.key.toLowerCase(); // 统一小写按键名。
   if ((key === 'f' && event.shiftKey) || key === 'k') { // 全局搜索快捷键按当前模块分流。
     event.preventDefault(); // 阻止浏览器默认行为。
-    if (key === 'k' && activeView.value === 'tasks') { // 任务模块聚焦任务搜索框。
-      void tasksWorkspaceRef.value?.focusSearch(); // 聚焦任务搜索输入框。
-    } else { // 文档与回收站模块打开全局文档搜索弹窗。
-      globalSearchVisible.value = true; // 打开全局搜索弹窗。
-    }
+    globalSearchVisible.value = true; // 所有模块使用统一全局搜索。
     return; // 完成分发。
   }
   if (activeView.value !== 'editor') { // 以下快捷键仅在文档编辑页生效。
@@ -1521,7 +1574,6 @@ onBeforeUnmount(() => {
 
       <TasksWorkspace
         v-else-if="activeView === 'tasks'"
-        ref="tasksWorkspaceRef"
         v-model:active-tab="taskSubTab"
         v-model:status-filter="taskStatusFilter"
         v-model:group-mode="taskGroupMode"
@@ -1679,11 +1731,9 @@ onBeforeUnmount(() => {
 
     <GlobalSearchModal
       v-if="globalSearchVisible"
-      :is-open="globalSearchVisible"
-      :documents="documents"
-      :recent-docs="openedDocs.recentBrowseDocList.value"
+      :items="globalSearchItems"
       @close="globalSearchVisible = false"
-      @select-doc="handleSelectSearchHit"
+      @select="handleGlobalSearchSelect"
     />
 
     <DocRefModal
