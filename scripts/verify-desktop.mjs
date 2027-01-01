@@ -16,7 +16,7 @@ const {
   applyPortableEnv, // 注入便携目录环境变量。
 } = requireModule('../.desktop-build/portablePaths.cjs'); // 加载刚构建的便携路径模块。
 
-const simulatedExePath = path.join(temporaryRoot, 'app', 'flyNote.exe'); // 模拟 T02 标准 app/ 内主程序路径。
+const simulatedExePath = path.join(temporaryRoot, 'app', 'FlyNote.exe'); // 模拟 T02 标准 app/ 内主程序路径。
 const portableLayout = resolvePortableLayout(simulatedExePath, {}); // 计算独立数据目录布局。
 assert.equal(portableLayout.portableRoot, temporaryRoot); // 确认识别为 app/ 上级便携根目录。
 assert.equal(portableLayout.isAppSubdir, true); // 确认处于标准 app/ 分离布局。

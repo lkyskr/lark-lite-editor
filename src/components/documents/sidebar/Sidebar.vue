@@ -376,7 +376,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     <div class="sidebar-brand">
       <div class="brand-title">
         <span class="brand-logo"><img src="/favicon.svg" alt="飞笺图标" width="20" height="20" style="display: block; border-radius: 5px;" /></span>
-        <span>flyNote飞笺</span>
+        <span>FlyNote飞笺</span>
       </div>
       <div class="sidebar-brand-actions">
         <button type="button" class="sidebar-new-btn" title="新建文件夹" @click="emit('create-folder', null)">

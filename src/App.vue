@@ -900,12 +900,12 @@ const lastDocsSubView = ref<'home' | 'editor' | 'trash'>('home'); // 默认回�
  */
 function syncDocumentWindowTitle(): void {
   const titleMap: Record<AppModuleKey, string> = { // 六大模块中文标题映射。
-    messages: '消息 - flyNote飞笺', // 消息模块标题。
-    contacts: '通讯录 - flyNote飞笺', // 通讯录模块标题。
-    files: '文件 - flyNote飞笺', // 文件模块标题。
-    docs: activeView.value === 'editor' && activeDoc.value?.title ? `${activeDoc.value.title} - 云文档 - flyNote飞笺` : '云文档 - flyNote飞笺', // 云文档模块标题。
-    tasks: '任务 - flyNote飞笺', // 任务模块标题。
-    settings: '设置 - flyNote飞笺', // 设置模块标题。
+    messages: '消息 - FlyNote飞笺', // 消息模块标题。
+    contacts: '通讯录 - FlyNote飞笺', // 通讯录模块标题。
+    files: '文件 - FlyNote飞笺', // 文件模块标题。
+    docs: activeView.value === 'editor' && activeDoc.value?.title ? `${activeDoc.value.title} - 云文档 - FlyNote飞笺` : '云文档 - FlyNote飞笺', // 云文档模块标题。
+    tasks: '任务 - FlyNote飞笺', // 任务模块标题。
+    settings: '设置 - FlyNote飞笺', // 设置模块标题。
   };
   document.title = titleMap[activeModule.value]; // 更新浏览器窗口标题。
 }

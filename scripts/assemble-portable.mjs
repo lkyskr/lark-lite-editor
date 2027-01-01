@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url'; // 将当前脚本 URL 转换为文件
 import { promisify } from 'node:util'; // 将 execFile 包装为异步 Promise 接口。
 
 const execFileAsync = promisify(execFile); // 异步执行外部进程，便于统一错误处理。
-const DEFAULT_EXE_NAME = 'flyNote.exe'; // Windows 主程序可执行文件名（flyNote飞笺）。
-const LAUNCHER_FILE_NAME = 'flyNote.cmd'; // 便携根目录快捷启动脚本文件名。
-const DUAL_LAUNCHER_FILE_NAME = 'flyNote-双实例测试.cmd'; // 显式本机测试入口，不替换正式启动器。
+const DEFAULT_EXE_NAME = 'FlyNote.exe'; // Windows 主程序可执行文件名（FlyNote飞笺）。
+const LAUNCHER_FILE_NAME = 'FlyNote.cmd'; // 便携根目录快捷启动脚本文件名。
+const DUAL_LAUNCHER_FILE_NAME = 'FlyNote-双实例测试.cmd'; // 显式本机测试入口，不替换正式启动器。
 const README_FILE_NAME = 'README-便携版说明.txt'; // 便携根目录简明使用与迁移说明文件名。
 const FORBIDDEN_APP_DATA_DIRS = ['data', 'backups', 'userData', 'lan-test']; // 正式及双实例测试资料不能混入程序目录，重复组装时保留。
 
@@ -62,7 +62,7 @@ export function buildDualLauncherScript(exeName = DEFAULT_EXE_NAME) {
  */
 export function buildPortableReadme(version, exeName = DEFAULT_EXE_NAME) {
   const lines = [ // 按段落组织清晰易读的中文说明。
-    `flyNote飞笺 便携版（v${version}）`, // 标题与版本号。
+    `FlyNote飞笺 便携版（v${version}）`, // 标题与版本号。
     '', // 空行分隔。
     '目录说明：', // 目录用途总览。
     `- app\\          程序文件（含 ${exeName}），升级时仅替换此目录。`, // 程序目录说明。
@@ -71,7 +71,7 @@ export function buildPortableReadme(version, exeName = DEFAULT_EXE_NAME) {
     '- userData\\     软件界面偏好、主题配置与未提交本地草稿。', // 配置草稿目录说明。
     '', // 空行分隔。
     '使用与迁移：', // 常用操作说明。
-    '- 双实例文件测试：双击 flyNote-双实例测试.cmd，在 A/B 的通讯录中选择另一端后发送文件。', // 测试入口不替代正式使用方式。
+    '- 双实例文件测试：双击 FlyNote-双实例测试.cmd，在 A/B 的通讯录中选择另一端后发送文件。', // 测试入口不替代正式使用方式。
     '- 测试资料保存在 lan-test/A 与 lan-test/B，接收文件在各自 received 目录；关窗即退出，正式 data 不受影响。', // 说明隔离位置和退出语义。
     `1. 双击根目录的 "${LAUNCHER_FILE_NAME}"，或进入 app\\ 目录双击 "${exeName}" 启动。`, // 启动方式。
     '2. 点击窗口关闭按钮默认最小化到右下角系统托盘以持续接收任务到期提醒；如需完全退出，请右键托盘图标选择「彻底退出」。', // 托盘常驻与退出说明。
@@ -202,7 +202,7 @@ async function main() {
   const packageInfo = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8')); // 读取仓库版本号。
   const appSourceDir = path.join(projectRoot, 'release', 'win-unpacked'); // electron-builder 生成的程序目录。
   const portableDir = path.join(projectRoot, 'release', 'portable'); // 固定输出路径，重复构建自动更新程序并保留同级数据。
-  const zipPath = path.join(projectRoot, 'release', `flyNote-${packageInfo.version}-win-x64-portable.zip`); // 最终便携 ZIP 路径。
+  const zipPath = path.join(projectRoot, 'release', `FlyNote-${packageInfo.version}-win-x64-portable.zip`); // 最终便携 ZIP 路径。
 
   await assemblePortableBundle({ // 执行便携目录组装。
     appSourceDir, // 程序源目录。

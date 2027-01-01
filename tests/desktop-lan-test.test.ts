@@ -30,7 +30,7 @@ const require = createRequire(import.meta.url); // 当前测试的 CJS 加载器
 const configModule = require('../desktop/localLanTest.cjs') as TestConfigModule; // 与主进程及启动器共用配置实现。
 
 test('本机双实例仅由显式参数启用，A/B 目录、端口和对端映射相互隔离', () => { // 无参数回调；全部输入均为合成路径。
-  const executable = path.resolve('fake-portable/app/flyNote.exe'); // 不启动或读取此合成程序。
+  const executable = path.resolve('fake-portable/app/FlyNote.exe'); // 不启动或读取此合成程序。
   const root = path.resolve('fake-local-test'); // 合成测试根目录，不创建磁盘对象。
   const environment = { LARK_LAN_TEST_ROOT: root, LARK_DATA_DIR: 'real-data', LARK_USER_DATA_DIR: 'real-profile' }; // 模拟应被隔离的继承环境。
   assert.equal(configModule.resolveLocalLanTest([], executable, environment), null); // 正式启动不因环境中有测试根目录而开启测试。
@@ -52,7 +52,7 @@ test('本机双实例仅由显式参数启用，A/B 目录、端口和对端映�
   const launcher = buildDualLauncherScript(); // 便携入口使用相同显式开关。
   assert.match(launcher, /--lan-test=A/); // A 参数存在。
   assert.match(launcher, /--lan-test=B/); // B 参数存在。
-  assert.match(launcher, /app\\flyNote\.exe/); // 不绕过当前便携程序启动另一套壳层。
+  assert.match(launcher, /app\\FlyNote\.exe/); // 不绕过当前便携程序启动另一套壳层。
 });
 
 test('便携包分发双实例入口，已有 lan-test 资料时拒绝重复组装', async () => { // 无参数回调，所有文件都由本用例创建。
@@ -61,14 +61,14 @@ test('便携包分发双实例入口，已有 lan-test 资料时拒绝重复组�
     const source = path.join(root, 'source'); // 合成程序目录，不读取实际分发包。
     const output = path.join(root, 'portable'); // 被测试的便携输出根。
     await fs.mkdir(source); // 创建模拟程序位置。
-    await fs.writeFile(path.join(source, 'flyNote.exe'), 'synthetic executable'); // 只满足布局验证，不执行模拟文件。
+    await fs.writeFile(path.join(source, 'FlyNote.exe'), 'synthetic executable'); // 只满足布局验证，不执行模拟文件。
     const options = { // 本次测试明确的组装参数。
       appSourceDir: source, // 模拟纯程序目录。
       outputDir: output, // 当前用例独占输出。
       version: 'test', // 不影响实际版本或资料。
     };
     await assemblePortableBundle(options); // 首次创建空资料目录和两种启动器。
-    const launcher = await fs.readFile(path.join(output, 'flyNote-双实例测试.cmd'), 'utf8'); // 查看实际分发的显式测试入口。
+    const launcher = await fs.readFile(path.join(output, 'FlyNote-双实例测试.cmd'), 'utf8'); // 查看实际分发的显式测试入口。
     assert.match(launcher, /--lan-test=A/); // 第一窗口确实使用隔离模式。
     assert.match(launcher, /--lan-test=B/); // 第二窗口也有明确槽位。
     const testData = path.join(output, 'lan-test', 'A', 'received'); // 模拟已被用户用于测试的隔离目录。

@@ -26,9 +26,9 @@ await cp(path.join(projectRoot, 'desktop/icon.png'), path.join(outputDirectory, 
 await cp(path.join(projectRoot, 'desktop/portablePaths.cjs'), path.join(outputDirectory, 'portablePaths.cjs')); // 复制便携目录解析模块。
 await cp(path.join(projectRoot, 'desktop/localLanTest.cjs'), path.join(outputDirectory, 'localLanTest.cjs')); // 同时分发显式双实例配置，正式启动默认关闭。
 await writeFile(path.join(outputDirectory, 'package.json'), JSON.stringify({ // 写入只含程序元数据的分发清单。
-  name: 'flynote-desktop', // 稳定的内部应用名称。
+  name: 'FlyNote-desktop', // 稳定的内部应用名称。
   version: packageInfo.version, // 与仓库发布版本保持一致。
   main: 'main.cjs', // Electron 原生启动入口。
-  description: 'flyNote飞笺 本地优先轻量级办公套件', // Windows 程序描述。
-  author: 'flyNote', // 分发元数据，不含个人信息。
+  description: 'FlyNote飞笺 本地优先轻量级办公套件', // Windows 程序描述。
+  author: 'FlyNote', // 分发元数据，不含个人信息。
 }, null, 2)); // 使用双空格缩进便于检查构建结果。

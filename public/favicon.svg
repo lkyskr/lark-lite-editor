@@ -1,6 +1,6 @@
-<!-- flyNote飞笺：512 像素设计坐标，飞行的折纸便笺代表记录与传递灵感。 -->
+<!-- FlyNote飞笺：512 像素设计坐标，飞行的折纸便笺代表记录与传递灵感。 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title desc">
-  <title id="title">flyNote飞笺</title>
+  <title id="title">FlyNote飞笺</title>
   <desc id="desc">白色纸笺折成飞翼，在蓝色圆角底板上向右上方飞行。</desc>
   <!-- 背景使用品牌蓝渐变；美术资源颜色独立于界面主题。 -->
   <defs>

@@ -229,7 +229,7 @@ function setupSystemTray() {
     return; // 保持单托盘图标。
   }
   appTray = new Tray(appIcon || loadAppIcon()); // 使用应用图标初始化系统托盘。
-  appTray.setToolTip(localLanTest ? `flyNote飞笺 · 本机测试 ${localLanTest.slot}` : 'flyNote飞笺（后台运行中）'); // 测试托盘标明槽位，正式文案不变。
+  appTray.setToolTip(localLanTest ? `FlyNote飞笺 · 本机测试 ${localLanTest.slot}` : 'FlyNote飞笺（后台运行中）'); // 测试托盘标明槽位，正式文案不变。
 
   const trayMenu = Menu.buildFromTemplate([ // 构造托盘右键菜单。
     {
@@ -345,7 +345,7 @@ async function startDesktop() {
       }
     });
     mainWindow = new BrowserWindow({ // 创建原生编辑窗口。
-      title: localLanTest ? `flyNote飞笺 · 本机测试 ${localLanTest.slot}` : 'flyNote飞笺', // 标明 A/B，避免选错发送端。
+      title: localLanTest ? `FlyNote飞笺 · 本机测试 ${localLanTest.slot}` : 'FlyNote飞笺', // 标明 A/B，避免选错发送端。
       show: !localLanTest?.hidden, // 人工测试默认显示；自动化只在显式测试模式下隐藏窗口。
       width: 1280, // 初始宽度，单位为逻辑像素。
       height: 840, // 初始高度，单位为逻辑像素。
@@ -447,7 +447,7 @@ async function startDesktop() {
         hasShownTrayHint = true; // 后续关窗不再重复弹出气泡。
         showWindowsTrayNotification( // 复用统一的 Windows 托盘系统通知通道。
           {
-            title: 'flyNote飞笺 已最小化到托盘', // 提示标题。
+            title: 'FlyNote飞笺 已最小化到托盘', // 提示标题。
             body: '任务到期将继续通过 Windows 系统通知提醒，右键托盘图标可彻底退出。', // 提示正文。
           },
           null, // 此提示不关联具体任务。

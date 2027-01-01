@@ -14,6 +14,6 @@
 - [verify-lan-dual.mjs](verify-lan-dual.mjs) · `npm run verify:lan-dual` 的双真实桌面验收，临时 profile、回环 UDP 自动发现、原生文件拖入发送、真实 UI 接收、退出和身份保留重连。隐藏验证才启用随机回环 CDP。
 - [assemble-portable.mjs](assemble-portable.mjs) · 将程序目录整理为 `app/` 及同级 `data/`、`backups/`、`userData/` 便携结构并打包 ZIP（类型声明见 [assemble-portable.d.mts](assemble-portable.d.mts)）。
 
-新增 package.json 的 `dev:lan-dual` 和 `verify:lan-dual` 均先执行前端构建及 `build-desktop.mjs`，分别打开人工窗口或运行隔离验证；不增加依赖，不修改正式 `build:desktop` 流程。便携组装额外生成 `flyNote-双实例测试.cmd`，已有 `lan-test/` 内容时与正式资料一样拒绝覆盖。
+新增 package.json 的 `dev:lan-dual` 和 `verify:lan-dual` 均先执行前端构建及 `build-desktop.mjs`，分别打开人工窗口或运行隔离验证；不增加依赖，不修改正式 `build:desktop` 流程。便携组装额外生成 `FlyNote-双实例测试.cmd`，已有 `lan-test/` 内容时与正式资料一样拒绝覆盖。
 
 [返回上级目录](../README.md)
