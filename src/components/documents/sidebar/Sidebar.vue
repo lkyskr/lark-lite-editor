@@ -486,7 +486,7 @@ function handleBlankAreaContextMenu(event: MouseEvent): void { // 定义空白�
     </div>
 
     <div class="sidebar-footer">
-      <span class="sidebar-db-info" title="SQLite 本地库 · data/lark_lite.db">SQLite 本地库</span>
+      <span class="sidebar-db-info" title="SQLite 本地库 · data/lark_lite.db"></span>
       <button
         type="button"
         :class="['sidebar-trash-btn', { 'is-active': isTrashActive }]"

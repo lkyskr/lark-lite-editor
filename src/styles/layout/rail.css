@@ -321,8 +321,8 @@
 }
 .rail-profile-avatar { /* 本机用户首字头像 */
   position: relative; /* 作为在线状态点锚点 */
-  width: 30px; /* 按实机比例缩小，折叠前后保持同一头像尺寸。 */
-  height: 30px; /* 与宽度一致，保持正圆。 */
+  width: 28px; /* 按实机比例缩小，折叠前后保持同一头像尺寸。 */
+  height: 28px; /* 与宽度一致，保持正圆。 */
   border-radius: 50%; /* 圆形头像 */
   background-color: var(--brand-primary); /* 品牌主蓝背景 */
   color: var(--text-on-brand); /* 反白文字 */
