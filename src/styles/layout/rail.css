@@ -461,7 +461,7 @@
 .lark-app-rail {
   display:grid; /* 顶部搜索和加号通过同一个网格排序。 */
   grid-template-columns:1fr 32px; /* 顶部搜索和加号通过同一个网格排序。 */
-  grid-template-rows:32px 48px 1fr auto; /* 顶部搜索和加号通过同一个网格排序。 */
+  grid-template-rows:32px 48px auto minmax(0, 1fr) auto; /* 模块、快捷导航和底部工具各自占行。 */
   gap:4px; /* 顶部搜索和加号通过同一个网格排序。 */
   padding:10px 6px; /* 顶部搜索和加号通过同一个网格排序。 */
 }
@@ -513,7 +513,7 @@
 }
 .rail-bottom-fold {
   grid-column:1 / -1; /* 底部工具留在窗口下方。 */
-  grid-row:4; /* 底部工具留在窗口下方。 */
+  grid-row:5; /* 底部工具始终位于快捷导航之后。 */
 }
 .rail-module-list > .rail-btn {
   height:32px; /* 展开行高与原型对齐。 */
@@ -528,7 +528,7 @@
   display:grid; /* 折叠后顺序为头像搜索加号导航。 */
   width:68px; /* 折叠后顺序为头像搜索加号导航。 */
   grid-template-columns:1fr; /* 折叠后顺序为头像搜索加号导航。 */
-  grid-template-rows:42px 44px 44px 1fr auto; /* 折叠后顺序为头像搜索加号导航。 */
+  grid-template-rows:42px 44px 44px auto minmax(0, 1fr) auto; /* 折叠后为模块下方的快捷导航预留独立空间。 */
   padding:10px 5px; /* 折叠后顺序为头像搜索加号导航。 */
   gap:6px; /* 折叠后顺序为头像搜索加号导航。 */
 }
@@ -573,9 +573,18 @@
   width:100%; /* 导航位于三个顶部入口下方。 */
 }
 .lark-app-rail.is-compact .rail-bottom-fold {
-  grid-row:5; /* 底部工具保持可见。 */
+  grid-row:6; /* 底部工具位于快捷导航之后。 */
   grid-column:1; /* 底部工具保持可见。 */
   width:100%; /* 底部工具保持可见。 */
+}
+.lark-app-rail > .rail-history-section {
+  grid-column:1 / -1; /* 快捷导航占满栏宽。 */
+  grid-row:4; /* 展开时紧接模块菜单。 */
+  margin-top:0; /* 取消旧弹性布局的自动下推。 */
+  align-self:start; /* 从预留行顶部开始排列。 */
+}
+.lark-app-rail.is-compact > .rail-history-section {
+  grid-row:5; /* 折叠时同样跟随模块菜单。 */
 }
 .lark-app-rail.is-compact .rail-module-list > .rail-btn > .rail-label {
   opacity:1; /* 折叠标签在图标下保留。 */

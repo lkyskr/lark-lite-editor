@@ -21,7 +21,7 @@ async function run(): Promise<void> {
   };
   const root = document.createElement('div'); // 当前夹具容器。
   document.body.append(root); // 提供真实布局。
-  const rail = createApp({ render: () => h(AppRail, { theme: 'light', activeModule: 'messages', activeDocId: '', isTaskStatsActive: false, compact: true, openedDocs: [], profileName: '测' }) }); // 使用实际收起状态。
+  const rail = createApp({ render: () => h(AppRail, { theme: 'light', activeModule: 'messages', activeDocId: '', isTaskStatsActive: false, compact: true, openedDocs: [{ id: 'doc', title: '测试文档' }], profileName: '测' }) }); // 使用包含快捷导航的实际收起状态。
   rail.mount(root); // 挂载生产导航。
   await nextTick(); // 等待布局生成。
   const search = root.querySelector('.rail-search-btn')!.getBoundingClientRect(); // 实际搜索按钮边界。
@@ -31,6 +31,13 @@ async function run(): Promise<void> {
   verify(search.width === search.height && search.width === 32, '搜索按钮应为32px圆形'); // 防止宽框残留。
   verify(plus.top >= search.bottom, '加号必须在搜索下方'); // 按用户指定顺序。
   verify(!root.querySelector('.rail-fold-btn'), '底部仍有折叠按钮'); // 对齐原型。
+  for (const compact of [false, true]) { // compact 覆盖展开与折叠样式。
+    root.querySelector('.lark-app-rail')!.classList.toggle('is-compact', compact); // 核对两套网格定位。
+    const historyTop = root.querySelector('.rail-history-section')!.getBoundingClientRect().top; // 快捷导航顶部。
+    const modulesBottom = root.querySelector('.rail-module-list')!.getBoundingClientRect().bottom; // 模块菜单底部。
+    const toolsTop = root.querySelector('.rail-bottom-fold')!.getBoundingClientRect().top; // 底部工具顶部。
+    verify(historyTop >= modulesBottom && historyTop < toolsTop, '快捷导航必须位于模块之后和底部工具之前'); // 防止隐式网格将其排至底部。
+  }
   rail.unmount(); // 释放动画监听。
   let selected = ''; // 记录实际选择事件。
   const app = createApp({ render: () => h(GlobalSearch, {
